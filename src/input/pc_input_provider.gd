@@ -21,6 +21,7 @@ var _last_dir_key: StringName = &""
 var _last_dir_tap_ms: int = 0
 var _last_dt_dash_ms: int = 0
 var _pending_dash_dir: Vector2 = Vector2.ZERO
+var _prev_space_down: bool = false
 
 
 func set_viewer_team(team_idx: int) -> void:
@@ -35,6 +36,7 @@ func clear_pending_inputs() -> void:
 	_pending_dash_dir = Vector2.ZERO
 	_last_dir_key = &""
 	_last_dir_tap_ms = 0
+	_prev_space_down = false
 
 
 func _register_dir_tap(dir_key: StringName, screen_dir: Vector2) -> void:
@@ -148,6 +150,14 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		_frame.action_bits |= InputFrame.ACTION_FOCUS
 	else:
 		_frame.action_bits &= ~InputFrame.ACTION_FOCUS
+	var space_down := Input.is_key_pressed(KEY_SPACE)
+	if space_down and not _prev_space_down:
+		_frame.action_bits |= InputFrame.ACTION_JUMP
+	_prev_space_down = space_down
+	if space_down:
+		_frame.action_bits |= InputFrame.ACTION_JUMP_HELD
+	else:
+		_frame.action_bits &= ~InputFrame.ACTION_JUMP_HELD
 
 	var snap := InputFrame.new()
 	snap.tick = _frame.tick

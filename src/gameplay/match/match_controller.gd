@@ -1211,9 +1211,9 @@ func _process(_delta: float) -> void:
 	camera_rig.update_rig(real_dt, shuttle.global_position, ppos)
 	court.step_arena(real_dt, shuttle.global_position, _rally_hits)
 
-	# 4. Update Dash Cooldown indicator on HUD!
+	# 4. Update Athletic Stamina & Dash status on HUD!
 	if _human_player != null and hud != null:
-		hud.update_dash_ready(_human_player.dash_cooldown <= 0.0, 1.0 - clampf(_human_player.dash_cooldown / 0.95, 0.0, 1.0))
+		hud.update_stamina(_human_player.stamina, _human_player.stamina_exhausted, _human_player.dash_cooldown <= 0.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -1368,9 +1368,11 @@ func _step_online_client(delta: float) -> void:
 						_client_idle_time += delta
 					else:
 						_client_idle_time = 0.0
-					# Only gently sync back if Host forcefully relocated us (e.g., Blink Ultimate / Serve Reset / Tornado > 2.2m)
+					# Reconcile stamina softly from Host snapshot while keeping 0ms local Jump/Dash response!
 					if _remote_player_targets.has(p.player_id):
 						var st := _remote_player_targets[p.player_id] as Dictionary
+						if st.has("stam"):
+							p.sync_remote_stamina(float(st["stam"]), bool(st.get("exh", false)))
 						var hpos := st["pos"] as Vector3
 						var hvel := st["vel_xz"] as Vector2
 						var err_d := Vector2(hpos.x - p.global_position.x, hpos.z - p.global_position.z).length()
@@ -1406,7 +1408,7 @@ func _maybe_broadcast_snapshot(delta: float) -> void:
 	var pl_list: Array = []
 	for p: PlayerUnit in _players:
 		var ack_t := OnlineManager.get_remote_applied_tick(int(_player_to_peer[p.player_id])) if _player_to_peer.has(p.player_id) else 0
-		pl_list.append([p.player_id, p.global_position, p.vel_xz, p.is_grounded, p.dash_cooldown, ack_t])
+		pl_list.append([p.player_id, p.global_position, p.vel_xz, p.is_grounded, p.dash_cooldown, ack_t, p.stamina, p.stamina_exhausted])
 	var snap := {
 		"s_pos": shuttle.global_position,
 		"s_vel": shuttle.velocity,
@@ -1682,6 +1684,8 @@ func _apply_struck_fx_and_rules(
 			gain += 3.5
 		if was_returning_enemy_skill:
 			gain += 18.0
+			if not from_network_client:
+				player.refund_stamina(10.0)
 			if is_local_actor:
 				_clutch_counters += 1
 				AudioManager.play_clutch_counter()
@@ -2117,12 +2121,16 @@ func _on_net_world_snapshot(snap: Dictionary) -> void:
 		if arr.size() >= 5:
 			var pid := int(arr[0])
 			var ack_t := int(arr[5]) if arr.size() >= 6 else 0
+			var stam_v := float(arr[6]) if arr.size() >= 7 else 100.0
+			var exh_v := bool(arr[7]) if arr.size() >= 8 else false
 			_remote_player_targets[pid] = {
 				"pos": arr[1] as Vector3,
 				"vel_xz": arr[2] as Vector2,
 				"grounded": bool(arr[3]),
 				"dash_cd": float(arr[4]),
 				"ack_tick": ack_t,
+				"stam": stam_v,
+				"exh": exh_v,
 			}
 	var chg: Array = snap.get("chg", [0.0, 0.0])
 	if chg.size() >= 2:

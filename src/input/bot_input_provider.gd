@@ -101,9 +101,9 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 	)
 	_move_to(frame, me.global_position, target, 0.20, _speed_cap())
 
-	# Pro AI can quick-dash to rescue sharp wide drops!
+	# Pro AI can quick-dash to rescue sharp wide drops (respecting stamina!)
 	var dist_to_land := Vector2(target.x - me.global_position.x, target.z - me.global_position.z).length()
-	if difficulty == "pro" and dist_to_land > 3.1 and shuttle.time_to_land < 0.48 and shuttle.time_to_land > 0.14 and me.dash_cooldown <= 0.0:
+	if difficulty == "pro" and dist_to_land > 3.1 and shuttle.time_to_land < 0.48 and shuttle.time_to_land > 0.14 and me.dash_cooldown <= 0.0 and not me.stamina_exhausted and me.stamina >= 26.0:
 		frame.action_bits |= InputFrame.ACTION_DASH
 
 	# Aim away from primary opponent on normal/pro for fun tactical rallies!
@@ -121,6 +121,7 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 	frame.has_aim = true
 
 	var d_flat := Vector2(shuttle.global_position.x - me.global_position.x, shuttle.global_position.z - me.global_position.z).length()
+	var along_fwd := (shuttle.global_position.z - me.global_position.z) * fwd_z
 	var dy := absf(shuttle.global_position.y - (me.global_position.y + 1.1))
 
 	var skill_chance := 0.10 if difficulty == "easy" else (0.55 if difficulty == "pro" else 0.28)
@@ -139,11 +140,11 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 			frame.action_bits |= InputFrame.ACTION_SKILL
 			return frame
 
-	if d_flat <= 1.56 and dy <= 1.88 and me.hit_cooldown <= 0.0:
+	if d_flat <= 1.48 and along_fwd >= -0.48 and dy <= 1.32 and me.hit_cooldown <= 0.0:
 		var roll := _rng.randf()
 		var smash_p := 0.14 if difficulty == "easy" else (0.48 if difficulty == "pro" else 0.30)
 		var drop_p := 0.26 if difficulty == "easy" else (0.60 if difficulty == "pro" else 0.46)
-		if shuttle.global_position.y >= 1.78 and roll < smash_p:
+		if shuttle.global_position.y >= 1.68 and shuttle.global_position.y <= 2.95 and (not me.stamina_exhausted) and me.stamina >= 30.0 and roll < smash_p:
 			frame.action_bits |= InputFrame.ACTION_SMASH
 			frame.aim_world.y = fwd_z * _rng.randf_range(2.8, 5.1)
 		elif absf(me.global_position.z) < 3.7 and roll < drop_p:

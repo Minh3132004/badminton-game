@@ -7,8 +7,9 @@ const ACTION_DROP: int = 1 << 1    # RMB / K (ground = Drop, mid-air = Jump Drop
 const ACTION_SMASH: int = 1 << 2   # Bot / Mobile 1-tap Jump Smash shortcut
 const ACTION_JUMP: int = 1 << 3    # Space = athletic Jump (click LMB/RMB in mid-air to strike!)
 const ACTION_SKILL: int = 1 << 4   # Q / E / MMB = Hero Cinematic Ultimate Skill!
-const ACTION_DASH: int = 1 << 5    # Left Shift = Quick Athletic Dash / Diving Save Lunge!
+const ACTION_DASH: int = 1 << 5    # Left Shift / Double-Tap = Quick Athletic Dash / Diving Save Lunge!
 const ACTION_FOCUS: int = 1 << 6   # Hold F / C = Tactical Zone Focus (Bullet-Time Reflex!)
+const ACTION_JUMP_HELD: int = 1 << 7 # Held Space = Variable Jump Height (release early = Fake Jump!)
 
 var tick: int = 0
 var move_xz: Vector2 = Vector2.ZERO

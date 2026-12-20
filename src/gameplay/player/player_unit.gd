@@ -49,6 +49,8 @@ var vel_y: float = 0.0
 var is_grounded: bool = true
 var hit_cooldown: float = 0.0
 var dash_cooldown: float = 0.0
+var stamina: float = 100.0
+var stamina_exhausted: bool = false
 
 var _physics: BadmintonPhysics
 
@@ -70,8 +72,23 @@ var _swing_is_lunge: bool = false
 var _swing_skill_id: StringName = &""
 var _contact_local_target: Vector3 = Vector3(0.32, 0.92, -0.42)
 
-# Responsive Input Buffers (eliminates dropped clicks & late/early jump frustrations!)
+# Responsive Input Buffers & Ground Charge-and-Release Jump State
+const JUMP_FAKE_THRESHOLD: float = 0.14
+const JUMP_CHARGE_MAX: float = 0.45
+const JUMP_CHARGE_AUTO_RELEASE: float = 1.25
 var _jump_buffer: float = 0.0
+var _jump_cooldown: float = 0.0
+var _jump_charging: bool = false
+var _jump_charge_time: float = 0.0
+var _jump_charge_hold_total: float = 0.0
+var _prev_jump_held: bool = false
+var _jump_was_fake: bool = false
+var _jump_auto_leap: bool = false
+var _jump_peak_y: float = 0.0
+var _landing_slow_timer: float = 0.0
+var _stamina_regen_delay: float = 0.0
+var _spam_heat: float = 0.0
+var _spam_decay_timer: float = 0.0
 var _shot_buffer_timer: float = 0.0
 var _shot_buffer_kind: StringName = &""
 var _shot_buffer_aim: Vector2 = Vector2(0.0, -4.0)
@@ -131,6 +148,11 @@ var _selection_ring: Node3D
 var _skill_ready_ring: MeshInstance3D
 var _skill_ready_ring_mat: StandardMaterial3D
 var _smash_cue_ring: MeshInstance3D
+var _stamina_warn_ring: MeshInstance3D
+var _stamina_warn_mat: StandardMaterial3D
+var _jump_charge_root: Node3D
+var _jump_charge_fill: MeshInstance3D
+var _jump_charge_fill_mat: StandardMaterial3D
 var _aim_reticle: Node3D
 var _aim_reticle_mat: StandardMaterial3D
 
@@ -359,6 +381,57 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 		_smash_cue_ring.position = Vector3(0.0, 0.026, 0.0)
 		_smash_cue_ring.visible = false
 		add_child(_smash_cue_ring)
+
+		# Subtle world-space low-stamina warning ring (ONLY visible when local player drops < 35% stamina!)
+		var st_t := TorusMesh.new()
+		st_t.inner_radius = 0.57
+		st_t.outer_radius = 0.62
+		st_t.rings = 28
+		_stamina_warn_mat = StandardMaterial3D.new()
+		_stamina_warn_mat.albedo_color = Color(1.0, 0.72, 0.16, 0.85)
+		_stamina_warn_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_stamina_warn_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_stamina_warn_ring = MeshInstance3D.new()
+		_stamina_warn_ring.mesh = st_t
+		_stamina_warn_ring.material_override = _stamina_warn_mat
+		_stamina_warn_ring.scale = Vector3(1.0, 0.12, 1.0)
+		_stamina_warn_ring.position = Vector3(0.0, 0.024, 0.0)
+		_stamina_warn_ring.visible = false
+		add_child(_stamina_warn_ring)
+
+		# Sleek 3D Ground Jump-Charge Power Bar right under local player's feet (visible ONLY while holding Space!)
+		_jump_charge_root = Node3D.new()
+		_jump_charge_root.position = Vector3(0.0, 0.045, 0.72 if team == 0 else -0.72)
+		_jump_charge_root.visible = false
+		add_child(_jump_charge_root)
+
+		var bg_box := BoxMesh.new()
+		bg_box.size = Vector3(1.18, 0.025, 0.16)
+		var bg_mat := StandardMaterial3D.new()
+		bg_mat.albedo_color = Color(0.05, 0.08, 0.14, 0.90)
+		bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var bg_inst := MeshInstance3D.new()
+		bg_inst.mesh = bg_box
+		bg_inst.material_override = bg_mat
+		bg_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_jump_charge_root.add_child(bg_inst)
+
+		var fill_box := BoxMesh.new()
+		fill_box.size = Vector3(1.10, 0.032, 0.105)
+		_jump_charge_fill_mat = StandardMaterial3D.new()
+		_jump_charge_fill_mat.albedo_color = Color(0.24, 0.92, 1.0, 0.98)
+		_jump_charge_fill_mat.emission_enabled = true
+		_jump_charge_fill_mat.emission = Color(0.24, 0.92, 1.0)
+		_jump_charge_fill_mat.emission_energy_multiplier = 1.35
+		_jump_charge_fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_jump_charge_fill = MeshInstance3D.new()
+		_jump_charge_fill.mesh = fill_box
+		_jump_charge_fill.material_override = _jump_charge_fill_mat
+		_jump_charge_fill.position = Vector3(-0.55, 0.006, 0.0)
+		_jump_charge_fill.scale = Vector3(0.02, 1.0, 1.0)
+		_jump_charge_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_jump_charge_root.add_child(_jump_charge_fill)
 
 	# Clean minimalist directional aim reticle on opponent's court (PC desktop only)
 	if is_human and PlatformProfile.is_pc():
@@ -742,7 +815,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 			racket_rot = Vector3(lerpf(-1.85, -0.44, ease_p), 0.24, -0.26)
 	elif not is_grounded:
 		# Athletic coiled mid-air jump-smash readiness stance (rising stretch -> apex bow coil -> descent prep!)
-		var rise_f := clampf(vel_y / 7.5, -1.0, 1.0)
+		var rise_f := clampf(vel_y / 6.5, -1.0, 1.0)
 		want_action = true
 		rig_scale = Vector3(0.90, 1.14 + maxf(0.0, rise_f) * 0.06, 0.90) * CHARACTER_SCALE
 		torso_rot = Vector3(lerpf(0.18, 0.38, maxf(0.0, rise_f)), -0.38, -0.06)
@@ -751,6 +824,19 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		l_hand_pos = Vector3(-0.38, 1.04, -0.26)
 		l_leg_rot = Vector3(-0.82, 0.0, -0.14)
 		r_leg_rot = Vector3(0.24 if rise_f > -0.2 else -0.44, 0.0, 0.14)
+	elif _jump_charging:
+		# Deep athletic crouch-coil while holding Space to charge jump power (visibly sinks & trembles at max charge!)
+		var cf := clampf(_jump_charge_time / JUMP_CHARGE_MAX, 0.0, 1.0)
+		var pulse_c := sin(t * 26.0) * 0.022 * cf
+		want_action = cf >= 0.30
+		rig_y_off = -0.06 - cf * 0.17
+		rig_scale = Vector3(1.0 + cf * 0.15 + pulse_c, 1.0 - cf * 0.21 - pulse_c, 1.0 + cf * 0.15 + pulse_c) * CHARACTER_SCALE
+		torso_rot = Vector3(-0.18 - cf * 0.26, -0.14 - cf * 0.22, 0.0)
+		l_hand_pos = Vector3(-0.38, 0.50 - cf * 0.08, -0.22)
+		r_hand_pos = Vector3(0.38, 0.56 + cf * 0.16, 0.08 + cf * 0.18)
+		racket_rot = Vector3(-0.12 + cf * 0.92, 0.22, -0.26)
+		l_leg_rot = Vector3(-0.45 - cf * 0.38, 0.0, -0.12)
+		r_leg_rot = Vector3(0.42 + cf * 0.36, 0.0, 0.12)
 	elif speed_abs > 0.30:
 		# 8-Way Directional Badminton Footwork matched to actual ground speed (zero foot-skating!)
 		var fwd_spd := -local_vel_xz.y # -Z is forward!
@@ -846,6 +932,22 @@ func reset_to(pos: Vector3) -> void:
 	is_grounded = true
 	hit_cooldown = 0.0
 	dash_cooldown = 0.0
+	stamina = 100.0
+	stamina_exhausted = false
+	_stamina_regen_delay = 0.0
+	_spam_heat = 0.0
+	_spam_decay_timer = 0.0
+	_jump_cooldown = 0.0
+	_jump_charging = false
+	_jump_charge_time = 0.0
+	_jump_charge_hold_total = 0.0
+	_prev_jump_held = false
+	_jump_was_fake = false
+	_jump_auto_leap = false
+	_jump_peak_y = 0.0
+	_landing_slow_timer = 0.0
+	if _jump_charge_root != null:
+		_jump_charge_root.visible = false
 	_dash_timer = 0.0
 	_dash_vel = Vector2.ZERO
 	_swing_state = SwingState.NONE
@@ -1076,7 +1178,227 @@ func step_settle(dt: float) -> void:
 		_skill_ready_ring.visible = false
 	if _smash_cue_ring != null:
 		_smash_cue_ring.visible = false
+	if _stamina_warn_ring != null:
+		_stamina_warn_ring.visible = false
+	if _jump_charge_root != null:
+		_jump_charge_root.visible = false
+	_jump_charging = false
+	_jump_charge_time = 0.0
 	_animate_chibi(dt, Vector2.ZERO, false)
+
+
+func _spam_cost_mult() -> float:
+	return 1.0 + maxf(0.0, _spam_heat - 0.5) * 0.35
+
+
+func _consume_stamina(amount: float, delay_sec: float = 0.30) -> void:
+	var cost := amount * (0.65 if _overdrive_timer > 0.0 else 1.0)
+	stamina = maxf(0.0, stamina - cost)
+	_stamina_regen_delay = maxf(_stamina_regen_delay, delay_sec)
+	if stamina <= 14.0:
+		stamina_exhausted = true
+
+
+func refund_stamina(amount: float) -> void:
+	stamina = minf(100.0, stamina + amount)
+	if stamina_exhausted and stamina >= 25.0:
+		stamina_exhausted = false
+
+
+func sync_remote_stamina(host_stamina: float, host_exhausted: bool) -> void:
+	var clamped := clampf(host_stamina, 0.0, 100.0)
+	if absf(clamped - stamina) > 12.0:
+		stamina = lerpf(stamina, clamped, 0.55)
+	elif absf(clamped - stamina) > 4.0:
+		stamina = lerpf(stamina, clamped, 0.25)
+	if host_exhausted and stamina < 24.0:
+		stamina_exhausted = true
+	elif not host_exhausted and stamina >= 25.0:
+		stamina_exhausted = false
+
+
+func _step_stamina_and_jump_timers(dt: float, move_len_sq: float) -> void:
+	_jump_cooldown = maxf(0.0, _jump_cooldown - dt)
+	_landing_slow_timer = maxf(0.0, _landing_slow_timer - dt)
+	_stamina_regen_delay = maxf(0.0, _stamina_regen_delay - dt)
+	if _spam_decay_timer > 0.0:
+		_spam_decay_timer = maxf(0.0, _spam_decay_timer - dt)
+	elif _spam_heat > 0.0:
+		_spam_heat = maxf(0.0, _spam_heat - dt * 1.35)
+	if is_grounded and _stamina_regen_delay <= 0.0:
+		var regen_rate := 30.0 if move_len_sq < 0.04 else 19.0
+		stamina = minf(100.0, stamina + regen_rate * dt)
+	if stamina_exhausted and stamina >= 25.0:
+		stamina_exhausted = false
+
+
+func _update_stamina_warn_ring() -> void:
+	if _stamina_warn_ring == null:
+		return
+	var show_warn := is_local_viewer and (stamina_exhausted or stamina < 35.0)
+	_stamina_warn_ring.visible = show_warn
+	if not show_warn:
+		return
+	_stamina_warn_ring.position.y = -global_position.y + 0.024
+	if stamina_exhausted:
+		var p := 0.55 + 0.45 * absf(sin(_anim_time * 12.0))
+		_stamina_warn_mat.albedo_color = Color(1.0, 0.24, 0.24, p)
+		var sc := 1.0 + 0.08 * sin(_anim_time * 12.0)
+		_stamina_warn_ring.scale = Vector3(sc, 0.12, sc)
+	else:
+		var frac := clampf((35.0 - stamina) / 20.0, 0.25, 1.0)
+		_stamina_warn_mat.albedo_color = Color(1.0, 0.72, 0.18, 0.65 * frac)
+		_stamina_warn_ring.scale = Vector3(1.0, 0.12, 1.0)
+
+
+func _update_jump_charge_bar() -> void:
+	if _jump_charge_root == null or _jump_charge_fill == null:
+		return
+	var show_bar := is_local_viewer and _jump_charging and is_grounded
+	_jump_charge_root.visible = show_bar
+	if not show_bar:
+		return
+	var cf := clampf(_jump_charge_time / JUMP_CHARGE_MAX, 0.0, 1.0)
+	var fill_frac := clampf(cf, 0.04, 1.0)
+	_jump_charge_fill.scale = Vector3(fill_frac, 1.0, 1.0)
+	_jump_charge_fill.position.x = -0.55 + 0.55 * fill_frac
+	var col: Color
+	if _jump_charge_time < JUMP_FAKE_THRESHOLD:
+		col = Color(0.24, 0.90, 1.0, 0.98) # Cyan = Fake Jump zone
+	elif cf < 0.85:
+		col = Color(0.26, 0.96, 0.62, 0.98).lerp(Color(1.0, 0.86, 0.22, 0.98), (cf - 0.30) / 0.55)
+	else:
+		col = Color(1.0, 0.44, 0.14, 1.0) # Fiery Orange = MAX JUMP SMASH!
+	_jump_charge_fill_mat.albedo_color = col
+	_jump_charge_fill_mat.emission = col
+	_jump_charge_fill_mat.emission_energy_multiplier = 1.9 if cf >= 0.85 else 1.25
+
+
+func _launch_charged_jump(charge_sec: float, input: InputFrame, rules: MatchRules, shuttle: Shuttlecock, dist_to_sh: float) -> void:
+	_jump_charging = false
+	_jump_charge_time = 0.0
+	_jump_charge_hold_total = 0.0
+	if _jump_charge_root != null:
+		_jump_charge_root.visible = false
+	if _swing_state == SwingState.FOLLOW:
+		_swing_state = SwingState.NONE
+
+	var spam_h := clampf(1.0 - maxf(0.0, _spam_heat - 0.5) * 0.16, 0.64, 1.0)
+	var od_h := 1.08 if _overdrive_timer > 0.0 else 1.0
+	if charge_sec < JUMP_FAKE_THRESHOLD:
+		# QUICK TAP SPACE -> FAKE JUMP (low crisp hop ~0.24m, fast landing, low stamina!)
+		_jump_was_fake = true
+		_consume_stamina(8.0 * _spam_cost_mult(), 0.40)
+		vel_y = 3.25 * spam_h
+		_takeoff_stretch = 0.42
+	else:
+		# HELD SPACE -> PROGRESSIVE HEIGHT JUMP (0.52m -> 1.05m proportional to hold duration!)
+		_jump_was_fake = false
+		var t := clampf((charge_sec - JUMP_FAKE_THRESHOLD) / maxf(0.01, JUMP_CHARGE_MAX - JUMP_FAKE_THRESHOLD), 0.0, 1.0)
+		var base_vy := lerpf(4.65, 6.60, t)
+		var stam_cost := lerpf(14.0, 27.0, t) * _spam_cost_mult()
+		_consume_stamina(stam_cost, 0.55)
+		vel_y = base_vy * spam_h * od_h
+		_takeoff_stretch = lerpf(0.60, 0.90, t)
+
+	is_grounded = false
+	_jump_auto_leap = false
+	_jump_peak_y = 0.0
+
+	# Gentle Jump-Intercept micro-assist ONLY on charged real jumps (not fake jumps) when shuttle is in front!
+	if not _jump_was_fake and rules != null and rules.phase == MatchRules.Phase.RALLY and shuttle != null and shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team:
+		var fwd_z := -1.0 if team == 0 else 1.0
+		var along_fwd := (shuttle.global_position.z - global_position.z) * fwd_z
+		var intercept_pos := shuttle.global_position + shuttle.velocity * 0.16
+		var to_int := Vector2(intercept_pos.x - global_position.x, intercept_pos.z - global_position.z)
+		var d_int := to_int.length()
+		if along_fwd >= -0.25 and d_int > 0.30 and d_int <= 2.25 and shuttle.global_position.y >= 1.18 and shuttle.global_position.y <= 3.15:
+			var assist_spd := minf(d_int * 1.20, 1.85)
+			vel_xz = vel_xz.lerp(to_int.normalized() * assist_spd + input.move_xz * 2.0, 0.28)
+
+	var smash_win := (not _jump_was_fake) and rules != null and rules.phase == MatchRules.Phase.RALLY and shuttle != null and shuttle.active_in_flight and not shuttle.is_serve_toss and dist_to_sh <= 2.95 and shuttle.global_position.y >= 1.22 and shuttle.global_position.y <= 3.15
+	jumped.emit(self, global_position, smash_win)
+
+
+func _try_takeoff_jump(dt: float, input: InputFrame, rules: MatchRules, shuttle: Shuttlecock, dist_to_sh: float) -> void:
+	var jump_pressed := input.has_action(InputFrame.ACTION_JUMP)
+	var jump_held := input.has_action(InputFrame.ACTION_JUMP_HELD)
+	var rising_edge := jump_pressed or (jump_held and not _prev_jump_held)
+	_prev_jump_held = jump_held
+
+	if rising_edge:
+		_jump_buffer = 0.16
+
+	# Cancel charge cleanly if player swings, dashes, enters SERVE, or leaves ground
+	var can_ground_charge := is_grounded and rules != null and rules.phase != MatchRules.Phase.SERVE and (_swing_state == SwingState.NONE or _swing_state == SwingState.FOLLOW)
+	if not can_ground_charge:
+		if _jump_charging:
+			_jump_charging = false
+			_jump_charge_time = 0.0
+			_jump_charge_hold_total = 0.0
+		_update_jump_charge_bar()
+		return
+
+	# Already charging on ground: keep filling bar while Space is held; release Space to launch!
+	if _jump_charging:
+		if jump_held:
+			_jump_charge_time = minf(_jump_charge_time + dt, JUMP_CHARGE_MAX)
+			_jump_charge_hold_total += dt
+			# Gentle tension stamina sip if holding at full max charge
+			if _jump_charge_time >= JUMP_CHARGE_MAX:
+				_consume_stamina(8.0 * dt, 0.35)
+			if _jump_charge_hold_total >= JUMP_CHARGE_AUTO_RELEASE or stamina_exhausted:
+				_launch_charged_jump(_jump_charge_time, input, rules, shuttle, dist_to_sh)
+		else:
+			_launch_charged_jump(_jump_charge_time, input, rules, shuttle, dist_to_sh)
+		_update_jump_charge_bar()
+		return
+
+	# Start charging (or instant Fake Jump on ultra-fast <16ms tap where Space already released!)
+	if _jump_buffer > 0.0 and _jump_cooldown <= 0.0:
+		if stamina_exhausted or stamina < 10.0:
+			_jump_buffer = 0.0
+			_update_jump_charge_bar()
+			return
+		_jump_buffer = 0.0
+		if jump_held:
+			_jump_charging = true
+			_jump_charge_time = 0.0
+			_jump_charge_hold_total = 0.0
+		else:
+			# Ultra-fast tap pressed & released inside 1 frame -> immediate Fake Jump!
+			_launch_charged_jump(0.02, input, rules, shuttle, dist_to_sh)
+	_update_jump_charge_bar()
+
+
+func _step_vertical_jump_physics(dt: float, _jump_held: bool = false) -> void:
+	if is_grounded:
+		return
+	# Clean, smooth parabolic jump arc proportional to ground charge (ZERO mid-air velocity chopping!)
+	var grav_mult := 1.15 if _jump_was_fake else (0.88 if absf(vel_y) < 1.5 else 1.04)
+	vel_y -= _physics.player_gravity * grav_mult * dt
+	global_position.y += vel_y * dt
+	_jump_peak_y = maxf(_jump_peak_y, global_position.y)
+
+	if global_position.y <= 0.0:
+		global_position.y = 0.0
+		vel_y = 0.0
+		is_grounded = true
+		var is_real_jump := (not _jump_was_fake) and _jump_peak_y >= 0.42
+		if is_real_jump:
+			_spam_heat = minf(_spam_heat + 1.0, 3.0)
+			_spam_decay_timer = 2.2
+			_jump_cooldown = 0.44 + maxf(0.0, _spam_heat - 1.0) * 0.28
+			_landing_slow_timer = 0.16
+			_land_squash = 0.82
+		else:
+			# Fake Jump lands fast & light, still adds light anti-mash heat + 0.22s cooldown
+			_spam_heat = minf(_spam_heat + 0.40, 3.0)
+			_spam_decay_timer = 1.8
+			_jump_cooldown = 0.22 + maxf(0.0, _spam_heat - 0.5) * 0.10
+			_land_squash = 0.42
+		_jump_auto_leap = false
+		landed.emit(self, global_position)
 
 
 func step_simulation(
@@ -1098,6 +1420,7 @@ func step_simulation(
 	_time_slow_timer = maxf(0.0, _time_slow_timer - dt)
 	_haste_timer = maxf(0.0, _haste_timer - dt)
 	_jump_buffer = maxf(0.0, _jump_buffer - dt)
+	_step_stamina_and_jump_timers(dt, input.move_xz.length_squared())
 	var prev_shot_buf := _shot_buffer_timer
 	_shot_buffer_timer = maxf(0.0, _shot_buffer_timer - dt)
 	_skill_hint_cd = maxf(0.0, _skill_hint_cd - dt)
@@ -1130,7 +1453,7 @@ func step_simulation(
 	# Show live aim reticle & Jump-Smash readiness cue for local viewer human player!
 	var dist_to_sh := Vector2(shuttle.global_position.x - global_position.x, shuttle.global_position.z - global_position.z).length()
 	var on_my_half := (team == 0 and shuttle.global_position.z > -0.35) or (team == 1 and shuttle.global_position.z < 0.35)
-	var smash_ready := rules.phase == MatchRules.Phase.RALLY and shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team and shuttle.global_position.y >= 1.24 and on_my_half and dist_to_sh <= 3.3
+	var smash_ready := rules.phase == MatchRules.Phase.RALLY and shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team and shuttle.global_position.y >= 1.24 and shuttle.global_position.y <= 3.15 and on_my_half and dist_to_sh <= 3.1 and not stamina_exhausted
 
 	if is_local_viewer and _smash_cue_ring != null:
 		_smash_cue_ring.visible = smash_ready and is_grounded
@@ -1138,6 +1461,7 @@ func step_simulation(
 			_smash_cue_ring.position.y = -global_position.y + 0.026
 			var cs := 1.0 + sin(_anim_time * 13.0) * 0.10
 			_smash_cue_ring.scale = Vector3(cs, 0.12, cs)
+	_update_stamina_warn_ring()
 
 	if _aim_reticle != null:
 		_aim_reticle.visible = is_local_viewer and input.has_aim
@@ -1151,30 +1475,8 @@ func step_simulation(
 				else:
 					_aim_reticle_mat.albedo_color = Color(1.0, 0.46, 0.12, 0.98) if smash_ready else Color(1.0, 0.90, 0.22, 0.94)
 
-	# Buffer Jump input (Space) so pressing slightly early before landing/swing-end never feels dropped!
-	if input.has_action(InputFrame.ACTION_JUMP):
-		_jump_buffer = 0.15
-
-	if _jump_buffer > 0.0 and is_grounded and (_swing_state == SwingState.NONE or _swing_state == SwingState.FOLLOW):
-		if rules.phase != MatchRules.Phase.SERVE:
-			_jump_buffer = 0.0
-			if _swing_state == SwingState.FOLLOW:
-				_swing_state = SwingState.NONE
-			vel_y = _physics.jump_velocity * (1.22 if _overdrive_timer > 0.0 else 1.0)
-			is_grounded = false
-			_takeoff_stretch = 0.85
-
-			# Gentle Jump-Intercept micro-assist (keeps player in full control without auto-gliding!)
-			if rules.phase == MatchRules.Phase.RALLY and shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team:
-				var intercept_pos := shuttle.global_position + shuttle.velocity * 0.18
-				var to_int := Vector2(intercept_pos.x - global_position.x, intercept_pos.z - global_position.z)
-				var d_int := to_int.length()
-				if d_int > 0.30 and d_int <= 2.45 and shuttle.global_position.y >= 1.18:
-					var assist_spd := minf(d_int * 1.35, 2.1)
-					vel_xz = vel_xz.lerp(to_int.normalized() * assist_spd + input.move_xz * 2.0, 0.32)
-
-			var smash_win := rules.phase == MatchRules.Phase.RALLY and shuttle.active_in_flight and not shuttle.is_serve_toss and dist_to_sh <= 3.05 and shuttle.global_position.y >= 1.22
-			jumped.emit(self, global_position, smash_win)
+	# Ground Charge-and-Release Jump (tap Space < 0.14s = Fake Jump ~0.24m; hold Space up to 0.45s = up to ~1.05m Jump Smash!)
+	_try_takeoff_jump(dt, input, rules, shuttle, dist_to_sh)
 
 	# Buffer explicit strike / Ultimate Skill inputs using _physics.hit_buffer_window!
 	var want_shot: StringName = &""
@@ -1220,8 +1522,8 @@ func step_simulation(
 			_shot_buffer_timer = 0.0
 			_begin_rally_swing(_shot_buffer_kind, _shot_buffer_aim, _shot_buffer_has_aim, shuttle, rules, manual_air)
 
-	# Athletic Quick-Step Dash / Diving Lunge (Left Shift on PC, DASH on Mobile)!
-	if input.has_action(InputFrame.ACTION_DASH) and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and is_grounded and rules.phase == MatchRules.Phase.RALLY and _swing_state != SwingState.SKILL_CHARGE and _swing_state != SwingState.SKILL_WINDUP:
+	# Athletic Quick-Step Dash / Diving Lunge (Left Shift / Double-Tap on PC, DASH on Mobile; costs 22 stamina!)
+	if input.has_action(InputFrame.ACTION_DASH) and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and (not stamina_exhausted) and stamina >= 18.0 and is_grounded and rules.phase == MatchRules.Phase.RALLY and _swing_state != SwingState.SKILL_CHARGE and _swing_state != SwingState.SKILL_WINDUP:
 		var dash_dir := input.move_xz
 		if dash_dir.length_squared() < 0.04 and shuttle != null and shuttle.active_in_flight:
 			var to_land := Vector2(shuttle.predicted_landing.x - global_position.x, shuttle.predicted_landing.z - global_position.z)
@@ -1229,6 +1531,10 @@ func step_simulation(
 				dash_dir = to_land.normalized()
 		if dash_dir.length_squared() >= 0.04:
 			dash_dir = dash_dir.normalized()
+			_jump_charging = false
+			_jump_charge_time = 0.0
+			_update_jump_charge_bar()
+			_consume_stamina(22.0, 0.55)
 			_dash_timer = 0.15
 			_dash_vel = dash_dir * (14.2 if _overdrive_timer > 0.0 else 12.2)
 			dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
@@ -1271,7 +1577,10 @@ func step_simulation(
 		var od_mult := 1.22 if _overdrive_timer > 0.0 else 1.0
 		var haste_mult := 1.12 if _haste_timer > 0.0 else 1.0
 		var focus_mult := 1.18 if focus_boost_active else 1.0
-		var target_vel := mv * _physics.move_speed * chill_mult * time_mult * od_mult * haste_mult * focus_mult + _external_push_xz
+		var fatigue_mult := 0.84 if stamina_exhausted else (0.92 if stamina < 35.0 else 1.0)
+		var land_mult := 0.80 if _landing_slow_timer > 0.0 else 1.0
+		var charge_mult := 0.55 if _jump_charging else 1.0
+		var target_vel := mv * _physics.move_speed * chill_mult * time_mult * od_mult * haste_mult * focus_mult * fatigue_mult * land_mult * charge_mult + _external_push_xz
 		_external_push_xz = _external_push_xz.lerp(Vector2.ZERO, 1.0 - exp(-12.0 * dt))
 		# Separate grounded acceleration vs crisp shoe-grip braking & direction-cut response (zero ice-skating!)
 		var response: float
@@ -1293,24 +1602,10 @@ func step_simulation(
 	_prev_vel_xz = vel_xz
 	_accel_bank = _accel_bank.lerp(raw_acc.limit_length(18.0), 1.0 - exp(-10.0 * dt))
 
-	var was_grounded := is_grounded
-	if not is_grounded:
-		# Smooth athletic hang-time near jump apex for reliable real-time mid-air swings!
-		var grav_mult := 0.64 if absf(vel_y) < 2.2 else 1.0
-		vel_y -= _physics.player_gravity * grav_mult * dt
-
 	if not used_remote_pos:
 		global_position.x += vel_xz.x * dt
 		global_position.z += vel_xz.y * dt
-	global_position.y += vel_y * dt
-
-	if global_position.y <= 0.0:
-		global_position.y = 0.0
-		vel_y = 0.0
-		is_grounded = true
-		if not was_grounded:
-			_land_squash = 0.85
-			landed.emit(self, global_position)
+	_step_vertical_jump_physics(dt, input.has_action(InputFrame.ACTION_JUMP_HELD))
 
 	# Court boundaries:
 	# - During SERVE: STRICT official BWF Law 9/10/11 service/receiving court lock for ALL players (never step out of court or touch lines!)
@@ -1455,8 +1750,9 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 	var intercept_pt := Vector2(shuttle.predicted_landing.x, shuttle.predicted_landing.z) if (shuttle.time_to_land > 0.01 and shuttle.time_to_land <= 0.45) else Vector2(shuttle.global_position.x, shuttle.global_position.z)
 	var to_rescue := intercept_pt - Vector2(global_position.x, global_position.z)
 	var d_rescue := to_rescue.length()
-	if is_human and is_grounded and incoming_ok and on_my_half and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and d_flat > PHYSICAL_REACH_XZ * 0.96 and d_rescue > PHYSICAL_REACH_XZ * 0.90 and d_rescue <= rescue_max_d:
+	if is_human and is_grounded and incoming_ok and on_my_half and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and (not stamina_exhausted) and stamina >= 18.0 and d_flat > PHYSICAL_REACH_XZ * 0.96 and d_rescue > PHYSICAL_REACH_XZ * 0.90 and d_rescue <= rescue_max_d:
 		var r_dir := to_rescue.normalized()
+		_consume_stamina(22.0, 0.55)
 		_dash_timer = 0.16
 		_dash_vel = r_dir * (14.4 if _overdrive_timer > 0.0 else 12.8)
 		dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
@@ -1479,16 +1775,23 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 			_swing_is_lunge = true
 			lunged.emit(self, global_position, Vector3(_lunge_vel.x, 0.0, _lunge_vel.y).normalized())
 
-	# Auto-leap Jump Smash path (used by AI bots & Mobile 1-tap SMASH pad)
-	if shot_kind == &"smash" and shuttle.active_in_flight and d_flat <= smash_range and shuttle.global_position.y >= 1.28:
+	# Auto-leap Jump Smash path (used by AI bots & Mobile 1-tap SMASH pad; respects stamina & jump cooldown!)
+	if shot_kind == &"smash" and shuttle.active_in_flight and d_flat <= smash_range and shuttle.global_position.y >= 1.28 and shuttle.global_position.y <= 3.05 and (not stamina_exhausted) and stamina >= 20.0 and _jump_cooldown <= 0.0:
 		var high_overhead := shuttle.global_position.y >= 1.56
 		_swing_windup_dur = SWING_WINDUP_SMASH if high_overhead else 0.108
 		_swing_active_dur = SWING_ACTIVE_AIR
 		_swing_is_jump_smash = true
 		if is_grounded:
-			vel_y = _physics.jump_velocity * (1.05 if high_overhead else 0.78)
+			_consume_stamina((22.0 if high_overhead else 16.0) * _spam_cost_mult(), 0.55)
+			var spam_h := clampf(1.0 - maxf(0.0, _spam_heat - 0.5) * 0.16, 0.64, 1.0)
+			vel_y = _physics.jump_velocity * spam_h * (0.98 if high_overhead else 0.78)
 			is_grounded = false
-			_takeoff_stretch = 0.75
+			_jump_charging = false
+			_jump_charge_time = 0.0
+			_jump_auto_leap = true
+			_jump_was_fake = false
+			_jump_peak_y = 0.0
+			_takeoff_stretch = 0.70
 		jump_smash_launched.emit(self, global_position)
 	else:
 		_swing_windup_dur = SWING_WINDUP_NORMAL
@@ -1551,10 +1854,14 @@ func _step_swing_machine(dt: float, shuttle: Shuttlecock, mode: MatchModeData, r
 			hit_cooldown = _physics.hit_cooldown
 			return
 		if _swing_elapsed >= _swing_active_dur:
+			# Anti-Spam Whiff Penalty: drains stamina, builds spam heat, and extends swing recovery!
+			_consume_stamina(12.0 * _spam_cost_mult(), 0.55)
+			_spam_heat = minf(_spam_heat + 0.85, 3.0)
+			_spam_decay_timer = 2.2
 			swing_whiffed.emit(self)
 			_swing_state = SwingState.FOLLOW
 			_swing_elapsed = 0.0
-			hit_cooldown = _physics.hit_cooldown * 0.85
+			hit_cooldown = 0.42
 		return
 
 	if _swing_state == SwingState.FOLLOW:
@@ -1592,23 +1899,29 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 	if mode.is_doubles() and rules.is_serve_flight and team != rules.serving_team and role_index != rules.receiving_role:
 		return false
 
-	# Exact swept shuttle segment vs player's 3D strike cylinder (fixes fast-moving shuttle jump whiffs!)
-	var racket_center_y := global_position.y + (1.62 if not is_grounded else 1.10)
+	# Directional & Realistic 3D Strike Envelope:
+	# - Generous forward & lateral reach in front of the player
+	# - Strictly trimmed behind-the-back reach so shuttles that ALREADY flew past your shoulders CANNOT be hit backward!
+	# - Realistic airborne top ceiling (~3.05-3.10m max) so high defensive Clears/Lobs cleanly sail over net-campers!
+	var in_air := not is_grounded
+	var racket_center_y := global_position.y + (1.32 if in_air else 1.10)
 	var strike_center := Vector3(global_position.x, racket_center_y, global_position.z)
 	var closest := _closest_point_on_segment(shuttle.prev_position, shuttle.global_position, strike_center)
 
+	var fwd_z := -1.0 if team == 0 else 1.0
+	var along_fwd := (closest.z - global_position.z) * fwd_z
 	var d_flat := Vector2(closest.x - global_position.x, closest.z - global_position.z).length()
 	var dy := absf(closest.y - racket_center_y)
-	var dash_bonus := 0.38 if _dash_timer > 0.0 else 0.0
-	var air_bonus_xz := 0.32 if (_swing_is_jump_smash or not is_grounded) else 0.0
-	var air_bonus_y := 0.44 if (_swing_is_jump_smash or not is_grounded) else 0.0
+	var dash_bonus := 0.36 if _dash_timer > 0.0 else 0.0
+	var air_bonus_xz := 0.10 if in_air else 0.0
 	# Forgiving counter-defense reach when returning an enemy Hero Ultimate Skill!
 	var ult_def := shuttle.active_skill_id != &"" and rules.last_hitter_team != team
 	var ult_bonus_xz := 0.42 if ult_def else 0.0
-	var ult_bonus_y := 0.40 if ult_def else 0.0
+	var ult_bonus_y := 0.35 if ult_def else 0.0
 	var max_xz := PHYSICAL_REACH_XZ + air_bonus_xz + dash_bonus + ult_bonus_xz
-	var max_y := PHYSICAL_REACH_Y + air_bonus_y + ult_bonus_y
-	if shuttle.active_in_flight and d_flat <= max_xz and dy <= max_y:
+	var max_y := (0.78 if in_air else 1.28) + ult_bonus_y
+	var max_behind := (0.40 if in_air else 0.56) + (0.24 if (ult_def or _dash_timer > 0.0) else 0.0)
+	if shuttle.active_in_flight and d_flat <= max_xz and dy <= max_y and along_fwd >= -max_behind:
 		_last_contact_d_flat = d_flat
 		_last_contact_dy = dy
 		_use_lag_comp_pos = false
@@ -1626,7 +1939,8 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 				var pt := _closest_point_on_segment(recent[i], recent[i + 1], strike_center)
 				var pt_df := Vector2(pt.x - global_position.x, pt.z - global_position.z).length()
 				var pt_dy := absf(pt.y - racket_center_y)
-				if pt_df <= (max_xz + 0.22) and pt_dy <= (max_y + 0.20):
+				var pt_along := (pt.z - global_position.z) * fwd_z
+				if pt_df <= (max_xz + 0.20) and pt_dy <= (max_y + 0.16) and pt_along >= -(max_behind + 0.16):
 					var sc := pt_df + pt_dy * 0.65
 					if sc < best_score:
 						best_score = sc
@@ -1736,27 +2050,33 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	var is_perfect := (_overdrive_timer > 0.0) or (_last_contact_d_flat <= 1.02 and _last_contact_dy <= 0.74)
 	var shot_tag := ""
 
-	# Authentic Badminton NET KILL when attacking a high loose shuttle right near the net!
-	var is_net_kill := (shot == &"clear" or shot == &"smash") and absf(shuttle.global_position.z) <= 2.45 and shuttle.global_position.y >= 1.56
+	# Authentic Badminton NET KILL: ONLY on a loose shuttle hovering just above the tape (1.55–2.55m) IN FRONT of player!
+	# High defensive Clears/Lobs sailing over the net-camper's head can NO LONGER be turned into instant Net Kills!
+	var fwd_z_nk := -1.0 if team == 0 else 1.0
+	var in_front_nk := (shuttle.global_position.z - global_position.z) * fwd_z_nk >= -0.15
+	var is_net_kill := (not stamina_exhausted) and in_front_nk and (shot == &"clear" or shot == &"smash") and absf(shuttle.global_position.z) <= 2.05 and shuttle.global_position.y >= 1.55 and shuttle.global_position.y <= 2.55
 	if is_net_kill:
 		shot = &"smash"
-		tf = 0.38
-		drag_sc = 0.68
+		tf = 0.40
+		drag_sc = 0.70
 		is_perfect = true
 		shot_tag = "NET KILL!"
 	elif shot == &"smash":
-		var can_smash := (is_jump and shuttle.global_position.y >= 1.02) or shuttle.global_position.y >= 1.56
+		# Fake Jump (low hop < 0.36m) cannot trigger overpowered MAX JUMP SMASH!
+		var full_air_jump := is_jump and (not _jump_was_fake) and global_position.y >= 0.36
+		var can_smash := (not stamina_exhausted) and ((full_air_jump and shuttle.global_position.y >= 1.12) or shuttle.global_position.y >= 1.62)
 		if can_smash:
-			tf = 0.42 if is_jump else 0.50
-			drag_sc = 0.72 if is_jump else 0.82
+			is_jump = full_air_jump
+			tf = 0.43 if is_jump else 0.51
+			drag_sc = 0.73 if is_jump else 0.83
 			if is_perfect:
 				tf *= 0.93
 				shot_tag = "MAX SMASH!" if is_jump else "PERFECT SMASH!"
 		else:
 			shot = &"drive"
 			is_jump = false
-			tf = 0.68 if is_perfect else 0.74
-			if is_perfect:
+			tf = 0.72 if stamina_exhausted else (0.68 if is_perfect else 0.74)
+			if is_perfect and not stamina_exhausted:
 				shot_tag = "PERFECT DRIVE!"
 	elif shot == &"drop":
 		tf = 0.78 if not is_grounded else (0.90 if shuttle.global_position.y >= 1.6 else 1.04)
@@ -1766,7 +2086,7 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	else:
 		# Flat quick Drive when hitting mid-height moving aggressively forward!
 		var fwd_vel := -vel_xz.y if team == 0 else vel_xz.y
-		if shuttle.global_position.y >= 1.25 and shuttle.global_position.y <= 1.75 and fwd_vel > 2.8:
+		if (not stamina_exhausted) and shuttle.global_position.y >= 1.25 and shuttle.global_position.y <= 1.75 and fwd_vel > 2.8:
 			shot = &"drive"
 			tf = 0.70
 			if is_perfect:
@@ -1775,6 +2095,18 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 			tf = 1.34 if is_perfect else 1.46
 			if is_perfect:
 				shot_tag = "PERFECT!"
+
+	# Stamina Cost per Shot Intensity + Skill-Based PERFECT Refund (+6 stamina!)
+	if shot == &"smash":
+		_consume_stamina(10.0, 0.35)
+	elif shot == &"drive":
+		_consume_stamina(7.0, 0.28)
+	else:
+		_consume_stamina(4.0, 0.20)
+	if is_perfect and not stamina_exhausted:
+		refund_stamina(6.0)
+	if stamina < 35.0:
+		tf *= 1.08
 
 	if _overdrive_timer > 0.0:
 		tf *= 0.91
@@ -1802,6 +2134,8 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 	var dashed_now := false
 	dash_cooldown = maxf(0.0, dash_cooldown - dt)
 	_jump_buffer = maxf(0.0, _jump_buffer - dt)
+	_step_stamina_and_jump_timers(dt, input.move_xz.length_squared())
+	_update_stamina_warn_ring()
 	_takeoff_stretch = maxf(0.0, _takeoff_stretch - dt * 6.5)
 	_land_squash = maxf(0.0, _land_squash - dt * 8.0)
 	if _chill_timer > 0.0:
@@ -1879,29 +2213,11 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 
 	var dist_to_sh := Vector2(shuttle.global_position.x - global_position.x, shuttle.global_position.z - global_position.z).length() if shuttle != null else 99.0
 
-	# Predict Jump immediately!
-	if input.has_action(InputFrame.ACTION_JUMP):
-		_jump_buffer = 0.15
-	if _jump_buffer > 0.0 and is_grounded and (_swing_state == SwingState.NONE or _swing_state == SwingState.FOLLOW):
-		if rules != null and rules.phase != MatchRules.Phase.SERVE:
-			_jump_buffer = 0.0
-			if _swing_state == SwingState.FOLLOW:
-				_swing_state = SwingState.NONE
-			vel_y = _physics.jump_velocity * (1.22 if _overdrive_timer > 0.0 else 1.0)
-			is_grounded = false
-			_takeoff_stretch = 0.85
-			if rules.phase == MatchRules.Phase.RALLY and shuttle != null and shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team:
-				var intercept_pos := shuttle.global_position + shuttle.velocity * 0.18
-				var to_int := Vector2(intercept_pos.x - global_position.x, intercept_pos.z - global_position.z)
-				var d_int := to_int.length()
-				if d_int > 0.30 and d_int <= 2.45 and shuttle.global_position.y >= 1.18:
-					var assist_spd := minf(d_int * 1.35, 2.1)
-					vel_xz = vel_xz.lerp(to_int.normalized() * assist_spd + input.move_xz * 2.0, 0.32)
-			var smash_win := rules.phase == MatchRules.Phase.RALLY and shuttle != null and shuttle.active_in_flight and not shuttle.is_serve_toss and dist_to_sh <= 3.05 and shuttle.global_position.y >= 1.22
-			jumped.emit(self, global_position, smash_win)
+	# Predict Ground Charge-and-Release Jump & Stamina immediately on Online Client (0ms!)
+	_try_takeoff_jump(dt, input, rules, shuttle, dist_to_sh)
 
-	# Predict Manual Dash OR Smart Rescue-Dash immediately!
-	if rules != null and rules.phase == MatchRules.Phase.RALLY and is_grounded and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and _swing_state != SwingState.SKILL_CHARGE and _swing_state != SwingState.SKILL_WINDUP:
+	# Predict Manual Dash OR Smart Rescue-Dash immediately (respecting stamina!)
+	if rules != null and rules.phase == MatchRules.Phase.RALLY and is_grounded and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and (not stamina_exhausted) and stamina >= 18.0 and _swing_state != SwingState.SKILL_CHARGE and _swing_state != SwingState.SKILL_WINDUP:
 		if input.has_action(InputFrame.ACTION_DASH):
 			var dash_dir := input.move_xz
 			if dash_dir.length_squared() < 0.04 and shuttle != null and shuttle.active_in_flight:
@@ -1910,6 +2226,7 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 					dash_dir = to_land.normalized()
 			if dash_dir.length_squared() >= 0.04:
 				dash_dir = dash_dir.normalized()
+				_consume_stamina(22.0, 0.55)
 				_dash_timer = 0.15
 				_dash_vel = dash_dir * (14.2 if _overdrive_timer > 0.0 else 12.2)
 				dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
@@ -1925,6 +2242,7 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 			var d_rescue := to_rescue.length()
 			if incoming_ok and on_my_half and dist_to_sh > PHYSICAL_REACH_XZ * 0.96 and d_rescue > PHYSICAL_REACH_XZ * 0.90 and d_rescue <= rescue_max_d:
 				var r_dir := to_rescue.normalized()
+				_consume_stamina(22.0, 0.55)
 				_dash_timer = 0.16
 				_dash_vel = r_dir * (14.4 if _overdrive_timer > 0.0 else 12.8)
 				dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
@@ -1932,7 +2250,7 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 				dashed_now = true
 				dashed.emit(self, global_position, Vector3(r_dir.x, 0.0, r_dir.y))
 
-	# Exact mirror of Host movement physics (identical acceleration, shoe-grip braking & bounds!)
+	# Exact mirror of Host movement physics (identical acceleration, shoe-grip braking, fatigue & bounds!)
 	if _dash_timer > 0.0:
 		_dash_timer = maxf(0.0, _dash_timer - dt)
 		vel_xz = _dash_vel
@@ -1944,7 +2262,10 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 		var time_mult := 0.65 if _time_slow_timer > 0.0 else 1.0
 		var od_mult := 1.22 if _overdrive_timer > 0.0 else 1.0
 		var haste_mult := 1.12 if _haste_timer > 0.0 else 1.0
-		var target_vel := mv * _physics.move_speed * chill_mult * time_mult * od_mult * haste_mult
+		var fatigue_mult := 0.84 if stamina_exhausted else (0.92 if stamina < 35.0 else 1.0)
+		var land_mult := 0.80 if _landing_slow_timer > 0.0 else 1.0
+		var charge_mult := 0.55 if _jump_charging else 1.0
+		var target_vel := mv * _physics.move_speed * chill_mult * time_mult * od_mult * haste_mult * fatigue_mult * land_mult * charge_mult
 		var response: float
 		if is_grounded:
 			if mv.length_squared() < 0.01:
@@ -1961,16 +2282,7 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 
 	global_position.x += vel_xz.x * dt
 	global_position.z += vel_xz.y * dt
-
-	if not is_grounded:
-		vel_y -= _physics.player_gravity * dt
-		global_position.y += vel_y * dt
-		if global_position.y <= 0.0:
-			global_position.y = 0.0
-			vel_y = 0.0
-			is_grounded = true
-			_land_squash = 0.85
-			landed.emit(self, global_position)
+	_step_vertical_jump_physics(dt, input.has_action(InputFrame.ACTION_JUMP_HELD))
 
 	clamp_to_court_bounds(mode, rules)
 

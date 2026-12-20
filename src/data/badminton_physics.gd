@@ -10,7 +10,7 @@ extends Resource
 
 @export var move_speed: float = 6.45
 @export var sprint_mult: float = 1.20
-@export var jump_velocity: float = 7.95
+@export var jump_velocity: float = 6.15
 @export var player_gravity: float = 21.0
 
 @export var stand_hit_reach_x: float = 1.75

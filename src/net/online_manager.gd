@@ -72,6 +72,7 @@ var _ws_want_reconnect: bool = false
 var _ws_input_accum: float = 0.0
 var _ws_last_sent_move: Vector2 = Vector2.ZERO
 var _ws_last_sent_pos: Vector2 = Vector2.ZERO
+var _ws_last_held_bits: int = 0
 var _ws_pending_snapshot: Dictionary = {}
 var cloud_online_count: int = 0
 var cloud_room_code: String = ""
@@ -1212,23 +1213,29 @@ func send_local_input(inp: InputFrame, dt: float = 0.016) -> void:
 	if not is_client() or not is_in_online_match:
 		return
 	if transport == Transport.CLOUD_WS:
-		# Cloud TCP sweet-spot: 0ms immediate send on any button click or direction change,
-		# 30Hz while holding steady movement or position change, 12Hz idle heartbeat!
+		# Cloud TCP sweet-spot: 0ms immediate send on any edge click, held-state toggle (Space hold/release),
+		# or direction change; 30Hz while moving/holding, 12Hz idle heartbeat!
 		_ws_input_accum += dt
+		var held_mask := InputFrame.ACTION_JUMP_HELD | InputFrame.ACTION_FOCUS
+		var edge_bits := inp.action_bits & ~held_mask
+		var held_bits := inp.action_bits & held_mask
+		var held_changed := held_bits != _ws_last_held_bits
 		var is_moving := inp.move_xz.length_squared() > 0.0025
 		var move_changed := inp.move_xz.distance_squared_to(_ws_last_sent_move) > 0.0025
 		var pos_changed := inp.has_client_pos and inp.client_pos_xz.distance_squared_to(_ws_last_sent_pos) > 0.0036
-		var interval := (1.0 / 30.0) if (is_moving or pos_changed) else (1.0 / 12.0)
-		if inp.action_bits != 0 or move_changed or _ws_input_accum >= interval:
+		var interval := (1.0 / 30.0) if (is_moving or pos_changed or held_bits != 0) else (1.0 / 12.0)
+		if edge_bits != 0 or held_changed or move_changed or _ws_input_accum >= interval:
 			_ws_input_accum = 0.0
 			_ws_last_sent_move = inp.move_xz
+			_ws_last_held_bits = held_bits
 			if inp.has_client_pos:
 				_ws_last_sent_pos = inp.client_pos_xz
 			_ws_send_binary(0, NetPkt.CLIENT_INPUT, inp.to_bytes())
 		return
 	rpc_id(1, "_rpc_client_input", inp.to_bytes())
-	if inp.action_bits != 0:
-		rpc_id(1, "_rpc_client_action", inp.tick, inp.action_bits, inp.aim_world.x, inp.aim_world.y, inp.has_aim)
+	var enet_edges := inp.action_bits & ~(InputFrame.ACTION_JUMP_HELD | InputFrame.ACTION_FOCUS)
+	if enet_edges != 0:
+		rpc_id(1, "_rpc_client_action", inp.tick, enet_edges, inp.aim_world.x, inp.aim_world.y, inp.has_aim)
 
 
 func flush_remote_actions() -> void:
@@ -1369,7 +1376,9 @@ func send_quick_emote(emote_text: String) -> void:
 func _ingest_client_input(sid: int, raw_bytes: PackedByteArray) -> void:
 	var f := InputFrame.from_bytes(raw_bytes)
 	_remote_input_recv_msec[sid] = Time.get_ticks_msec()
-	if f.action_bits != 0:
+	var held_mask := InputFrame.ACTION_JUMP_HELD | InputFrame.ACTION_FOCUS
+	var f_edges := f.action_bits & ~held_mask
+	if f_edges != 0:
 		var last_t := int(_remote_last_action_tick.get(sid, -1))
 		if f.tick <= last_t and f.tick > 0:
 			f.clear_edges()
@@ -1377,7 +1386,8 @@ func _ingest_client_input(sid: int, raw_bytes: PackedByteArray) -> void:
 			_remote_last_action_tick[sid] = f.tick
 	var prev: InputFrame = _remote_inputs.get(sid, null)
 	if prev != null:
-		f.action_bits |= prev.action_bits
+		# Preserve ONLY unconsumed one-shot edge clicks from prev; held states (Space/Focus) come fresh from f!
+		f.action_bits |= (prev.action_bits & ~held_mask)
 	_remote_inputs[sid] = f
 
 

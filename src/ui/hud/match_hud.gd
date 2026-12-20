@@ -101,13 +101,15 @@ var _cutin_sub_lbl: Label
 var _cutin_active: bool = false
 var _cutin_slide: float = 0.0
 
-# Hero Ultimate Skill Gauge + Dash Indicator
+# Hero Ultimate Skill Gauge + Athletic Stamina Meter
 var _skill_bar_panel: PanelContainer
 var _skill_bar_fill: ColorRect
 var _skill_name_lbl: Label
 var _skill_prompt_lbl: Label
 var _dash_fill: ColorRect
 var _dash_lbl: Label
+var _stamina_val_lbl: Label
+var _stamina_exhausted_ui: bool = false
 var _skill_primary: Color = Color(1.0, 0.42, 0.08)
 var _skill_accent: Color = Color(1.0, 0.90, 0.24)
 var _skill_pct: float = 0.0
@@ -676,16 +678,16 @@ func _build_skill_gauge(root: Control) -> void:
 	_skill_bar_fill.color = _skill_primary
 	track.add_child(_skill_bar_fill)
 
-	# Compact Dash Stamina/Cooldown bar underneath Skill Gauge!
+	# Compact Athletic Stamina Bar (governs Jump, Dash, and heavy Smashes; turns amber -> flashing red when exhausted!)
 	var dash_row := HBoxContainer.new()
-	dash_row.add_theme_constant_override("separation", 8)
+	dash_row.add_theme_constant_override("separation", 7)
 	v.add_child(dash_row)
 
-	_dash_lbl = UIPalette.make_label("LƯỚT (2x)", 10, UIPalette.ACCENT_CYAN, &"extrabold")
+	_dash_lbl = UIPalette.make_label("THỂ LỰC", 10, UIPalette.ACCENT_MINT, &"extrabold")
 	dash_row.add_child(_dash_lbl)
 
 	var d_track := ColorRect.new()
-	d_track.custom_minimum_size = Vector2(0.0, 6.0)
+	d_track.custom_minimum_size = Vector2(0.0, 7.0)
 	d_track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d_track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	d_track.color = Color(0.05, 0.08, 0.14, 0.85)
@@ -693,9 +695,14 @@ func _build_skill_gauge(root: Control) -> void:
 
 	_dash_fill = ColorRect.new()
 	_dash_fill.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	_dash_fill.offset_right = 150.0
-	_dash_fill.color = UIPalette.ACCENT_CYAN
+	_dash_fill.offset_right = 156.0
+	_dash_fill.color = UIPalette.ACCENT_MINT
 	d_track.add_child(_dash_fill)
+
+	_stamina_val_lbl = UIPalette.make_label("100%", 10, UIPalette.ACCENT_MINT, &"extrabold")
+	_stamina_val_lbl.custom_minimum_size = Vector2(36.0, 0.0)
+	_stamina_val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	dash_row.add_child(_stamina_val_lbl)
 
 
 func _build_pc_controls_hint(root: Control) -> void:
@@ -716,7 +723,7 @@ func _build_pc_controls_hint(root: Control) -> void:
 	pill.add_theme_stylebox_override("panel", st)
 	root.add_child(pill)
 
-	var lbl := UIPalette.make_label("WASD (2x Lướt) · SPACE Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ · V Góc Nhìn", 10, Color(0.84, 0.90, 0.96, 0.72), &"medium")
+	var lbl := UIPalette.make_label("WASD (2x Lướt) · SPACE Nhấp Giả / Giữ Gồng Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ", 10, Color(0.84, 0.90, 0.96, 0.72), &"medium")
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pill.add_child(lbl)
 
@@ -957,12 +964,32 @@ func update_skill_gauges(my_pct: float, opp_pct: float) -> void:
 		_opp_skill_fill.offset_right = 120.0 * clampf(opp_pct / 100.0, 0.0, 1.0)
 
 
-func update_dash_ready(ready: bool, frac: float) -> void:
+func update_stamina(stamina_val: float, exhausted: bool, dash_ready: bool = true) -> void:
+	_stamina_exhausted_ui = exhausted
+	var pct := clampf(stamina_val, 0.0, 100.0)
+	var frac := pct / 100.0
+	var bar_col: Color
+	if exhausted:
+		var blink := 0.55 + 0.45 * absf(sin(_pulse_time * 12.0))
+		bar_col = Color(1.0, 0.24, 0.26, blink)
+	elif pct < 35.0:
+		bar_col = UIPalette.ACCENT_AMBER
+	else:
+		bar_col = UIPalette.ACCENT_MINT if dash_ready else UIPalette.ACCENT_CYAN
 	if _dash_fill != null:
-		_dash_fill.offset_right = 175.0 * clampf(frac, 0.0, 1.0)
-		_dash_fill.color = UIPalette.ACCENT_CYAN if ready else Color(0.36, 0.50, 0.64, 0.80)
+		var track_w := 120.0 if PlatformProfile.is_mobile() else 160.0
+		_dash_fill.offset_right = track_w * frac
+		_dash_fill.color = bar_col
 	if _dash_lbl != null:
-		_dash_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_CYAN if ready else UIPalette.TEXT_MUTED)
+		_dash_lbl.text = "HỤT HƠI!" if exhausted else "THỂ LỰC"
+		_dash_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_CORAL if exhausted else (UIPalette.ACCENT_AMBER if pct < 35.0 else UIPalette.ACCENT_MINT))
+	if _stamina_val_lbl != null:
+		_stamina_val_lbl.text = "%d%%" % int(round(pct))
+		_stamina_val_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_CORAL if exhausted else (UIPalette.ACCENT_AMBER if pct < 35.0 else UIPalette.TEXT_PRIMARY))
+
+
+func update_dash_ready(ready: bool, frac: float) -> void:
+	update_stamina(frac * 100.0, not ready and frac < 0.25, ready)
 
 
 func update_rally_streak(hits: int) -> void:
