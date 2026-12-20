@@ -438,12 +438,31 @@ func _run_all_tests() -> void:
 	var pc_q_frame := pc_prov.sample(0.016, {"tick": 2, "hud": null, "mode": singles, "viewport": null})
 	_assert(pc_q_frame.has_action(InputFrame.ACTION_SKILL), "PC Q triggers ACTION_SKILL")
 
+	var us_node := root.get_node_or_null("/root/UserSettings")
+	var orig_dm: String = str(us_node.get("dash_mode")) if us_node != null else "double_tap"
+	if us_node != null:
+		us_node.set("dash_mode", "shift")
+	pc_prov.dash_mode = "shift"
 	var sh_ev := InputEventKey.new()
 	sh_ev.keycode = KEY_SHIFT
 	sh_ev.pressed = true
 	pc_prov.handle_desktop_event(sh_ev)
 	var pc_sh_frame := pc_prov.sample(0.016, {"tick": 3, "hud": null, "mode": singles, "viewport": null})
-	_assert(pc_sh_frame.has_action(InputFrame.ACTION_DASH), "PC Shift triggers ACTION_DASH")
+	_assert(pc_sh_frame.has_action(InputFrame.ACTION_DASH), "PC Shift triggers ACTION_DASH in shift mode")
+
+	if us_node != null:
+		us_node.set("dash_mode", "double_tap")
+	pc_prov.dash_mode = "double_tap"
+	pc_prov.clear_pending_inputs()
+	var d_ev := InputEventKey.new()
+	d_ev.keycode = KEY_D
+	d_ev.pressed = true
+	pc_prov.handle_desktop_event(d_ev)
+	pc_prov.handle_desktop_event(d_ev)
+	var pc_dt_frame := pc_prov.sample(0.016, {"tick": 4, "hud": null, "mode": singles, "viewport": null})
+	_assert(pc_dt_frame.has_action(InputFrame.ACTION_DASH), "PC 2x D triggers ACTION_DASH in double_tap mode")
+	if us_node != null:
+		us_node.set("dash_mode", orig_dm)
 
 	var mob_prov := MobileInputProvider.new()
 	mob_prov.trigger_smash(-0.8, true)

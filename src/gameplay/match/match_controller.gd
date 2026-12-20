@@ -406,6 +406,11 @@ func _on_user_settings_changed() -> void:
 	_apply_graphics_quality()
 	if camera_rig != null:
 		camera_rig.set_camera_preset(UserSettings.camera_preset, false)
+	if hud != null:
+		hud.refresh_pc_controls_hint()
+	if _pc_provider != null:
+		_pc_provider.dash_mode = UserSettings.dash_mode
+		_pc_provider.clear_pending_inputs()
 
 
 func _cycle_camera_preset() -> void:
@@ -742,6 +747,7 @@ func _setup_serve_positions() -> void:
 	if _is_online_host and OnlineManager != null:
 		OnlineManager.flush_remote_actions()
 	if _pc_provider != null:
+		_pc_provider.dash_mode = UserSettings.dash_mode
 		_pc_provider.clear_pending_inputs()
 	if _mobile_provider != null:
 		_mobile_provider.clear_pending_inputs()

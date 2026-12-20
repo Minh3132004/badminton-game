@@ -14,6 +14,7 @@ var _crowd_val: Label
 var _voice_slider: HSlider
 var _voice_val: Label
 var _camera_btn: Button
+var _dash_mode_btn: Button
 var _quality_btn: Button
 var _mute_btn: Button
 
@@ -168,6 +169,17 @@ func _build_ui() -> void:
 	)
 	v.add_child(_camera_btn)
 
+	if not PlatformProfile.is_mobile():
+		_dash_mode_btn = UIPalette.make_button("💨 LƯỚT: NHẤN 2 LẦN (2x WASD)", &"glass", Vector2(0.0, 38.0), 12)
+		_dash_mode_btn.pressed.connect(func() -> void:
+			var us := _get_settings()
+			if us != null:
+				us.toggle_dash_mode()
+				_emit_click()
+			_sync_from_settings()
+		)
+		v.add_child(_dash_mode_btn)
+
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
 	v.add_child(foot)
@@ -258,6 +270,8 @@ func _sync_from_settings() -> void:
 		_voice_val.text = "%d%%" % int(round(us.voice_volume * 100.0)) if us.commentary_enabled else "TẮT"
 	if _camera_btn != null:
 		_camera_btn.text = "📷 GÓC NHÌN: %s [V]" % us.get_camera_preset_label()
+	if _dash_mode_btn != null:
+		_dash_mode_btn.text = "💨 CHẾ ĐỘ LƯỚT: %s" % us.get_dash_mode_label()
 	if _quality_btn != null:
 		_quality_btn.text = "⚡ ĐỒ HỌA: MƯỢT" if us.is_smooth_graphics() else "★ ĐỒ HỌA: CAO"
 	_mute_btn.text = "TẮT TIẾNG" if us.sfx_enabled else "BẬT TIẾNG"

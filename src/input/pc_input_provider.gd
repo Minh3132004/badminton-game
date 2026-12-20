@@ -14,6 +14,7 @@ const DOUBLE_TAP_WINDOW_MS: int = 240
 const DOUBLE_TAP_COOLDOWN_MS: int = 260
 
 var viewer_team: int = 0
+var dash_mode: String = "double_tap" # "shift" | "double_tap"
 var _frame: InputFrame = InputFrame.new()
 var _aim_world: Vector2 = Vector2(0.0, -4.0)
 var _aim_target: Vector2 = Vector2(0.0, -4.0)
@@ -52,23 +53,40 @@ func _register_dir_tap(dir_key: StringName, screen_dir: Vector2) -> void:
 		_last_dir_tap_ms = now
 
 
+func _resolve_dash_mode() -> String:
+	var ml := Engine.get_main_loop()
+	if ml is SceneTree:
+		var us := (ml as SceneTree).root.get_node_or_null("/root/UserSettings")
+		if us != null:
+			var m := str(us.get("dash_mode"))
+			if m == "shift" or m == "double_tap":
+				dash_mode = m
+	return dash_mode
+
+
 func handle_desktop_event(event: InputEvent) -> void:
+	var dm := _resolve_dash_mode()
 	if event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
 			match ke.keycode:
 				KEY_W, KEY_UP:
-					_register_dir_tap(&"up", Vector2(0.0, -1.0))
+					if dm == "double_tap":
+						_register_dir_tap(&"up", Vector2(0.0, -1.0))
 				KEY_S, KEY_DOWN:
-					_register_dir_tap(&"down", Vector2(0.0, 1.0))
+					if dm == "double_tap":
+						_register_dir_tap(&"down", Vector2(0.0, 1.0))
 				KEY_A, KEY_LEFT:
-					_register_dir_tap(&"left", Vector2(-1.0, 0.0))
+					if dm == "double_tap":
+						_register_dir_tap(&"left", Vector2(-1.0, 0.0))
 				KEY_D, KEY_RIGHT:
-					_register_dir_tap(&"right", Vector2(1.0, 0.0))
+					if dm == "double_tap":
+						_register_dir_tap(&"right", Vector2(1.0, 0.0))
 				KEY_SPACE:
 					_frame.action_bits |= InputFrame.ACTION_JUMP
 				KEY_SHIFT:
-					_frame.action_bits |= InputFrame.ACTION_DASH
+					if dm == "shift":
+						_frame.action_bits |= InputFrame.ACTION_DASH
 				KEY_J:
 					_frame.action_bits |= InputFrame.ACTION_CLEAR
 				KEY_K:

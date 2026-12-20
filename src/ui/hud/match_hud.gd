@@ -110,6 +110,7 @@ var _dash_fill: ColorRect
 var _dash_lbl: Label
 var _stamina_val_lbl: Label
 var _stamina_exhausted_ui: bool = false
+var _pc_hint_lbl: Label
 var _skill_primary: Color = Color(1.0, 0.42, 0.08)
 var _skill_accent: Color = Color(1.0, 0.90, 0.24)
 var _skill_pct: float = 0.0
@@ -723,9 +724,21 @@ func _build_pc_controls_hint(root: Control) -> void:
 	pill.add_theme_stylebox_override("panel", st)
 	root.add_child(pill)
 
-	var lbl := UIPalette.make_label("WASD (2x Lướt) · SPACE Nhấp Giả / Giữ Gồng Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ", 10, Color(0.84, 0.90, 0.96, 0.72), &"medium")
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pill.add_child(lbl)
+	_pc_hint_lbl = UIPalette.make_label("", 10, Color(0.84, 0.90, 0.96, 0.72), &"medium")
+	_pc_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pill.add_child(_pc_hint_lbl)
+	refresh_pc_controls_hint()
+
+
+func refresh_pc_controls_hint() -> void:
+	if _pc_hint_lbl == null:
+		return
+	var us := get_node_or_null("/root/UserSettings")
+	var dm: String = str(us.get("dash_mode")) if us != null else "double_tap"
+	if dm == "shift":
+		_pc_hint_lbl.text = "WASD Chạy · SHIFT Lướt · SPACE Nhấp Giả / Giữ Gồng Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ"
+	else:
+		_pc_hint_lbl.text = "WASD (2x Lướt) · SPACE Nhấp Giả / Giữ Gồng Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ"
 
 
 func _build_mobile_controls(root: Control) -> void:

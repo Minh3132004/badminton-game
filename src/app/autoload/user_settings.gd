@@ -22,6 +22,7 @@ var commentary_enabled: bool = true
 var haptics_enabled: bool = true
 var graphics_quality: String = "auto" # "auto" | "high" | "smooth"
 var camera_preset: String = "balanced" # "balanced" (~34°) | "behind" (~27°) | "tactical" (~43°)
+var dash_mode: String = "double_tap"   # "shift" | "double_tap"
 var api_base_url: String = "http://127.0.0.1:8765"
 var online_relay_url: String = "ws://127.0.0.1:8765/ws"
 var device_id: String = ""
@@ -82,6 +83,17 @@ func get_camera_preset_label(preset: String = "") -> String:
 			return "TOÀN SÂN"
 		_:
 			return "CÂN BẰNG"
+
+
+func toggle_dash_mode() -> String:
+	dash_mode = "shift" if dash_mode == "double_tap" else "double_tap"
+	save_settings()
+	return dash_mode
+
+
+func get_dash_mode_label(mode_str: String = "") -> String:
+	var m := mode_str if mode_str != "" else dash_mode
+	return "PHÍM SHIFT" if m == "shift" else "NHẤN 2 LẦN (2x WASD)"
 
 
 func get_default_relay_url() -> String:
@@ -155,6 +167,8 @@ func load_settings() -> void:
 	graphics_quality = gq if gq in ["auto", "high", "smooth"] else "auto"
 	var cp := str(cfg.get_value("prefs", "camera_preset", "balanced"))
 	camera_preset = cp if cp in ["balanced", "behind", "tactical"] else "balanced"
+	var dm := str(cfg.get_value("prefs", "dash_mode", "double_tap"))
+	dash_mode = dm if dm in ["shift", "double_tap"] else "double_tap"
 	device_id = str(cfg.get_value("auth", "device_id", ""))
 
 	# Smart Auto-Heal:
@@ -191,6 +205,7 @@ func save_settings() -> void:
 	cfg.set_value("prefs", "haptics_enabled", haptics_enabled)
 	cfg.set_value("prefs", "graphics_quality", graphics_quality)
 	cfg.set_value("prefs", "camera_preset", camera_preset)
+	cfg.set_value("prefs", "dash_mode", dash_mode)
 	cfg.set_value("net", "api_base_url", api_base_url)
 	cfg.set_value("net", "online_relay_url", online_relay_url)
 	cfg.set_value("net", "last_default_relay_url", get_default_relay_url())
