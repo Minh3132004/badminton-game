@@ -1292,8 +1292,11 @@ func _physics_process(delta: float) -> void:
 					if want_focus != _focus_active:
 						_set_focus_mode(want_focus)
 		elif _is_online_host and _player_to_peer.has(p.player_id):
-			inp = OnlineManager.consume_remote_input(int(_player_to_peer[p.player_id]))
+			var peer_id := int(_player_to_peer[p.player_id])
+			p.remote_lag_comp_sec = OnlineManager.get_peer_one_way_sec(peer_id)
+			inp = OnlineManager.consume_remote_input(peer_id)
 		else:
+			p.remote_lag_comp_sec = 0.0
 			inp = InputFrame.new()
 		p.step_simulation(delta, inp, shuttle, mode, rules, (not practice_mode) and p == srv)
 
@@ -1399,7 +1402,7 @@ func _reconcile_local_client_snapshot(host_pos: Vector3, host_vel_xz: Vector2, _
 				_human_player.global_position.z = host_pos.z
 				_client_reconcile_xz = Vector2.ZERO
 				_client_pred_history.clear()
-			elif err_xz.length() > 0.12:
+			elif err_xz.length() > 0.24:
 				_client_reconcile_xz = err_xz
 			else:
 				_client_reconcile_xz = Vector2.ZERO
@@ -1418,7 +1421,9 @@ func _reconcile_local_client_snapshot(host_pos: Vector3, host_vel_xz: Vector2, _
 
 func _maybe_broadcast_snapshot(delta: float) -> void:
 	_net_snap_accum += delta
-	if _net_snap_accum < (1.0 / 50.0):
+	# Cloud TCP runs cleanly at 25Hz (zero tunnel bufferbloat); direct LAN UDP runs at 45Hz!
+	var snap_interval := (1.0 / 25.0) if OnlineManager.transport == OnlineManager.Transport.CLOUD_WS else (1.0 / 45.0)
+	if _net_snap_accum < snap_interval:
 		return
 	_net_snap_accum = 0.0
 	var pl_list: Array = []
@@ -2204,6 +2209,11 @@ func _on_net_event_struck(data: Dictionary) -> void:
 		bool(data.get("ctr", false)),
 		true
 	)
+	# Fast-forward newly launched shuttle slightly on Client to compensate Host->Client transit lag!
+	if sk == &"" and not bool(data.get("is_srv", false)):
+		var lead := OnlineManager.get_client_lead_sec() * 0.72
+		if lead > 0.02:
+			shuttle.advance_visual_lead(lead, mode, rules)
 
 
 func _on_net_event_skill_triggered(player_id: int, skill_id: StringName, aim_world: Vector2, has_aim: bool) -> void:

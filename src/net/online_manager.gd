@@ -27,6 +27,7 @@ enum NetPkt {
 	QUICK_EMOTE = 11,
 	EVENT_PORTAL_WARP = 12,
 	EVENT_STATUS = 13,
+	CLIENT_PING = 14,
 }
 
 signal connection_state_changed(state: String, message: String)
@@ -70,6 +71,7 @@ var _ws_reconnect_timer: float = 0.0
 var _ws_want_reconnect: bool = false
 var _ws_input_accum: float = 0.0
 var _ws_last_sent_move: Vector2 = Vector2.ZERO
+var _ws_pending_snapshot: Dictionary = {}
 var cloud_online_count: int = 0
 var cloud_room_code: String = ""
 var cloud_host_peer_id: int = 0
@@ -186,6 +188,27 @@ func is_doubles_mode(mode_id: String = "") -> bool:
 
 func get_remote_applied_tick(peer_id: int) -> int:
 	return int(_remote_applied_tick.get(peer_id, 0))
+
+
+func get_peer_one_way_sec(peer_id: int) -> float:
+	var peer_rtt := 0
+	if roster.has(peer_id):
+		peer_rtt = int((roster[peer_id] as Dictionary).get("ping_ms", 0))
+	if transport == Transport.CLOUD_WS:
+		var host_rtt := maxi(current_ping_ms, 0)
+		var eff_peer_rtt := peer_rtt if peer_rtt > 0 else host_rtt
+		# Host -> Server (host_rtt/2) + Server -> Client (peer_rtt/2)
+		return clampf(float(host_rtt + eff_peer_rtt) * 0.5 * 0.001, 0.0, 0.22)
+	return clampf(float(peer_rtt) * 0.5 * 0.001, 0.0, 0.16)
+
+
+func get_client_lead_sec() -> float:
+	if not is_client():
+		return 0.0
+	if transport == Transport.CLOUD_WS:
+		# Symmetric cloud relay: Host->Server + Server->Client ~ current_ping_ms
+		return clampf(float(current_ping_ms) * 0.001, 0.0, 0.18)
+	return clampf(float(current_ping_ms) * 0.5 * 0.001, 0.0, 0.12)
 
 
 func find_peer_for_slot(team: int, role: int) -> Dictionary:
@@ -445,6 +468,8 @@ func _poll_cloud_ws(delta: float) -> void:
 			cloud_status_changed.emit(true, cloud_online_count, "Đã kết nối Cloud Online!")
 			connection_state_changed.emit("connected", "Đã kết nối máy chủ Toàn Cầu — Sẵn sàng ghép trận!")
 
+		# Drain all packets in this frame, coalescing multiple queued WORLD_SNAPSHOT frames into ONLY the newest one!
+		_ws_pending_snapshot = {}
 		while _ws.get_available_packet_count() > 0:
 			var pkt := _ws.get_packet()
 			var is_str := _ws.was_string_packet()
@@ -452,6 +477,10 @@ func _poll_cloud_ws(delta: float) -> void:
 				_handle_ws_text(pkt.get_string_from_utf8())
 			else:
 				_handle_ws_binary(pkt)
+		if not _ws_pending_snapshot.is_empty():
+			var snap_to_emit := _ws_pending_snapshot
+			_ws_pending_snapshot = {}
+			net_world_snapshot.emit(snap_to_emit)
 
 		# Live RTT ping every 1.2s over WebSocket
 		_ping_timer -= delta
@@ -532,6 +561,8 @@ func _handle_ws_text(text: String) -> void:
 				current_ping_ms = rtt
 				ping_updated.emit(rtt)
 				_ws_send_json({"t": "report_ping", "ms": rtt})
+				if is_client() and is_in_online_match:
+					_ws_send_binary(0, NetPkt.CLIENT_PING, rtt)
 			if d.has("online_count"):
 				cloud_online_count = int(d["online_count"])
 
@@ -627,7 +658,10 @@ func _handle_ws_binary(raw: PackedByteArray) -> void:
 				_ingest_client_action(sender_id, int(a[0]), int(a[1]), float(a[2]), float(a[3]), bool(a[4]))
 		NetPkt.WORLD_SNAPSHOT:
 			if is_client() and data is Dictionary:
-				net_world_snapshot.emit(data as Dictionary)
+				_ws_pending_snapshot = data as Dictionary
+		NetPkt.CLIENT_PING:
+			if is_host() and roster.has(sender_id):
+				roster[sender_id]["ping_ms"] = clampi(int(data), 1, 999)
 		NetPkt.EVENT_STRUCK:
 			if is_client() and data is Dictionary:
 				net_event_struck.emit(data as Dictionary)
@@ -1172,12 +1206,12 @@ func send_local_input(inp: InputFrame, dt: float = 0.016) -> void:
 	if not is_client() or not is_in_online_match:
 		return
 	if transport == Transport.CLOUD_WS:
-		# WebSocket reliable TCP: stream at full 60Hz while moving or on any action/change (only 29B/pkt!),
-		# and 20Hz idle heartbeat — combined with immediate _ws.poll() flush & Client Prediction!
+		# Cloud TCP sweet-spot: 0ms immediate send on any button click or direction change,
+		# 30Hz while holding steady movement, 12Hz idle heartbeat (prevents HTTP/2 tunnel congestion!).
 		_ws_input_accum += dt
 		var is_moving := inp.move_xz.length_squared() > 0.0025
 		var move_changed := inp.move_xz.distance_squared_to(_ws_last_sent_move) > 0.0025
-		var interval := (1.0 / 60.0) if is_moving else (1.0 / 20.0)
+		var interval := (1.0 / 30.0) if is_moving else (1.0 / 12.0)
 		if inp.action_bits != 0 or move_changed or _ws_input_accum >= interval:
 			_ws_input_accum = 0.0
 			_ws_last_sent_move = inp.move_xz

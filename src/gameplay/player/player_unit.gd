@@ -94,6 +94,9 @@ var _lunge_vel: Vector2 = Vector2.ZERO
 var _skill_windup_prog: float = 0.0
 var _last_contact_d_flat: float = 0.0
 var _last_contact_dy: float = 0.0
+var remote_lag_comp_sec: float = 0.0
+var _use_lag_comp_pos: bool = false
+var _lag_comp_contact_pos: Vector3 = Vector3.ZERO
 var _land_squash: float = 0.0
 var _takeoff_stretch: float = 0.0
 var _prev_vel_xz: Vector2 = Vector2.ZERO
@@ -1572,7 +1575,31 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 	if d_flat <= max_xz and dy <= max_y:
 		_last_contact_d_flat = d_flat
 		_last_contact_dy = dy
+		_use_lag_comp_pos = false
 		return true
+
+	# Host-Side Lag Compensation (Rewind): for remote human Clients on Cloud/high-RTT links,
+	# check whether the shuttle passed cleanly through their racket arc during their network transit window!
+	if remote_lag_comp_sec > 0.015:
+		var recent := shuttle.get_recent_positions(remote_lag_comp_sec)
+		if recent.size() >= 2:
+			var best_pt := closest
+			var best_score := 9999.0
+			for i: int in range(recent.size() - 1):
+				var pt := _closest_point_on_segment(recent[i], recent[i + 1], strike_center)
+				var pt_df := Vector2(pt.x - global_position.x, pt.z - global_position.z).length()
+				var pt_dy := absf(pt.y - racket_center_y)
+				if pt_df <= (max_xz + 0.18) and pt_dy <= (max_y + 0.16):
+					var sc := pt_df + pt_dy * 0.65
+					if sc < best_score:
+						best_score = sc
+						best_pt = pt
+			if best_score < 999.0:
+				_last_contact_d_flat = Vector2(best_pt.x - global_position.x, best_pt.z - global_position.z).length()
+				_last_contact_dy = absf(best_pt.y - racket_center_y)
+				_use_lag_comp_pos = true
+				_lag_comp_contact_pos = Vector3(best_pt.x, maxf(best_pt.y, 0.24), best_pt.z)
+				return true
 	return false
 
 
@@ -1661,6 +1688,9 @@ func _execute_serve_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 
 
 func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchRules) -> void:
+	if _use_lag_comp_pos:
+		_use_lag_comp_pos = false
+		shuttle.global_position = _lag_comp_contact_pos
 	var shot := _swing_kind
 	var drag_sc := 1.0
 	var tf := 1.42
@@ -1754,7 +1784,17 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 			set_aura_state(want_a, want_c)
 	if _emote_state != 0:
 		_emote_time += dt
-	if _swing_state == SwingState.FOLLOW:
+	if _swing_state == SwingState.WINDUP:
+		_swing_elapsed += dt
+		if _swing_elapsed >= _swing_windup_dur:
+			_swing_state = SwingState.ACTIVE_SWEEP
+			_swing_elapsed = 0.0
+	elif _swing_state == SwingState.ACTIVE_SWEEP:
+		_swing_elapsed += dt
+		if _swing_elapsed >= _swing_active_dur:
+			_swing_state = SwingState.FOLLOW
+			_swing_elapsed = 0.0
+	elif _swing_state == SwingState.FOLLOW:
 		_swing_elapsed += dt
 		if _swing_elapsed >= SWING_FOLLOW_DURATION:
 			_swing_state = SwingState.NONE
@@ -1762,6 +1802,33 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 			_swing_skill_id = &""
 			if _chill_timer <= 0.0:
 				set_aura_state(0.0, _aura_color)
+
+	# 0ms Instant Local Racket Swing Visual when clicking LMB/RMB (Host still decides authoritative contact!)
+	var clicked_shot: StringName = &""
+	if input.has_action(InputFrame.ACTION_SMASH):
+		clicked_shot = &"smash"
+	elif input.has_action(InputFrame.ACTION_DROP):
+		clicked_shot = &"drop"
+	elif input.has_action(InputFrame.ACTION_CLEAR):
+		clicked_shot = &"smash" if not is_grounded else &"clear"
+	if clicked_shot != &"" and _swing_state == SwingState.NONE and rules != null and (rules.phase == MatchRules.Phase.RALLY or rules.phase == MatchRules.Phase.SERVE):
+		_swing_state = SwingState.WINDUP
+		_swing_elapsed = 0.0
+		_swing_kind = clicked_shot
+		_swing_is_jump_smash = (not is_grounded) and clicked_shot == &"smash"
+		_swing_windup_dur = 0.072 if not is_grounded else SWING_WINDUP_NORMAL
+		_swing_active_dur = SWING_ACTIVE_AIR if not is_grounded else SWING_ACTIVE_NORMAL
+		_swing_skill_id = &""
+		if shuttle != null:
+			var local_sh := to_local(shuttle.global_position)
+			var fs_sw := 1.0 if team == 0 else -1.0
+			_swing_backhand = (local_sh.x * fs_sw) < -0.14
+			_swing_is_low = is_grounded and shuttle.global_position.y < 1.15
+			_contact_local_target = Vector3(
+				clampf(local_sh.x * fs_sw, -0.50, 0.50),
+				clampf(shuttle.global_position.y - global_position.y, 0.40, 1.42),
+				clampf(local_sh.z * fs_sw, -0.54, -0.22)
+			)
 	if _skill_ready_ring != null:
 		_skill_ready_ring.visible = is_human and skill_ready
 		_skill_ready_ring.position.y = -global_position.y + 0.030
@@ -1967,8 +2034,11 @@ func trigger_remote_swing_visual(shot_kind: StringName, is_jump_smash: bool, is_
 	_swing_is_jump_smash = is_jump_smash
 	_swing_backhand = is_backhand
 	_swing_skill_id = skill_id
-	_swing_state = SwingState.FOLLOW
-	_swing_elapsed = 0.0
+	if _swing_state == SwingState.FOLLOW and skill_id == &"":
+		_swing_elapsed = minf(_swing_elapsed, 0.08)
+	else:
+		_swing_state = SwingState.FOLLOW
+		_swing_elapsed = 0.0
 	if skill_id == &"":
 		set_aura_state(0.0, _aura_color)
 

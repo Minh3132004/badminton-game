@@ -54,6 +54,7 @@ var _helix_mesh: ImmediateMesh
 var _helix_mat: ShaderMaterial
 
 var _trail_knots: Array[Vector3] = []
+var _pos_history: Array[Vector3] = []
 var _trail_color: Color = Color(1.0, 0.56, 0.20)
 var _skill_primary: Color = Color(1.0, 0.42, 0.08)
 var _skill_accent: Color = Color(1.0, 0.90, 0.24)
@@ -207,6 +208,7 @@ func hold_at(pos: Vector3) -> void:
 	predicted_landing = Vector3(pos.x, 0.0, pos.z)
 	time_to_land = 0.0
 	_trail_knots.clear()
+	_pos_history.clear()
 	if _trail_mesh != null:
 		_trail_mesh.clear_surfaces()
 	if _helix_mesh != null:
@@ -279,6 +281,8 @@ func launch(
 	_prediction_dirty = true
 	_trail_knots.clear()
 	_trail_knots.append(global_position)
+	_pos_history.clear()
+	_pos_history.append(global_position)
 
 	if skill_id != &"":
 		var sk := HeroSkillDB.get_skill_by_id(skill_id)
@@ -527,8 +531,11 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 
 		global_position = next_pos
 
-	# Append smooth knot for the connected vector ribbon!
+	# Append smooth knot for the connected vector ribbon & lag-compensation ring buffer!
 	if not is_serve_toss:
+		_pos_history.append(global_position)
+		while _pos_history.size() > 20:
+			_pos_history.pop_front()
 		if _trail_knots.is_empty() or _trail_knots[_trail_knots.size() - 1].distance_squared_to(global_position) > 0.0025:
 			_trail_knots.append(global_position)
 			var max_k := TRAIL_MAX_KNOTS + (8 if active_skill_id != &"" else (4 if last_shot_kind == &"smash" else 0))
@@ -570,6 +577,31 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 	_update_helpers()
 
 
+func get_recent_positions(rewind_sec: float) -> Array[Vector3]:
+	if _pos_history.size() < 2 or rewind_sec <= 0.005:
+		return [prev_position, global_position]
+	var frames_back := clampi(int(round(rewind_sec * 60.0)), 1, _pos_history.size() - 1)
+	var start_idx := maxi(0, _pos_history.size() - 1 - frames_back)
+	var out: Array[Vector3] = []
+	for i: int in range(start_idx, _pos_history.size()):
+		out.append(_pos_history[i])
+	return out
+
+
+func advance_visual_lead(lead_sec: float, mode: MatchModeData, rules: MatchRules = null) -> void:
+	# Smoothly fast-forward newly launched shuttle on Online Client so it matches Host real-time position!
+	if not active_in_flight or is_serve_toss or lead_sec <= 0.015:
+		return
+	var rem := minf(lead_sec, 0.12)
+	while rem > 0.001 and active_in_flight:
+		var step := minf(rem, 0.02)
+		rem -= step
+		# Never fast-forward straight into the floor on Client (wait for authoritative EVENT_POINT)
+		if global_position.y + velocity.y * step <= 0.24:
+			break
+		step_physics(step, mode, rules)
+
+
 func apply_remote_snapshot(pos: Vector3, vel: Vector3, in_flight: bool, is_toss: bool, p_flight_age: float) -> void:
 	if not in_flight:
 		if active_in_flight:
@@ -578,19 +610,30 @@ func apply_remote_snapshot(pos: Vector3, vel: Vector3, in_flight: bool, is_toss:
 			global_position = global_position.lerp(pos, 0.55)
 			_update_helpers()
 		return
+	var was_flying := active_in_flight
 	is_serve_toss = is_toss
 	active_in_flight = true
-	var dist := global_position.distance_to(pos)
-	if dist > 1.45:
+	if not was_flying or is_toss:
 		global_position = pos
 		prev_position = pos
 		velocity = vel
 		flight_age = p_flight_age
 		_prediction_dirty = true
-	elif dist > 0.14:
-		global_position = global_position.lerp(pos, 0.42)
-		velocity = velocity.lerp(vel, 0.50)
-		flight_age = lerpf(flight_age, p_flight_age, 0.45)
+		return
+	# Time-aligned drift check: compare Client's live aerodynamic shuttle against Host's snapshot projected forward!
+	# Prevents lagging TCP snapshots from yanking Client's smooth 60 FPS shuttle backward every frame!
+	var dt_lead := clampf(flight_age - p_flight_age, 0.0, 0.24)
+	var expected_pos := pos + vel * dt_lead
+	var err := global_position.distance_to(expected_pos)
+	if err > 2.25:
+		global_position = pos
+		prev_position = pos
+		velocity = vel
+		flight_age = p_flight_age
+		_prediction_dirty = true
+	elif err > 0.58:
+		global_position = global_position.lerp(expected_pos, 0.20)
+		velocity = velocity.lerp(vel, 0.24)
 		_prediction_dirty = true
 
 
