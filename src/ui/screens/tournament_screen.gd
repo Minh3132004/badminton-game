@@ -42,12 +42,12 @@ func _build_layout() -> void:
 	svc.add_child(sv)
 
 	_backdrop = MenuBackdrop3D.new()
-	_backdrop.set_framing(&"locker")
+	_backdrop.set_framing(&"arena")
 	sv.add_child(_backdrop)
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.03, 0.05, 0.12, 0.54)
+	dim.color = Color(0.03, 0.05, 0.11, 0.64)
 	add_child(dim)
 
 	var margin := MarginContainer.new()
@@ -67,23 +67,22 @@ func _build_layout() -> void:
 	top.add_theme_constant_override("separation", 12)
 	root_v.add_child(top)
 
-	var back_btn := UIPalette.make_button("← SẢNH CHÍNH", &"glass", Vector2(138.0, 42.0), 13)
+	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(104.0, 40.0), 13)
 	back_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_return_to_title.emit()
 	)
 	top.add_child(back_btn)
 
-	var title_box := VBoxContainer.new()
-	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(title_box)
-	title_box.add_child(UIPalette.make_label("🏆 GIẢI ĐẤU CÚP GRAND SLAM  •  8 CAO THỦ", 22, UIPalette.ACCENT_AMBER, &"extrabold"))
-	title_box.add_child(UIPalette.make_label("Đánh bại 3 vòng đấu loại trực tiếp để đoạt Cúp Vô Địch (+350 XU / +400 XP)!", 12, UIPalette.TEXT_MUTED, &"medium"))
+	var title_lbl := UIPalette.make_label("🏆 CÚP GRAND SLAM", 22, UIPalette.ACCENT_GOLD, &"extrabold")
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	top.add_child(title_lbl)
 
 	_trophy_lbl = UIPalette.make_label("🏆 CÚP: 0", 14, UIPalette.ACCENT_AMBER, &"extrabold")
 	top.add_child(_trophy_lbl)
 
-	_reset_btn = UIPalette.make_button("↻ TẠO GIẢI MỚI", &"glass", Vector2(138.0, 40.0), 12)
+	_reset_btn = UIPalette.make_button("↻ GIẢI MỚI", &"glass", Vector2(118.0, 40.0), 12)
 	_reset_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		TournamentManager.start_new_cup()
@@ -140,7 +139,7 @@ func _refresh_bracket() -> void:
 	for c in _bracket_cols.get_children():
 		c.queue_free()
 
-	var col_titles := ["VÒNG 1 · TỨ KẾT (7Đ)", "VÒNG 2 · BÁN KẾT (9Đ)", "CHUNG KẾT GRAND SLAM (11Đ)"]
+	var col_titles := ["TỨ KẾT · 7 ĐIỂM", "BÁN KẾT · 9 ĐIỂM", "CHUNG KẾT · 11 ĐIỂM"]
 	for r: int in range(3):
 		var col := VBoxContainer.new()
 		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -198,14 +197,16 @@ func _refresh_bracket() -> void:
 		var opp_sk := HeroSkillDB.get_skill_for_outfit(str(cfg.get("opponent_outfit", "striker_blue")))
 		var court := CatalogDB.get_court(str(cfg.get("court_id", "indoor_maple")))
 		_set_portrait(str(opp_sk.get("portrait", "")))
-		_spotlight_title.text = "%s  •  ĐỐI ĐẦU %s" % [str(cfg.get("round_name", "TỨ KẾT")), str(cfg.get("opponent_name", "RIVAL")).to_upper()]
-		_spotlight_sub.text = "Tuyệt kỹ địch: %s  ·  Sân: %s  ·  %d điểm  ·  AI %s" % [
+		var diff_raw := str(cfg.get("ai_diff", "normal"))
+		var diff_vi := "AI Dễ" if diff_raw == "easy" else ("Cao Thủ" if diff_raw == "pro" else "AI Chuẩn")
+		_spotlight_title.text = "%s  •  vs %s" % [str(cfg.get("round_name", "TỨ KẾT")), str(cfg.get("opponent_name", "RIVAL")).to_upper()]
+		_spotlight_sub.text = "%s  ·  %s  ·  %d điểm  ·  %s" % [
 			str(opp_sk.get("badge", "")),
 			str(court.get("display_name", "")),
 			int(cfg.get("match_points", 7)),
-			str(cfg.get("ai_diff", "normal")).to_upper(),
+			diff_vi,
 		]
-		_play_btn.text = "⚡ VÀO TRẬN %s!" % str(cfg.get("round_name", "TỨ KẾT"))
+		_play_btn.text = "⚡ VÀO TRẬN"
 
 
 func _set_portrait(path: String) -> void:

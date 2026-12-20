@@ -56,7 +56,10 @@ var _is_online_host: bool = false
 var _is_online_client: bool = false
 var _is_dedicated_host: bool = false
 var _net_snap_accum: float = 0.0
-var _remote_player_targets: Dictionary = {} # player_id -> {pos, vel_xz, grounded, dash_cd}
+var _remote_player_targets: Dictionary = {} # player_id -> {pos, vel_xz, grounded, dash_cd, ack_tick}
+var _client_pred_history: Array[Dictionary] = [] # [{tick, pos}] for zero-rubberband tick reconciliation!
+var _client_reconcile_xz: Vector2 = Vector2.ZERO
+var _client_pred_dash_tick: int = -999
 
 # Practice Training Drill Mode (0=Free, 1=Smash Feed, 2=Drop Feed, 3=Defense Drive)
 var _practice_drill: int = 0
@@ -148,10 +151,11 @@ func _ready() -> void:
 	)
 	hud.emote_requested.connect(_send_quick_emote_by_index)
 	hud.drill_cycle_requested.connect(_cycle_practice_drill)
+	hud.camera_cycle_requested.connect(_cycle_camera_preset)
 	if not AudioManager.commentator_line_started.is_connected(_on_commentator_line_started):
 		AudioManager.commentator_line_started.connect(_on_commentator_line_started)
-	if not UserSettings.settings_changed.is_connected(_apply_graphics_quality):
-		UserSettings.settings_changed.connect(_apply_graphics_quality)
+	if not UserSettings.settings_changed.is_connected(_on_user_settings_changed):
+		UserSettings.settings_changed.connect(_on_user_settings_changed)
 
 	_connect_online_signals()
 	start_match(initial_mode_id, practice_mode)
@@ -215,8 +219,8 @@ func _exit_tree() -> void:
 	_disconnect_online_signals()
 	if AudioManager.commentator_line_started.is_connected(_on_commentator_line_started):
 		AudioManager.commentator_line_started.disconnect(_on_commentator_line_started)
-	if UserSettings.settings_changed.is_connected(_apply_graphics_quality):
-		UserSettings.settings_changed.disconnect(_apply_graphics_quality)
+	if UserSettings.settings_changed.is_connected(_on_user_settings_changed):
+		UserSettings.settings_changed.disconnect(_on_user_settings_changed)
 	Engine.time_scale = 1.0
 	AudioManager.stop_voices()
 	AudioManager.set_cinematic_duck(false)
@@ -289,6 +293,9 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	AudioManager.stop_voices()
 	_net_snap_accum = 0.0
 	_remote_player_targets.clear()
+	_client_pred_history.clear()
+	_client_reconcile_xz = Vector2.ZERO
+	_client_pred_dash_tick = -999
 	practice_mode = is_practice
 
 	# Determine Online / Tournament / Offline mode config
@@ -332,6 +339,7 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	_apply_lighting()
 	court.rebuild(mode, court_cfg, physics_tuning, _local_team)
 	_apply_graphics_quality()
+	camera_rig.set_camera_preset(UserSettings.camera_preset, true)
 	camera_rig.set_viewer_team(_local_team)
 	_spawn_teams()
 
@@ -348,9 +356,16 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	# Configure online or tournament HUD banners
 	if online_match:
 		var t0_info := OnlineManager.find_peer_for_slot(0, 0)
+		var t0_b := OnlineManager.find_peer_for_slot(0, 1)
 		var t1_info := OnlineManager.find_peer_for_slot(1, 0)
 		var n0 := str(t0_info.get("name", "ĐỘI XANH"))
 		var n1 := str(t1_info.get("name", "ĐỘI ĐỎ"))
+		if mode != null and mode.mode_id == &"2v2_coop":
+			if not t0_b.is_empty():
+				n0 = "%s & %s" % [n0, str(t0_b.get("name", "ĐỒNG ĐỘI"))]
+			var ad := str(online_config.get("ai_diff", "normal"))
+			var ad_lbl := "DỄ" if ad == "easy" else ("CAO THỦ" if ad == "pro" else "CHUẨN")
+			n1 = "2 MÁY AI (%s)" % ad_lbl
 		hud.set_online_banner(true, n0, n1, _local_team, OnlineManager.current_ping_ms)
 		ProfileStore.unlock_achievement("online_warrior")
 	elif not tournament_config.is_empty():
@@ -383,6 +398,23 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	GameBus.serve_ready.emit()
 
 
+func _on_user_settings_changed() -> void:
+	_apply_graphics_quality()
+	if camera_rig != null:
+		camera_rig.set_camera_preset(UserSettings.camera_preset, false)
+
+
+func _cycle_camera_preset() -> void:
+	if _replay_playing:
+		return
+	var preset := UserSettings.cycle_camera_preset()
+	if camera_rig != null:
+		camera_rig.set_camera_preset(preset, false)
+	AudioManager.play(&"ui_click", -5.0, 1.12)
+	if hud != null:
+		hud.flash_toast("📷 GÓC NHÌN: %s" % UserSettings.get_camera_preset_label(preset), 1.15, UIPalette.ACCENT_CYAN)
+
+
 func _apply_graphics_quality() -> void:
 	var smooth := UserSettings.is_smooth_graphics()
 	var vp := get_viewport()
@@ -411,40 +443,41 @@ func _apply_lighting() -> void:
 		var sky_mat := env.sky.sky_material as ProceduralSkyMaterial if env.sky != null else null
 		if sky_mat != null:
 			if cid == "tokyo_night":
-				sky_mat.sky_top_color = Color(0.04, 0.06, 0.16)
-				sky_mat.sky_horizon_color = Color(0.16, 0.14, 0.38)
-				env.fog_light_color = Color(0.12, 0.16, 0.34)
-				env.fog_density = 0.009
+				sky_mat.sky_top_color = Color(0.03, 0.04, 0.10)
+				sky_mat.sky_horizon_color = Color(0.07, 0.09, 0.18)
+				env.fog_light_color = Color(0.06, 0.08, 0.16)
+				env.fog_density = 0.0040
 			elif cid == "sunset_beach":
 				sky_mat.sky_top_color = Color(0.20, 0.50, 0.92)
 				sky_mat.sky_horizon_color = Color(1.00, 0.72, 0.44)
 				env.fog_light_color = Color(0.98, 0.80, 0.62)
-				env.fog_density = 0.007
+				env.fog_density = 0.0065
 			elif cid == "kyoto_sakura":
 				sky_mat.sky_top_color = Color(0.22, 0.14, 0.38)
 				sky_mat.sky_horizon_color = Color(1.00, 0.66, 0.78)
 				env.fog_light_color = Color(0.96, 0.72, 0.80)
-				env.fog_density = 0.0068
+				env.fog_density = 0.0060
 			elif cid == "cyber_dome":
-				sky_mat.sky_top_color = Color(0.02, 0.04, 0.14)
-				sky_mat.sky_horizon_color = Color(0.08, 0.38, 0.58)
-				env.fog_light_color = Color(0.06, 0.24, 0.44)
-				env.fog_density = 0.0085
+				sky_mat.sky_top_color = Color(0.02, 0.03, 0.08)
+				sky_mat.sky_horizon_color = Color(0.04, 0.12, 0.22)
+				env.fog_light_color = Color(0.04, 0.10, 0.18)
+				env.fog_density = 0.0042
 			elif cid == "christmas_concert":
-				sky_mat.sky_top_color = Color(0.03, 0.06, 0.18)
-				sky_mat.sky_horizon_color = Color(0.14, 0.26, 0.46)
-				env.fog_light_color = Color(0.11, 0.18, 0.34)
-				env.fog_density = 0.0068
+				sky_mat.sky_top_color = Color(0.02, 0.04, 0.10)
+				sky_mat.sky_horizon_color = Color(0.06, 0.10, 0.20)
+				env.fog_light_color = Color(0.05, 0.08, 0.16)
+				env.fog_density = 0.0038
 			else:
-				sky_mat.sky_top_color = Color(0.22, 0.54, 0.94)
-				sky_mat.sky_horizon_color = Color(0.76, 0.89, 0.98)
-				env.fog_light_color = Color(0.76, 0.86, 0.96)
-				env.fog_density = 0.0055
+				# Clean dark indoor stadium ceiling so darkened stands spotlight the bright center court!
+				sky_mat.sky_top_color = Color(0.05, 0.07, 0.11)
+				sky_mat.sky_horizon_color = Color(0.09, 0.12, 0.17)
+				env.fog_light_color = Color(0.08, 0.11, 0.16)
+				env.fog_density = 0.0032
 		env.ambient_light_energy = float(court_cfg.get("ambient_energy", 0.44))
 		env.glow_enabled = true
-		env.glow_hdr_threshold = 1.04
-		env.glow_intensity = 0.72 if (cid == "tokyo_night" or cid == "cyber_dome" or cid == "christmas_concert") else 0.50
-		env.glow_bloom = 0.18 if (cid == "cyber_dome" or cid == "christmas_concert") else 0.14
+		env.glow_hdr_threshold = 1.08
+		env.glow_intensity = 0.56 if (cid == "tokyo_night" or cid == "cyber_dome" or cid == "christmas_concert") else 0.38
+		env.glow_bloom = 0.12 if (cid == "cyber_dome" or cid == "christmas_concert") else 0.08
 	if sun_light != null:
 		sun_light.light_energy = float(court_cfg.get("sun_energy", 0.88))
 		if cid == "sunset_beach":
@@ -494,7 +527,7 @@ func _spawn_teams() -> void:
 
 	var my_racket := CatalogDB.get_racket(ProfileStore.get_equipped_racket_id())
 	var opp_racket := CatalogDB.get_racket("aero_swift" if ProfileStore.get_equipped_racket_id() == "solar_flame" else "solar_flame")
-	var ai_diff := str(tournament_config.get("ai_diff", UserSettings.ai_difficulty)) if not tournament_config.is_empty() else UserSettings.ai_difficulty
+	var ai_diff := str(online_config.get("ai_diff", UserSettings.ai_difficulty)) if (online_match and not online_config.is_empty()) else (str(tournament_config.get("ai_diff", UserSettings.ai_difficulty)) if not tournament_config.is_empty() else UserSettings.ai_difficulty)
 
 	var teams_to_spawn: Array[int] = [0]
 	if not practice_mode:
@@ -663,23 +696,23 @@ func _feed_practice_shuttle() -> void:
 		1: # SMASH FEED — high lofty center-mid lob perfect for Jump Smash & Ultimate Skill!
 			origin = Vector3(randf_range(-1.2, 1.2), 1.90, -5.0)
 			target = Vector3(clampf(_human_player.global_position.x + randf_range(-0.65, 0.65), -1.8, 1.8), 0.25, randf_range(2.6, 3.8))
-			tf = 1.48
+			tf = 1.68
 			kind = &"clear"
 		2: # NET DROP DRILL — tight short drop near the net for Dash + Net Kill!
 			origin = Vector3(randf_range(-1.6, 1.6), 2.15, -3.6)
 			target = Vector3(randf_range(-1.85, 1.85), 0.20, randf_range(1.15, 2.05))
-			tf = 0.88
+			tf = 1.08
 			kind = &"drop"
-		3: # DEFENSE REFLEX — crisp fast mid-court drives!
+		3: # DEFENSE REFLEX — crisp mid-court drives at controllable rally tempo!
 			origin = Vector3(randf_range(-1.8, 1.8), 2.05, -3.9)
 			target = Vector3(clampf(_human_player.global_position.x + randf_range(-1.2, 1.2), -2.2, 2.2), 0.25, randf_range(3.2, 5.1))
-			tf = 0.64
+			tf = 0.82
 			kind = &"drive"
-			drag_sc = 0.82
+			drag_sc = 0.88
 		_: # FREE RALLY
 			origin = Vector3(randf_range(-1.8, 1.8), 2.15, -4.6)
 			target = Vector3(clampf(_human_player.global_position.x + randf_range(-1.05, 1.05), -2.4, 2.4), 0.25, randf_range(2.2, 4.6))
-			tf = 1.32
+			tf = 1.52
 			kind = &"clear"
 
 	shuttle.global_position = origin
@@ -708,6 +741,9 @@ func _setup_serve_positions() -> void:
 		_pc_provider.clear_pending_inputs()
 	if _mobile_provider != null:
 		_mobile_provider.clear_pending_inputs()
+	_client_pred_history.clear()
+	_client_reconcile_xz = Vector2.ZERO
+	_client_pred_dash_tick = -999
 	for p: PlayerUnit in _players:
 		p.reset_to(rules.get_player_serve_position(p.team, p.role_index))
 		if online_match:
@@ -785,6 +821,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_F5:
 					_cycle_practice_drill()
 					return
+				KEY_V:
+					if not hud.is_modal_blocking():
+						_cycle_camera_preset()
+					return
 				KEY_R:
 					if not online_match and not hud.is_modal_blocking():
 						_on_reset_pressed()
@@ -848,7 +888,7 @@ func _start_skill_cinematic(player: PlayerUnit, skill_cfg: Dictionary, aim_world
 	_cin_skill_cfg = skill_cfg
 	var sid: StringName = skill_cfg["skill_id"]
 	_cin_stage = CinStage.CUTIN
-	_cin_duration = 0.78 if sid == &"dragon_thunder" else 1.12
+	_cin_duration = 0.58 if sid == &"dragon_thunder" else 0.68
 	_cin_timer = _cin_duration
 	_cin_mid_burst_done = false
 	_slowmo_real_timer = 0.0
@@ -1098,15 +1138,15 @@ func _process(_delta: float) -> void:
 			# Iron Ren Dragon Overdrive is a pure Transformation Buff — return straight to live rally!
 			if _cin_skill_cfg.get("skill_id", &"") == &"dragon_thunder":
 				AudioManager.play_skill_impact(&"dragon_thunder")
-				hud.flash_impact(Color(1.0, 0.90, 0.35), 0.35, 0.20)
-				camera_rig.add_shake(0.30, 0.55)
+				hud.flash_impact(Color(1.0, 0.90, 0.35), 0.18, 0.14)
+				camera_rig.add_shake(0.24, 0.42)
 				_abort_cinematic()
 				Engine.time_scale = 1.0
 			else:
 				_cin_stage = CinStage.WINDUP
-				_cin_duration = 0.22
+				_cin_duration = 0.14
 				_cin_timer = _cin_duration
-				Engine.time_scale = 0.14
+				Engine.time_scale = 0.18
 				if _cin_actor != null and is_instance_valid(_cin_actor):
 					_cin_actor.enter_skill_windup()
 					camera_rig.start_skill_windup(_cin_actor, _cin_actor.team, _cin_duration)
@@ -1117,25 +1157,25 @@ func _process(_delta: float) -> void:
 			_cin_actor.step_skill_windup_visual(real_dt, wp)
 		if _cin_timer <= 0.0:
 			_cin_stage = CinStage.IMPACT
-			_cin_duration = 0.22
+			_cin_duration = 0.08
 			_cin_timer = _cin_duration
-			Engine.time_scale = 0.24
+			Engine.time_scale = 0.35
 			if not _is_online_client and _cin_actor != null and is_instance_valid(_cin_actor):
 				_cin_actor.execute_skill_strike(shuttle, mode, rules)
 	elif _cin_stage == CinStage.IMPACT:
 		_cin_timer -= real_dt
 		if _cin_timer <= 0.0:
 			_cin_stage = CinStage.CHASE
-			_cin_duration = 0.76
+			_cin_duration = 0.48
 			_cin_timer = _cin_duration
-			Engine.time_scale = 0.34
-			var team_idx := _cin_actor.team if (_cin_actor != null and is_instance_valid(_cin_actor)) else 0
-			camera_rig.start_skill_chase(shuttle.velocity, team_idx, _cin_duration)
-			hud.set_speedlines(0.38, _cin_skill_cfg.get("primary_color", Color.WHITE) as Color)
+			Engine.time_scale = 1.0 if online_match else 0.64
+			hud.hide_skill_cutin()
+			hud.set_speedlines(0.0, Color.WHITE)
+			camera_rig.end_cinematic()
 	elif _cin_stage == CinStage.CHASE:
 		_cin_timer -= real_dt
 		var cp := 1.0 - clampf(_cin_timer / maxf(_cin_duration, 0.01), 0.0, 1.0)
-		Engine.time_scale = lerpf(0.34, 0.86, cp * cp)
+		Engine.time_scale = 1.0 if online_match else lerpf(0.64, 1.0, cp * cp)
 		if _cin_timer <= 0.0:
 			_abort_cinematic()
 			Engine.time_scale = 1.0
@@ -1167,7 +1207,7 @@ func _process(_delta: float) -> void:
 
 	# 4. Update Dash Cooldown indicator on HUD!
 	if _human_player != null and hud != null:
-		hud.update_dash_ready(_human_player.dash_cooldown <= 0.0, 1.0 - clampf(_human_player.dash_cooldown / 0.65, 0.0, 1.0))
+		hud.update_dash_ready(_human_player.dash_cooldown <= 0.0, 1.0 - clampf(_human_player.dash_cooldown / 0.95, 0.0, 1.0))
 
 
 func _physics_process(delta: float) -> void:
@@ -1268,6 +1308,7 @@ func _physics_process(delta: float) -> void:
 
 func _step_online_client(delta: float) -> void:
 	var tick := session.advance_tick()
+	var local_inp: InputFrame = null
 	# 1. Sample local player's input & stream at 60Hz to Authoritative Host!
 	if _human_player != null:
 		var prov: InputProvider = _providers.get(_human_player.player_id, null)
@@ -1286,18 +1327,38 @@ func _step_online_client(delta: float) -> void:
 				"camera_rig": camera_rig,
 				"viewport": get_viewport(),
 			}
-			var inp := prov.sample(delta, ctx)
-			_human_player.update_local_aim_reticle(inp.aim_world, inp.has_aim)
+			local_inp = prov.sample(delta, ctx)
+			_human_player.update_local_aim_reticle(local_inp.aim_world, local_inp.has_aim)
 			# Keep sending inputs during IMPACT/CHASE so Online defenders can move, dash, return & Counter-Clash!
 			if _cin_stage != CinStage.CUTIN and _cin_stage != CinStage.WINDUP:
-				OnlineManager.send_local_input(inp, delta)
+				OnlineManager.send_local_input(local_inp, delta)
 
 	if _cin_stage == CinStage.CUTIN or _cin_stage == CinStage.WINDUP or _hitstop_timer > 0.0:
 		return
 
-	# 2. Interpolate all players smoothly toward latest authoritative snapshot!
+	# 2. Local Client-Side Prediction (0ms instant response!) for _human_player + smooth interpolation for all other peers!
 	for p: PlayerUnit in _players:
-		if _remote_player_targets.has(p.player_id):
+		if p == _human_player and local_inp != null:
+			var freeze_for_point := rules != null and (rules.phase == MatchRules.Phase.POINT_SCORED or rules.phase == MatchRules.Phase.SET_OVER or rules.phase == MatchRules.Phase.MATCH_OVER)
+			if freeze_for_point:
+				if _remote_player_targets.has(p.player_id):
+					var st := _remote_player_targets[p.player_id] as Dictionary
+					p.apply_remote_snapshot(delta, st["pos"] as Vector3, st["vel_xz"] as Vector2, bool(st["grounded"]), shuttle)
+			else:
+				var did_dash := p.step_local_client_prediction(delta, local_inp, mode, rules, shuttle)
+				if did_dash:
+					_client_pred_dash_tick = tick
+				# Gently bleed any authoritative server reconciliation offset without rubber-banding!
+				if _client_reconcile_xz.length_squared() > 0.0001:
+					var bleed := _client_reconcile_xz * (1.0 - exp(-10.0 * delta))
+					p.global_position.x += bleed.x
+					p.global_position.z += bleed.y
+					_client_reconcile_xz -= bleed
+					p.clamp_to_court_bounds(mode, rules)
+				_client_pred_history.append({"tick": tick, "pos": p.global_position})
+				while _client_pred_history.size() > 90:
+					_client_pred_history.pop_front()
+		elif _remote_player_targets.has(p.player_id):
 			var st := _remote_player_targets[p.player_id] as Dictionary
 			p.dash_cooldown = float(st.get("dash_cd", 0.0))
 			p.apply_remote_snapshot(delta, st["pos"] as Vector3, st["vel_xz"] as Vector2, bool(st["grounded"]), shuttle)
@@ -1306,14 +1367,64 @@ func _step_online_client(delta: float) -> void:
 	shuttle.step_physics(delta, mode, rules)
 
 
+func _reconcile_local_client_snapshot(host_pos: Vector3, host_vel_xz: Vector2, _host_grounded: bool, host_dash_cd: float, ack_tick: int) -> void:
+	if _human_player == null:
+		return
+	if rules != null and (rules.phase == MatchRules.Phase.POINT_SCORED or rules.phase == MatchRules.Phase.SET_OVER or rules.phase == MatchRules.Phase.MATCH_OVER):
+		_client_pred_history.clear()
+		_client_reconcile_xz = Vector2.ZERO
+		return
+	# Snap cleanly if Host reset/teleported us (e.g. start of serve or blink)
+	var raw_err := Vector2(host_pos.x - _human_player.global_position.x, host_pos.z - _human_player.global_position.z)
+	if rules != null and rules.phase == MatchRules.Phase.SERVE and raw_err.length() > 1.85:
+		_human_player.global_position = host_pos
+		_client_pred_history.clear()
+		_client_reconcile_xz = Vector2.ZERO
+		return
+
+	if ack_tick > 0 and not _client_pred_history.is_empty():
+		var matched_idx := -1
+		for i: int in range(_client_pred_history.size() - 1, -1, -1):
+			var ht := int(_client_pred_history[i]["tick"])
+			if ht <= ack_tick:
+				matched_idx = i
+				break
+		if matched_idx >= 0:
+			var hist_pos: Vector3 = _client_pred_history[matched_idx]["pos"]
+			var err_xz := Vector2(host_pos.x - hist_pos.x, host_pos.z - hist_pos.z)
+			if matched_idx > 2:
+				_client_pred_history = _client_pred_history.slice(matched_idx - 2)
+			if err_xz.length() > 2.6:
+				_human_player.global_position.x = host_pos.x
+				_human_player.global_position.z = host_pos.z
+				_client_reconcile_xz = Vector2.ZERO
+				_client_pred_history.clear()
+			elif err_xz.length() > 0.12:
+				_client_reconcile_xz = err_xz
+			else:
+				_client_reconcile_xz = Vector2.ZERO
+			if ack_tick >= _client_pred_dash_tick:
+				_human_player.dash_cooldown = host_dash_cd
+			return
+
+	# Fallback reconciliation when connecting to an older host without ack_tick
+	if raw_err.length() > 2.8:
+		_human_player.global_position.x = host_pos.x
+		_human_player.global_position.z = host_pos.z
+		_client_reconcile_xz = Vector2.ZERO
+	elif _human_player.vel_xz.length_squared() < 0.08 and host_vel_xz.length_squared() < 0.12 and raw_err.length() > 0.14:
+		_client_reconcile_xz = raw_err
+
+
 func _maybe_broadcast_snapshot(delta: float) -> void:
 	_net_snap_accum += delta
-	if _net_snap_accum < (1.0 / 40.0):
+	if _net_snap_accum < (1.0 / 50.0):
 		return
 	_net_snap_accum = 0.0
 	var pl_list: Array = []
 	for p: PlayerUnit in _players:
-		pl_list.append([p.player_id, p.global_position, p.vel_xz, p.is_grounded, p.dash_cooldown])
+		var ack_t := OnlineManager.get_remote_applied_tick(int(_player_to_peer[p.player_id])) if _player_to_peer.has(p.player_id) else 0
+		pl_list.append([p.player_id, p.global_position, p.vel_xz, p.is_grounded, p.dash_cooldown, ack_t])
 	var snap := {
 		"s_pos": shuttle.global_position,
 		"s_vel": shuttle.velocity,
@@ -1433,11 +1544,12 @@ func _apply_struck_fx_and_rules(
 		var arc_origin := player.global_position + Vector3(0.0, 1.25, 0.0)
 		SwingVFX.spawn_racket_arc(self, arc_origin, 0.0 if player.team == 0 else PI, prim, true, player.is_swing_backhand())
 		SwingVFX.spawn_skill_explosion(self, contact_pos, new_vel, prim, acc)
-		camera_rig.trigger_skill_impact(contact_pos, new_vel, player.team, 0.22)
-		hud.flash_impact(acc, 0.42, 0.22)
-		hud.set_speedlines(0.95, prim)
+		camera_rig.trigger_skill_impact(contact_pos, new_vel, player.team, 0.08)
+		hud.hide_skill_cutin()
+		hud.flash_impact(acc, 0.12, 0.10)
+		hud.set_speedlines(0.0, prim)
 		AudioManager.play_skill_impact(skill_id)
-		_hitstop_timer = 0.11
+		_hitstop_timer = 0.055
 
 		# Bespoke 3D World Mechanics & Status Effects for Every Hero Archetype!
 		var opp_team := 1 - player.team
@@ -1472,8 +1584,8 @@ func _apply_struck_fx_and_rules(
 			var rw := mode.get_rally_half_width()
 			SkillDomainVFX.spawn_shadow_clone(self, player.global_position + Vector3(-1.15, 0.0, 0.15), prim, 1.55)
 			SkillDomainVFX.spawn_shadow_clone(self, player.global_position + Vector3(1.15, 0.0, 0.15), acc, 1.55)
-			SkillDomainVFX.spawn_decoy_shuttle(self, contact_pos, Vector3(-rw * 0.78, 0.15, opp_half_z * 1.45), 0.58)
-			SkillDomainVFX.spawn_decoy_shuttle(self, contact_pos, Vector3(rw * 0.78, 0.15, opp_half_z * 1.35), 0.64)
+			SkillDomainVFX.spawn_decoy_shuttle(self, contact_pos, Vector3(-rw * 0.78, 0.15, opp_half_z * 1.45), 0.76)
+			SkillDomainVFX.spawn_decoy_shuttle(self, contact_pos, Vector3(rw * 0.78, 0.15, opp_half_z * 1.35), 0.84)
 			hud.flash_toast("👥 PHÂN THÂN 3 QUẢ CẦU!", 1.45, acc)
 		elif skill_id == &"aero_cyclone":
 			# STRIKER KAI: Summon a REAL 3D Spinning Wind Tornado pushing enemies sideways for 6.0s!
@@ -1508,16 +1620,12 @@ func _apply_struck_fx_and_rules(
 		AudioManager.play_racket_hit(shot_kind, is_jump_smash, is_perfect and is_local_actor)
 
 		if is_heavy:
-			_hitstop_timer = 0.052 if is_jump_smash else 0.032
-			camera_rig.add_shake(0.36 if is_jump_smash else 0.20, 0.78 if is_jump_smash else 0.30)
+			_hitstop_timer = 0.036 if is_jump_smash else 0.022
+			camera_rig.add_shake(0.18 if is_jump_smash else 0.10, 0.32 if is_jump_smash else 0.14)
 			court.trigger_smash_hype()
-			court.trigger_arena_hype(Color(1.0, 0.45, 0.12), Color(1.0, 0.88, 0.24), 0.60)
-			if is_jump_smash:
-				hud.flash_impact(Color(1.0, 0.88, 0.42), 0.22, 0.15)
-				hud.pulse_speedlines(0.50, Color(1.0, 0.72, 0.18), 0.26)
+			court.trigger_arena_hype(Color(1.0, 0.45, 0.12), Color(1.0, 0.88, 0.24), 0.42)
 		elif is_perfect and is_local_actor:
-			_hitstop_timer = 0.020
-			camera_rig.add_shake(0.08, 0.16)
+			camera_rig.add_shake(0.04, 0.06)
 
 		if is_local_actor and shot_tag != "":
 			_perfect_hits += 1
@@ -1741,15 +1849,15 @@ func _apply_post_point_visuals_and_rewards() -> void:
 
 func _compute_radar_kmh(vel: Vector3, shot_kind: StringName, is_jump: bool, is_skill: bool, is_clash: bool) -> int:
 	var spd := vel.length()
-	var base := int(round(spd * 12.6))
+	var base := int(round(spd * 14.5))
 	if is_skill:
-		base = clampi(int(round(spd * 15.8)) + (36 if is_clash else 0), 408, 495)
+		base = clampi(int(round(spd * 18.2)) + (36 if is_clash else 0), 405, 492)
 	elif is_jump and shot_kind == &"smash":
-		base = clampi(int(round(spd * 14.2)), 332, 428)
+		base = clampi(int(round(spd * 16.5)), 318, 412)
 	elif shot_kind == &"smash":
-		base = clampi(int(round(spd * 13.0)), 245, 342)
+		base = clampi(int(round(spd * 15.0)), 240, 336)
 	else:
-		base = clampi(base, 115, 255)
+		base = clampi(base, 110, 245)
 	return base
 
 
@@ -1807,15 +1915,20 @@ func _trigger_vs_intro() -> void:
 	var right_name := str(right_p.get_hero_skill_cfg().get("hero_name", "ĐỐI THỦ"))
 	if online_match:
 		var lp := OnlineManager.find_peer_for_slot(_local_team, 0)
+		var lp2 := OnlineManager.find_peer_for_slot(_local_team, 1)
 		var rp := OnlineManager.find_peer_for_slot(1 - _local_team, 0)
 		if not lp.is_empty():
 			left_name = str(lp.get("name", left_name))
-		if not rp.is_empty():
+		if mode != null and mode.mode_id == &"2v2_coop":
+			if not lp2.is_empty():
+				left_name = "%s & %s" % [left_name, str(lp2.get("name", "ĐỒNG ĐỘI"))]
+			right_name = "2 MÁY AI"
+		elif not rp.is_empty():
 			right_name = str(rp.get("name", right_name))
 	elif not tournament_config.is_empty():
 		right_name = str(tournament_config.get("opponent_name", right_name))
 	var c_name := str(court_cfg.get("display_name", "ARENA"))
-	var sub_tag := "ONLINE PvP 60Hz" if online_match else (str(tournament_config.get("round_name", "CÚP GRAND SLAM")) if not tournament_config.is_empty() else ("ĐẤU ĐÔI 2v2" if mode.is_doubles() else "ĐẤU ĐƠN 1v1"))
+	var sub_tag := ("CO-OP 2P vs 2 AI" if (mode != null and mode.mode_id == &"2v2_coop") else "ONLINE PvP 60Hz") if online_match else (str(tournament_config.get("round_name", "CÚP GRAND SLAM")) if not tournament_config.is_empty() else ("ĐẤU ĐÔI 2v2" if mode.is_doubles() else "ĐẤU ĐƠN 1v1"))
 	hud.show_vs_intro(left_p.get_hero_skill_cfg(), right_p.get_hero_skill_cfg(), left_name, right_name, "%s  •  %s" % [c_name, sub_tag], 1.65)
 	camera_rig.start_vs_intro(1.50)
 
@@ -1993,12 +2106,16 @@ func _on_net_world_snapshot(snap: Dictionary) -> void:
 		var arr := item as Array
 		if arr.size() >= 5:
 			var pid := int(arr[0])
+			var ack_t := int(arr[5]) if arr.size() >= 6 else 0
 			_remote_player_targets[pid] = {
 				"pos": arr[1] as Vector3,
 				"vel_xz": arr[2] as Vector2,
 				"grounded": bool(arr[3]),
 				"dash_cd": float(arr[4]),
+				"ack_tick": ack_t,
 			}
+			if _human_player != null and pid == _human_player.player_id:
+				_reconcile_local_client_snapshot(arr[1] as Vector3, arr[2] as Vector2, bool(arr[3]), float(arr[4]), ack_t)
 	var chg: Array = snap.get("chg", [0.0, 0.0])
 	if chg.size() >= 2:
 		var prev_my := _skill_charge[_local_team]
@@ -2064,9 +2181,9 @@ func _on_net_event_struck(data: Dictionary) -> void:
 	if sk != &"" and (_cin_stage == CinStage.CUTIN or _cin_stage == CinStage.WINDUP):
 		# Keep Client camera synchronized cleanly on Host's exact impact beat (never rewind into WINDUP!)
 		_cin_stage = CinStage.IMPACT
-		_cin_duration = 0.22
-		_cin_timer = 0.22
-		Engine.time_scale = 0.24
+		_cin_duration = 0.08
+		_cin_timer = 0.08
+		Engine.time_scale = 0.35
 	p.trigger_remote_swing_visual(kind, is_js, is_bh, sk)
 	_apply_struck_fx_and_rules(
 		p,
@@ -2101,6 +2218,9 @@ func _on_net_event_skill_triggered(player_id: int, skill_id: StringName, aim_wor
 
 func _on_net_event_player_fx(player_id: int, fx_kind: StringName, pos: Vector3, dir: Vector3, extra: bool) -> void:
 	if not _is_online_client:
+		return
+	# Skip duplicate echo for local player's predicted Jump & Dash (already played instantly on frame 0!)
+	if _human_player != null and player_id == _human_player.player_id and (fx_kind == &"dash" or fx_kind == &"jump"):
 		return
 	var p: PlayerUnit = _players_by_id.get(player_id, null)
 	match fx_kind:
@@ -2214,6 +2334,16 @@ func _on_online_ping_updated(ping_ms: int) -> void:
 func _on_online_peer_left(peer_name: String) -> void:
 	if not online_match:
 		return
+	# On Host in 2v2 / 2v2_coop, seamlessly hand any disconnected peer's character to an AI Bot so nobody freezes!
+	if _is_online_host:
+		var ai_d := str(online_config.get("ai_diff", UserSettings.ai_difficulty))
+		for pid in _player_to_peer.keys():
+			var peer_id := int(_player_to_peer[pid])
+			if not OnlineManager.roster.has(peer_id) and _providers.get(pid, null) == null:
+				_providers[pid] = BotInputProvider.new(ai_d)
+				var pu: PlayerUnit = _players_by_id.get(pid, null)
+				if pu != null:
+					pu.is_human = false
 	hud.flash_toast("%s ĐÃ RỜI TRẬN!" % peer_name.to_upper(), 2.8, Color(1.0, 0.42, 0.36))
 	# Prevent frozen dead matches when opponent or host disconnects in 1v1!
 	if not _is_dedicated_host and hud != null and not hud.is_result_open():

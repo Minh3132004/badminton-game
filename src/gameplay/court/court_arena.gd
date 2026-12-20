@@ -10,6 +10,10 @@ const NET_ALPHA_TEX: Texture2D = preload("res://assets/textures/net_mesh_alpha.p
 const NET_RIPPLE_SHADER: Shader = preload("res://assets/shaders/net_ripple.gdshader")
 const LIGHT_BEAM_SHADER: Shader = preload("res://assets/shaders/light_beam.gdshader")
 
+const INDOOR_PERIM_PAD_X: float = 5.65
+const INDOOR_PERIM_PAD_Z: float = 4.20
+const INDOOR_CHAMFER: float = 2.75
+
 var _geometry_root: Node3D
 var _crowd: CrowdManager
 var _umpire: Umpire3D
@@ -268,17 +272,14 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	floor_inst.position = Vector3(0.0, 0.010, 0.0)
 	_geometry_root.add_child(floor_inst)
 
-	# Outer court dark accent apron border frame for broadcast tournament crispness
-	if cid != "sunset_beach":
-		var apron_col := Color(0.07, 0.14, 0.24)
-		if cid == "tokyo_night":
-			apron_col = Color(0.05, 0.08, 0.18)
-		elif cid == "christmas_concert":
-			apron_col = Color(0.46, 0.08, 0.14)
+	# Clean edge framing: indoor arenas use a razor-sharp flush court inside the wide free-zone (zero heavy apron clutter!)
+	var is_indoor := cid == "indoor_maple" or cid == "tokyo_night" or cid == "cyber_dome" or cid == "christmas_concert"
+	if not is_indoor and cid != "sunset_beach":
+		var apron_col := Color(0.18, 0.10, 0.14)
 		for sx: float in [-1.0, 1.0]:
-			_add_box(Vector3(0.55, 0.010, hl * 2.0 + 1.1), Vector3(sx * (hw + 0.30), 0.008, 0.0), apron_col, 0.46)
+			_add_box(Vector3(0.45, 0.010, hl * 2.0 + 0.9), Vector3(sx * (hw + 0.24), 0.008, 0.0), apron_col, 0.46)
 		for sz: float in [-1.0, 1.0]:
-			_add_box(Vector3(hw * 2.0 + 1.1, 0.010, 0.55), Vector3(0.0, 0.008, sz * (hl + 0.30)), apron_col, 0.46)
+			_add_box(Vector3(hw * 2.0 + 0.9, 0.010, 0.45), Vector3(0.0, 0.008, sz * (hl + 0.24)), apron_col, 0.46)
 
 	# Official BWF Badminton Court Lines
 	for sx: float in [-1.0, 1.0]:
@@ -303,11 +304,13 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 
 	_build_serve_box_overlay()
 
+	var short_z := MatchModeData.SHORT_SERVICE_LINE
+	var dbl_long_z := MatchModeData.DOUBLES_LONG_SERVICE_LINE
 	for sz: float in [-1.0, 1.0]:
 		_add_box(Vector3(hw * 2.0 + lw, 0.008, lw), Vector3(0.0, yl, sz * hl), line_col, 0.42)
-		_add_box(Vector3(hw * 2.0, 0.008, lw * 0.8), Vector3(0.0, yl, sz * 5.94), line_col, 0.42)
-		_add_box(Vector3(hw * 2.0, 0.008, lw * 0.8), Vector3(0.0, yl, sz * 1.98), line_col, 0.42)
-		_add_box(Vector3(lw * 0.75, 0.008, hl - 1.98), Vector3(0.0, yl, sz * (1.98 + (hl - 1.98) * 0.5)), line_col, 0.42)
+		_add_box(Vector3(hw * 2.0, 0.008, lw * 0.8), Vector3(0.0, yl, sz * dbl_long_z), line_col, 0.42)
+		_add_box(Vector3(hw * 2.0, 0.008, lw * 0.8), Vector3(0.0, yl, sz * short_z), line_col, 0.42)
+		_add_box(Vector3(lw * 0.75, 0.008, hl - short_z), Vector3(0.0, yl, sz * (short_z + (hl - short_z) * 0.5)), line_col, 0.42)
 
 	# Tournament Net Posts + Weighted Bases
 	var post_x := hw + 0.16
@@ -341,9 +344,10 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	net_inst.position = Vector3(0.0, net_h - 0.06 - net_body_h * 0.5, 0.0)
 	_geometry_root.add_child(net_inst)
 
-	# Umpire chair + Animated 3D Chibi BWF Official Umpire seated on top!
+	# Umpire chair + Animated 3D Chibi BWF Official Umpire (tucked neatly near outer board on indoor arenas!)
+	var ref_x := -(hw + 3.45) if is_indoor else -(post_x + 1.0)
 	var ref_stand := REF_STAND_SCENE.instantiate() as Node3D
-	ref_stand.position = Vector3(-(post_x + 1.0), 0.0, 0.0)
+	ref_stand.position = Vector3(ref_x, 0.0, 0.0)
 	ref_stand.rotation.y = PI * 0.5
 	_geometry_root.add_child(ref_stand)
 
@@ -352,9 +356,10 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	_umpire.position = Vector3(0.0, 1.82, 0.04)
 	ref_stand.add_child(_umpire)
 
+	var bench_x := hw + 3.95 if is_indoor else hw + 1.85
 	for sz: float in [-hl * 0.52, hl * 0.52]:
 		var bench := BENCH_SCENE.instantiate() as Node3D
-		bench.position = Vector3(hw + 1.85, 0.0, sz)
+		bench.position = Vector3(bench_x, 0.0, sz)
 		bench.rotation.y = -PI * 0.5
 		_geometry_root.add_child(bench)
 
@@ -376,77 +381,145 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	_crowd.build_for_court(mode, court_cfg, viewer_team)
 
 
-func _build_indoor_gym(hw: float, hl: float, is_night: bool, far_sign: float = -1.0) -> void:
-	var board_col := Color(0.09, 0.16, 0.30) if not is_night else Color(0.06, 0.10, 0.22)
-	var trim_col := Color(0.20, 0.90, 0.72) if not is_night else Color(0.98, 0.24, 0.64)
+func _build_clean_octagonal_indoor_shell(
+	hw: float,
+	hl: float,
+	far_sign: float,
+	board_col: Color,
+	top_rail_col: Color,
+	trim_col: Color,
+	aisle_cols: Array[Color],
+	seat_a: Color,
+	seat_b: Color,
+	jumbo_title: String = "BADMINTON PRO ARENA"
+) -> Dictionary:
+	# Unified Clean High-Angle Tournament Indoor Shell:
+	# - Expansive unobstructed free-zone floor surrounded by sleek 8-sided chamfered perimeter boards
+	# - Darkened 5-tier stadium bleachers on left, right, far-back & chamfered corners to spotlight center court
+	# - Subtle glowing vertical aisle markers + sleek low-profile far Jumbo-Tron (ZERO overhead sightline clutter!)
 	_led_base_color = trim_col
-	var wall_low := Color(0.84, 0.68, 0.48) if not is_night else Color(0.11, 0.15, 0.26)
-	var wall_high := Color(0.93, 0.92, 0.88) if not is_night else Color(0.08, 0.11, 0.20)
-	var seat_a := Color(0.92, 0.34, 0.38) if not is_night else Color(0.16, 0.46, 0.84)
-	var seat_b := Color(0.22, 0.58, 0.92) if not is_night else Color(0.86, 0.22, 0.56)
+	var perim_x := hw + INDOOR_PERIM_PAD_X
+	var perim_z := hl + INDOOR_PERIM_PAD_Z
+	var ch := INDOOR_CHAMFER
+	var in_z := -far_sign
+	var board_h := 0.72
+	var board_t := 0.24
 
-	var perim_x := hw + 3.15
-	var perim_z := hl + 4.10
-	var in_z := -far_sign # Direction from far wall back toward court center
+	# 1. Octagonal Low Perimeter Sponsor Boards (Far center + 2x 45-deg Chamfered Corners + Long Side Boards)
+	var far_straight_w := (perim_x - ch) * 2.0 + 0.14
+	_add_box(Vector3(far_straight_w, board_h, board_t), Vector3(0.0, board_h * 0.5, far_sign * perim_z), board_col, 0.42)
+	_add_box(Vector3(far_straight_w + 0.04, 0.07, board_t + 0.05), Vector3(0.0, board_h + 0.025, far_sign * perim_z), top_rail_col, 0.30)
+	_add_led_strip(Vector3(far_straight_w, 0.055, board_t + 0.04), Vector3(0.0, board_h - 0.08, far_sign * perim_z), trim_col, 1.35)
 
-	# Reactive Court-side LED Perimeter Sponsor Boards! (Placed on FAR side opposite camera so camera is 100% unobstructed!)
-	_add_box(Vector3(perim_x * 2.2, 0.82, 0.24), Vector3(0.0, 0.41, far_sign * perim_z), board_col, 0.45)
-	_add_led_strip(Vector3(perim_x * 2.2, 0.10, 0.28), Vector3(0.0, 0.83, far_sign * perim_z), trim_col, 1.55)
-	_add_led_strip(Vector3(perim_x * 2.2, 0.06, 0.26), Vector3(0.0, 0.12, far_sign * perim_z), trim_col, 1.20)
+	var diag_len := ch * sqrt(2.0) + 0.24
 	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.24, 0.82, perim_z * 2.2), Vector3(sx * perim_x, 0.41, 0.0), board_col, 0.45)
-		_add_led_strip(Vector3(0.28, 0.10, perim_z * 2.2), Vector3(sx * perim_x, 0.83, 0.0), trim_col, 1.55)
+		var mid_x := sx * (perim_x - ch * 0.5)
+		var mid_z := far_sign * (perim_z - ch * 0.5)
+		var rot_y := sx * far_sign * PI * 0.25
+		var db := _add_box(Vector3(diag_len, board_h, board_t), Vector3(mid_x, board_h * 0.5, mid_z), board_col, 0.42)
+		db.rotation.y = rot_y
+		var dr := _add_box(Vector3(diag_len + 0.04, 0.07, board_t + 0.05), Vector3(mid_x, board_h + 0.025, mid_z), top_rail_col, 0.30)
+		dr.rotation.y = rot_y
+		var dl := _add_led_strip(Vector3(diag_len, 0.055, board_t + 0.04), Vector3(mid_x, board_h - 0.08, mid_z), trim_col, 1.35)
+		dl.rotation.y = rot_y
 
-	# Tiered Championship Bleachers behind far court & sides
-	for tier: int in range(4):
-		var ty := 0.55 + float(tier) * 0.68
-		var tz := far_sign * (perim_z + 1.0 + float(tier) * 1.10)
+		# Side boards extend smoothly from far chamfer past the near bottom screen corners!
+		var side_z_far := far_sign * (perim_z - ch)
+		var side_z_near := -far_sign * (perim_z + 3.2)
+		var side_len := absf(side_z_near - side_z_far) + 0.16
+		var side_mid_z := (side_z_far + side_z_near) * 0.5
+		_add_box(Vector3(board_t, board_h, side_len), Vector3(sx * perim_x, board_h * 0.5, side_mid_z), board_col, 0.42)
+		_add_box(Vector3(board_t + 0.05, 0.07, side_len + 0.04), Vector3(sx * perim_x, board_h + 0.025, side_mid_z), top_rail_col, 0.30)
+		_add_led_strip(Vector3(board_t + 0.04, 0.055, side_len), Vector3(sx * perim_x, board_h - 0.08, side_mid_z), trim_col, 1.35)
+
+	# 2. Darkened 5-Tier Stadium Bleachers (Left, Right, Far Back + Diagonal Corner Risers!)
+	var concrete_dark := Color(0.055, 0.070, 0.105)
+	var wall_dark := Color(0.035, 0.045, 0.072)
+	var tier_count := 5
+	for tier: int in range(tier_count):
+		var ty := 0.52 + float(tier) * 0.72
+		var tz := far_sign * (perim_z + 0.95 + float(tier) * 1.15)
+		var tx := perim_x + 0.95 + float(tier) * 1.15
 		var sc := seat_a if tier % 2 == 0 else seat_b
-		_add_box(Vector3(perim_x * 2.35, 0.62, 1.0), Vector3(0.0, ty * 0.5, tz), wall_low, 0.78)
-		_add_box(Vector3(perim_x * 2.25, 0.16, 0.55), Vector3(0.0, ty + 0.22, tz + in_z * 0.14), sc, 0.52)
+		var far_w := far_straight_w + float(tier) * 1.45
+		_add_box(Vector3(far_w, ty, 1.12), Vector3(0.0, ty * 0.5, tz), concrete_dark, 0.88)
+		_add_box(Vector3(far_w - 0.18, 0.14, 0.50), Vector3(0.0, ty + 0.10, tz + in_z * 0.16), sc, 0.65)
 
-		var tx := perim_x + 1.0 + float(tier) * 1.10
+		var side_stand_z_far := far_sign * (perim_z - ch + 0.55)
+		var side_stand_z_near := -far_sign * (perim_z + 3.2)
+		var side_stand_len := absf(side_stand_z_near - side_stand_z_far)
+		var side_stand_mid := (side_stand_z_far + side_stand_z_near) * 0.5
 		for sx: float in [-1.0, 1.0]:
-			_add_box(Vector3(1.0, 0.62, perim_z * 2.1), Vector3(sx * tx, ty * 0.5, 0.0), wall_low, 0.78)
-			_add_box(Vector3(0.55, 0.16, perim_z * 2.0), Vector3(sx * (tx - 0.14), ty + 0.22, 0.0), sc, 0.52)
+			_add_box(Vector3(1.18, ty, side_stand_len), Vector3(sx * tx, ty * 0.5, side_stand_mid), concrete_dark, 0.88)
+			_add_box(Vector3(0.50, 0.14, side_stand_len - 0.2), Vector3(sx * (tx - 0.16), ty + 0.10, side_stand_mid), sc, 0.65)
+			# Dark diagonal corner riser blocks seamlessly bridging side & far stands (zero floor gaps!)
+			var c_off := (0.95 + float(tier) * 1.15) * 0.707
+			var cmx := sx * (perim_x - ch * 0.5 + c_off)
+			var cmz := far_sign * (perim_z - ch * 0.5 + c_off)
+			var c_blk := _add_box(Vector3(diag_len + 1.25 + float(tier) * 1.55, ty, 1.28), Vector3(cmx, ty * 0.5, cmz), concrete_dark, 0.88)
+			c_blk.rotation.y = sx * far_sign * PI * 0.25
 
-	# Grand Enclosed Arena Walls (Far wall sits opposite viewer camera — NEVER blocks Team 0 or Team 1!)
-	var far_z := far_sign * (perim_z + 5.8)
-	_add_box(Vector3(perim_x * 4.5, 4.8, 0.4), Vector3(0.0, 2.4, far_z), wall_low, 0.80)
-	_add_box(Vector3(perim_x * 4.5, 7.6, 0.4), Vector3(0.0, 8.4, far_z), wall_high, 0.86)
+	# Subtle Vertical Illuminated Aisle Step Markers inside the Dark Side Stands (authentic arena depth!)
+	if not aisle_cols.is_empty():
+		var aisle_zs: Array[float] = [far_sign * 5.8, far_sign * 0.4, -far_sign * 4.8]
+		for sx: float in [-1.0, 1.0]:
+			for ai: int in range(aisle_zs.size()):
+				var az := aisle_zs[ai]
+				var acol := aisle_cols[(ai + (0 if sx < 0.0 else 1)) % aisle_cols.size()]
+				for tier: int in range(tier_count):
+					var ty := 0.52 + float(tier) * 0.72
+					var tx := perim_x + 0.95 + float(tier) * 1.15
+					_add_emissive_box(Vector3(0.55, 0.06, 0.14), Vector3(sx * (tx - 0.05), ty + 0.04, az), acol, 1.45)
+
+	# 3. Recessed Dark Outer Stadium Enclosure Walls (strictly behind far & side stands — NEVER blocks Team 0 or Team 1!)
+	var far_wall_z := far_sign * (perim_z + 6.9)
+	_add_box(Vector3(perim_x * 3.8, 10.5, 0.45), Vector3(0.0, 5.25, far_wall_z), wall_dark, 0.90)
 	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.4, 12.2, perim_z * 3.5), Vector3(sx * (perim_x + 5.6), 6.1, 0.0), wall_low, 0.82)
+		_add_box(Vector3(0.45, 10.5, perim_z * 3.2), Vector3(sx * (perim_x + 6.8), 5.25, 0.0), wall_dark, 0.90)
 
-	# Centerpiece Grand Stadium Jumbo-Tron Display + Live 3D Broadcast Text facing viewer!
-	_add_box(Vector3(8.6, 3.3, 0.42), Vector3(0.0, 7.1, far_z + in_z * 0.36), Color(0.05, 0.08, 0.15), 0.35)
-	_add_led_strip(Vector3(8.9, 0.14, 0.48), Vector3(0.0, 8.78, far_z + in_z * 0.38), trim_col, 1.9)
-	_add_led_strip(Vector3(8.9, 0.14, 0.48), Vector3(0.0, 5.42, far_z + in_z * 0.38), trim_col, 1.9)
-	var j_screen_col := Color(0.05, 0.12, 0.24) if not is_night else Color(0.08, 0.04, 0.18)
-	_add_emissive_box(Vector3(7.9, 2.7, 0.12), Vector3(0.0, 7.1, far_z + in_z * 0.55), j_screen_col, 0.95)
-	_attach_jumbotron_labels(Vector3(0.0, 7.1, far_z + in_z * 0.66), 1.0, far_sign)
+	# 4. Sleek Low-Profile Recessed Stadium Jumbo-Tron tucked cleanly at top of far stands!
+	var j_z := far_wall_z + in_z * 0.36
+	var j_y := 5.10
+	_add_box(Vector3(7.4, 2.25, 0.36), Vector3(0.0, j_y, j_z), Color(0.04, 0.06, 0.11), 0.38)
+	_add_led_strip(Vector3(7.6, 0.10, 0.40), Vector3(0.0, j_y + 1.16, j_z + in_z * 0.02), trim_col, 1.55)
+	_add_led_strip(Vector3(7.6, 0.10, 0.40), Vector3(0.0, j_y - 1.16, j_z + in_z * 0.02), trim_col, 1.55)
+	_add_emissive_box(Vector3(6.9, 1.85, 0.10), Vector3(0.0, j_y, j_z + in_z * 0.18), Color(0.04, 0.08, 0.16), 0.80)
+	_attach_jumbotron_labels(Vector3(0.0, j_y, j_z + in_z * 0.30), 0.76, far_sign)
+	if _jumbo_sub_lbl != null:
+		_jumbo_sub_lbl.text = jumbo_title
 
-	# Upper Skylight / Stadium Gallery Windows flanking Jumbo-Tron
-	var win_col := Color(0.92, 0.98, 1.0) if not is_night else Color(0.18, 0.88, 1.0)
-	for wx: float in [-8.4, -5.8, 5.8, 8.4]:
-		_add_emissive_box(Vector3(2.1, 2.0, 0.16), Vector3(wx, 7.0, far_z + in_z * 0.26), win_col, 1.45 if not is_night else 1.25)
+	return {"perim_x": perim_x, "perim_z": perim_z, "far_wall_z": far_wall_z, "stage_z": j_z, "in_z": in_z}
 
-	# Overhead Steel Stadium Roof Trusses & Glowing Floodlight Banks + Volumetric Light Shafts!
-	var truss_col := Color(0.16, 0.21, 0.30)
-	var beam_col := Color(0.94, 0.98, 1.0, 0.085) if not is_night else Color(0.32, 0.82, 1.0, 0.115)
-	for rz: float in [far_sign * 9.2, far_sign * 3.0, -far_sign * 3.2]:
-		_add_box(Vector3(perim_x * 3.4, 0.36, 0.36), Vector3(0.0, 11.4, rz), truss_col, 0.50)
-		for lx: float in [-5.8, 0.0, 5.8]:
-			_add_box(Vector3(1.5, 0.22, 0.65), Vector3(lx, 11.08, rz), Color(0.10, 0.14, 0.22), 0.40)
-			_add_emissive_box(Vector3(1.3, 0.12, 0.50), Vector3(lx, 10.94, rz), Color(1.0, 0.98, 0.92) if not is_night else Color(0.68, 0.94, 1.0), 2.4)
-			if absf(lx) > 1.0:
-				_add_spotlight_beam(Vector3(lx, 10.9, rz), Vector3(lx * 0.42, 0.0, rz * 0.68), beam_col)
 
-	# Extra Tokyo Neon Cyber-Pillars & Floating Halo Rings!
+func _build_indoor_gym(hw: float, hl: float, is_night: bool, far_sign: float = -1.0) -> void:
 	if is_night:
+		# Tokyo Neon Hall: sleek dark octagonal indoor hall with crisp cyan/magenta stand accents!
+		var shell := _build_clean_octagonal_indoor_shell(
+			hw, hl, far_sign,
+			Color(0.06, 0.10, 0.22),
+			Color(0.84, 0.94, 1.0),
+			Color(0.98, 0.26, 0.64),
+			[Color(0.18, 0.92, 1.0), Color(0.98, 0.26, 0.64), Color(0.56, 0.34, 1.0)],
+			Color(0.09, 0.16, 0.32),
+			Color(0.24, 0.09, 0.22),
+			"TOKYO NEON HALL"
+		)
+		var perim_x: float = float(shell["perim_x"])
 		for sx: float in [-1.0, 1.0]:
-			for pz: float in [far_sign * 9.5, far_sign * 3.5, -far_sign * 2.5]:
-				_add_box(Vector3(0.45, 11.0, 0.45), Vector3(sx * (perim_x + 4.8), 5.5, pz), Color(0.08, 0.11, 0.20), 0.4)
-				_add_led_strip(Vector3(0.14, 9.6, 0.50), Vector3(sx * (perim_x + 4.55), 5.5, pz), Color(0.18, 0.92, 1.0) if int(absf(pz)) % 2 == 1 else Color(0.98, 0.26, 0.66), 2.1)
+			for pz: float in [far_sign * 8.5, far_sign * 1.5, -far_sign * 5.5]:
+				_add_led_strip(Vector3(0.14, 7.6, 0.34), Vector3(sx * (perim_x + 6.35), 4.6, pz), Color(0.18, 0.92, 1.0) if int(absf(pz)) % 2 == 1 else Color(0.98, 0.26, 0.64), 1.65)
+	else:
+		# BWF Maple Arena: clean emerald-green tournament boards + darkened pro stadium stands spotlighting the court!
+		_build_clean_octagonal_indoor_shell(
+			hw, hl, far_sign,
+			Color(0.08, 0.42, 0.28),
+			Color(0.95, 0.98, 0.97),
+			Color(0.22, 0.88, 0.68),
+			[Color(0.24, 0.92, 0.68), Color(0.98, 0.42, 0.38), Color(0.26, 0.72, 1.0)],
+			Color(0.12, 0.16, 0.23),
+			Color(0.09, 0.13, 0.19),
+			"BWF MAPLE ARENA"
+		)
 
 
 func _build_beach_scenery(hw: float, hl: float, far_sign: float = -1.0) -> void:
@@ -569,146 +642,93 @@ func _build_kyoto_sakura_scenery(hw: float, hl: float, far_sign: float = -1.0) -
 
 
 func _build_cyber_dome_scenery(hw: float, hl: float, far_sign: float = -1.0) -> void:
-	# Cyber Sky Dome: Futuristic sci-fi championship arena with floating spinning holo halo rings!
-	_led_base_color = Color(0.24, 0.92, 1.0)
-	_build_indoor_gym(hw, hl, true, far_sign)
-
-	# Giant hovering animated holographic energy rings above center court!
-	for ring_cfg in [[6.4, 9.6, Color(0.22, 0.92, 1.0)], [8.6, 10.6, Color(1.0, 0.78, 0.24)]]:
-		var t := TorusMesh.new()
-		t.inner_radius = float(ring_cfg[0])
-		t.outer_radius = float(ring_cfg[0]) + 0.16
-		t.rings = 48
-		var m := StandardMaterial3D.new()
-		var col: Color = ring_cfg[2]
-		m.albedo_color = col
-		m.emission_enabled = true; m.emission = col; m.emission_energy_multiplier = 2.4
-		_led_mats.append(m)
-		var inst := MeshInstance3D.new()
-		inst.mesh = t; inst.material_override = m
-		inst.position = Vector3(0.0, float(ring_cfg[1]), 0.0)
-		_geometry_root.add_child(inst)
-		_cyber_rings.append(inst)
+	# Cyber Sky Dome: Clean dark octagonal sci-fi stadium with holo-cyan board rims & outer wall energy ribbons (ZERO overhead occlusion!)
+	var shell := _build_clean_octagonal_indoor_shell(
+		hw, hl, far_sign,
+		Color(0.04, 0.12, 0.24),
+		Color(0.76, 0.97, 1.0),
+		Color(0.22, 0.92, 1.0),
+		[Color(0.22, 0.92, 1.0), Color(1.0, 0.78, 0.24), Color(0.46, 0.52, 1.0)],
+		Color(0.07, 0.18, 0.30),
+		Color(0.05, 0.12, 0.22),
+		"CYBER SKY DOME"
+	)
+	var perim_x: float = float(shell["perim_x"])
+	var far_wall_z: float = float(shell["far_wall_z"])
+	var in_z: float = float(shell["in_z"])
+	# Clean outer cyber-light rails tucked behind the upper dark stands!
+	_add_led_strip(Vector3(perim_x * 2.6, 0.12, 0.18), Vector3(0.0, 7.6, far_wall_z + in_z * 0.22), Color(0.22, 0.92, 1.0), 1.8)
+	for sx: float in [-1.0, 1.0]:
+		_add_led_strip(Vector3(0.18, 0.12, 22.0), Vector3(sx * (perim_x + 6.45), 6.2, 0.0), Color(0.22, 0.92, 1.0), 1.6)
+		_add_led_strip(Vector3(0.18, 0.10, 22.0), Vector3(sx * (perim_x + 6.45), 7.2, 0.0), Color(1.0, 0.78, 0.24), 1.4)
 
 
 func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1.0) -> void:
-	# GRAND WINTER CHRISTMAS CONCERT DOME:
-	# Midnight-sapphire concert hall + illuminated gold-crimson truss arch + 14 live 3D audio equalizer pillars +
-	# twin towering snow-dusted Christmas trees with rotating golden star toppers & wrapped gifts +
-	# GPU-instanced twinkling fairy-light garlands + sweeping concert spotlights + gentle 3D snowfall!
+	# CLEAN WINTER CHRISTMAS CONCERT DOME:
+	# Uses the unified wide octagonal dark-stand layout so the center court stays 100% readable,
+	# while framing the far stands with twin snow-dusted Christmas trees, compact stage equalizer pillars & gentle snowfall!
 	var gold := Color(1.0, 0.80, 0.28)
 	var crimson := Color(0.95, 0.18, 0.28)
 	var ice_cyan := Color(0.32, 0.90, 1.0)
 	var snow_white := Color(0.94, 0.97, 1.0)
 	var pine_dark := Color(0.07, 0.36, 0.24)
 	var pine_mid := Color(0.10, 0.46, 0.30)
-	_led_base_color = gold
 
-	var perim_x := hw + 3.15
-	var perim_z := hl + 4.10
-	var in_z := -far_sign
-	var far_z := far_sign * (perim_z + 5.8)
-
-	# 1. Luxury Midnight-Sapphire Concert Perimeter Boards with Dual Gold & Crimson Trim
-	var board_col := Color(0.06, 0.10, 0.22)
-	_add_box(Vector3(perim_x * 2.25, 0.84, 0.26), Vector3(0.0, 0.42, far_sign * perim_z), board_col, 0.38)
-	_add_led_strip(Vector3(perim_x * 2.25, 0.10, 0.30), Vector3(0.0, 0.86, far_sign * perim_z), gold, 1.85)
-	_add_emissive_box(Vector3(perim_x * 2.25, 0.06, 0.28), Vector3(0.0, 0.12, far_sign * perim_z), crimson, 1.35)
-	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.26, 0.84, perim_z * 2.2), Vector3(sx * perim_x, 0.42, 0.0), board_col, 0.38)
-		_add_led_strip(Vector3(0.30, 0.10, perim_z * 2.2), Vector3(sx * perim_x, 0.86, 0.0), gold, 1.80)
-
-	# 2. Tiered Velvet Concert Bleachers (Festive Ruby & Midnight Sapphire Alternating Rows!)
-	var wall_low := Color(0.07, 0.11, 0.22)
-	var wall_high := Color(0.04, 0.07, 0.16)
-	for tier: int in range(4):
-		var ty := 0.55 + float(tier) * 0.68
-		var tz := far_sign * (perim_z + 1.0 + float(tier) * 1.10)
-		var sc := crimson.lerp(Color(0.65, 0.10, 0.18), 0.35) if tier % 2 == 0 else Color(0.10, 0.28, 0.56)
-		_add_box(Vector3(perim_x * 2.35, 0.62, 1.0), Vector3(0.0, ty * 0.5, tz), wall_low, 0.72)
-		_add_box(Vector3(perim_x * 2.25, 0.16, 0.55), Vector3(0.0, ty + 0.22, tz + in_z * 0.14), sc, 0.46)
-
-		var tx := perim_x + 1.0 + float(tier) * 1.10
-		for sx: float in [-1.0, 1.0]:
-			_add_box(Vector3(1.0, 0.62, perim_z * 2.1), Vector3(sx * tx, ty * 0.5, 0.0), wall_low, 0.72)
-			_add_box(Vector3(0.55, 0.16, perim_z * 2.0), Vector3(sx * (tx - 0.14), ty + 0.22, 0.0), sc, 0.46)
-
-	# 3. Enclosed Midnight Concert Dome Walls (Strictly on far side opposite viewer!)
-	_add_box(Vector3(perim_x * 4.5, 4.8, 0.4), Vector3(0.0, 2.4, far_z), wall_low, 0.76)
-	_add_box(Vector3(perim_x * 4.5, 7.8, 0.4), Vector3(0.0, 8.6, far_z), wall_high, 0.82)
-	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.4, 12.4, perim_z * 3.5), Vector3(sx * (perim_x + 5.6), 6.2, 0.0), wall_low, 0.78)
-		# Frosted concert acoustic pillars with vertical festive LED strips
-		for pz: float in [far_sign * 9.6, far_sign * 3.4, -far_sign * 2.8]:
-			_add_box(Vector3(0.46, 11.2, 0.46), Vector3(sx * (perim_x + 4.8), 5.6, pz), Color(0.08, 0.12, 0.24), 0.36)
-			var pcol := gold if int(absf(pz)) % 2 == 1 else ice_cyan
-			_add_led_strip(Vector3(0.14, 9.6, 0.50), Vector3(sx * (perim_x + 4.55), 5.6, pz), pcol, 2.0)
-
-	# 4. Grand Concert Stage Arch & Crowned Jumbo-Tron Screen!
-	var stage_z := far_z + in_z * 0.44
-	_add_box(Vector3(8.8, 3.4, 0.42), Vector3(0.0, 7.05, stage_z), Color(0.04, 0.07, 0.15), 0.32)
-	_add_led_strip(Vector3(9.15, 0.16, 0.50), Vector3(0.0, 8.80, stage_z + in_z * 0.02), gold, 2.2)
-	_add_led_strip(Vector3(9.15, 0.16, 0.50), Vector3(0.0, 5.30, stage_z + in_z * 0.02), gold, 2.2)
-	_add_emissive_box(Vector3(8.1, 2.78, 0.12), Vector3(0.0, 7.05, stage_z + in_z * 0.22), Color(0.06, 0.10, 0.24), 1.0)
-	_attach_jumbotron_labels(Vector3(0.0, 7.05, stage_z + in_z * 0.34), 1.0, far_sign)
+	var shell := _build_clean_octagonal_indoor_shell(
+		hw, hl, far_sign,
+		Color(0.07, 0.11, 0.24),
+		Color(1.0, 0.92, 0.72),
+		gold,
+		[gold, crimson, ice_cyan],
+		Color(0.28, 0.08, 0.13),
+		Color(0.08, 0.16, 0.32),
+		"WINTER CHRISTMAS CONCERT"
+	)
+	var perim_x: float = float(shell["perim_x"])
+	var perim_z: float = float(shell["perim_z"])
+	var stage_z: float = float(shell["stage_z"])
+	var in_z: float = float(shell["in_z"])
 	if _jumbo_sub_lbl != null:
-		_jumbo_sub_lbl.text = "WINTER CHRISTMAS CONCERT"
 		_jumbo_sub_lbl.modulate = gold
 
-	# Sweeping Illuminated Golden Concert Arch over the Stage!
-	var arch_segs := 11
-	for k: int in range(arch_segs):
-		var t0 := float(k) / float(arch_segs)
-		var t1 := float(k + 1) / float(arch_segs)
-		var a0 := lerpf(PI * 0.94, PI * 0.06, t0)
-		var a1 := lerpf(PI * 0.94, PI * 0.06, t1)
-		var p0 := Vector3(cos(a0) * 8.6, 4.4 + sin(a0) * 6.0, stage_z + in_z * 0.30)
-		var p1 := Vector3(cos(a1) * 8.6, 4.4 + sin(a1) * 6.0, stage_z + in_z * 0.30)
-		var mid := (p0 + p1) * 0.5
-		var seg_v := p1 - p0
-		var seg := _add_emissive_box(Vector3(seg_v.length() + 0.14, 0.24, 0.28), mid, gold if k % 2 == 0 else crimson, 1.9)
-		seg.rotation.z = atan2(seg_v.y, seg_v.x)
-
-	# 5. 12 Live Animated 3D Audio Concert Equalizer Pillars cleanly flanking OUTSIDE the Jumbo-Tron frame!
-	var eq_xs: Array[float] = [-7.35, -6.82, -6.29, -5.76, -5.23, -4.70, 4.70, 5.23, 5.76, 6.29, 6.82, 7.35]
+	# Compact 10 Animated 3D Concert Equalizer Pillars cleanly flanking the recessed far Jumbo-Tron!
+	var eq_xs: Array[float] = [-6.35, -5.85, -5.35, -4.85, -4.35, 4.35, 4.85, 5.35, 5.85, 6.35]
 	for idx: int in range(eq_xs.size()):
 		var ex := eq_xs[idx]
 		var eq_col := crimson if idx % 3 == 0 else (gold if idx % 3 == 1 else ice_cyan)
 		var pivot := Node3D.new()
-		pivot.position = Vector3(ex, 5.15, stage_z + in_z * 0.18)
+		pivot.position = Vector3(ex, 4.10, stage_z + in_z * 0.16)
 		_geometry_root.add_child(pivot)
 		var bar_mesh := BoxMesh.new()
-		bar_mesh.size = Vector3(0.32, 2.10, 0.20)
+		bar_mesh.size = Vector3(0.28, 1.55, 0.18)
 		var bar_mat := StandardMaterial3D.new()
 		bar_mat.albedo_color = eq_col
 		bar_mat.emission_enabled = true
 		bar_mat.emission = eq_col
-		bar_mat.emission_energy_multiplier = 1.85
+		bar_mat.emission_energy_multiplier = 1.65
 		var bar_inst := MeshInstance3D.new()
 		bar_inst.mesh = bar_mesh
 		bar_inst.material_override = bar_mat
 		bar_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		bar_inst.position = Vector3(0.0, 1.05, 0.0)
+		bar_inst.position = Vector3(0.0, 0.78, 0.0)
 		pivot.add_child(bar_inst)
 		_xmas_eq_bars.append(pivot)
 
-	# 6. Twin Towering Illuminated Christmas Trees + Rotating Golden Star Toppers + Gift Boxes!
+	# Twin Snow-Dusted Christmas Trees placed cleanly atop the far octagonal corner risers!
 	var ornament_xforms: Array[Transform3D] = []
 	var ornament_cols: Array[Color] = []
 	var orn_palette: Array[Color] = [crimson, gold, ice_cyan, snow_white]
-	var tree_z := far_sign * (perim_z + 0.55)
+	var tree_z := far_sign * (perim_z + 1.85)
 	for side_idx: int in range(2):
 		var sx := -1.0 if side_idx == 0 else 1.0
-		var tx := sx * (perim_x + 1.95)
-		var base_p := Vector3(tx, 0.0, tree_z)
-		# Trunk
-		_add_cylinder(0.30, 1.35, base_p + Vector3(0.0, 0.67, 0.0), Color(0.32, 0.18, 0.10))
-		# 4 sculpted low-poly snow-dusted pine tiers!
+		var tx := sx * (perim_x + 0.85)
+		var base_p := Vector3(tx, 0.65, tree_z)
+		_add_cylinder(0.26, 1.15, base_p + Vector3(0.0, 0.58, 0.0), Color(0.32, 0.18, 0.10))
 		var tiers := [
-			[1.85, 2.10, 2.15, pine_dark],
-			[1.48, 1.85, 3.55, pine_mid],
-			[1.12, 1.62, 4.82, pine_dark],
-			[0.74, 1.42, 5.95, pine_mid],
+			[1.55, 1.75, 1.85, pine_dark],
+			[1.24, 1.55, 3.05, pine_mid],
+			[0.92, 1.35, 4.10, pine_dark],
+			[0.62, 1.18, 5.05, pine_mid],
 		]
 		for ti: int in range(tiers.size()):
 			var rad: float = float(tiers[ti][0])
@@ -716,7 +736,7 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 			var ty: float = float(tiers[ti][2])
 			var tcol: Color = tiers[ti][3]
 			var cone := CylinderMesh.new()
-			cone.top_radius = 0.06
+			cone.top_radius = 0.05
 			cone.bottom_radius = rad
 			cone.height = th
 			cone.radial_segments = 10
@@ -729,9 +749,8 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 			ci.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			ci.position = base_p + Vector3(0.0, ty, 0.0)
 			_geometry_root.add_child(ci)
-			# Fresh snow frosting rim cap near tip of each tier!
 			var snow_cap := CylinderMesh.new()
-			snow_cap.top_radius = 0.05
+			snow_cap.top_radius = 0.04
 			snow_cap.bottom_radius = rad * 0.42
 			snow_cap.height = th * 0.34
 			snow_cap.radial_segments = 10
@@ -744,8 +763,6 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 			sci.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			sci.position = base_p + Vector3(0.0, ty + th * 0.34, 0.0)
 			_geometry_root.add_child(sci)
-
-			# Collect glowing ornaments around each pine tier (batched into 1 MultiMesh!)
 			var n_orn := 6 - ti
 			for oi: int in range(n_orn):
 				var ang := (float(oi) / float(n_orn)) * TAU + float(ti) * 0.75 + float(side_idx) * 0.5
@@ -754,54 +771,33 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 				ornament_xforms.append(Transform3D(Basis.IDENTITY, op))
 				ornament_cols.append(orn_palette[(oi + ti + side_idx) % orn_palette.size()])
 
-		# Radiant Rotating 3D Golden Star Topper (2 intersecting glowing octahedra/boxes!)
 		var star_mesh := BoxMesh.new()
-		star_mesh.size = Vector3(0.56, 0.56, 0.56)
+		star_mesh.size = Vector3(0.46, 0.46, 0.46)
 		var star_mat := StandardMaterial3D.new()
 		star_mat.albedo_color = Color(1.0, 0.92, 0.45)
 		star_mat.emission_enabled = true
 		star_mat.emission = gold
-		star_mat.emission_energy_multiplier = 3.2
+		star_mat.emission_energy_multiplier = 2.6
 		var star := MeshInstance3D.new()
 		star.mesh = star_mesh
 		star.material_override = star_mat
 		star.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		star.position = base_p + Vector3(0.0, 7.05, 0.0)
+		star.position = base_p + Vector3(0.0, 5.95, 0.0)
 		star.rotation = Vector3(PI * 0.25, 0.0, PI * 0.25)
 		_geometry_root.add_child(star)
 		_xmas_stars.append(star)
 
-		# Wrapped Holiday Gift Boxes nestled cleanly under each Christmas tree!
-		var gifts := [
-			[Vector3(-0.78 * sx, 0.30, in_z * 0.85), Vector3(0.64, 0.60, 0.64), crimson, gold],
-			[Vector3(-0.08 * sx, 0.24, in_z * 1.15), Vector3(0.50, 0.48, 0.50), Color(0.14, 0.52, 0.96), snow_white],
-			[Vector3(0.55 * sx, 0.27, in_z * 0.88), Vector3(0.54, 0.54, 0.54), Color(0.12, 0.64, 0.42), gold],
-		]
-		for g in gifts:
-			var gp: Vector3 = base_p + (g[0] as Vector3)
-			var gs: Vector3 = g[1] as Vector3
-			_add_box(gs, gp, g[2] as Color, 0.40)
-			_add_emissive_box(Vector3(gs.x + 0.04, gs.y + 0.04, 0.09), gp, g[3] as Color, 0.75)
-			_add_emissive_box(Vector3(0.09, gs.y + 0.04, gs.z + 0.04), gp, g[3] as Color, 0.75)
-
-	# 7. GPU-Instanced Ornaments + Twinkling Catenary Fairy-Light Garlands (1 SINGLE DRAW CALL!)
-	for i: int in range(24):
-		var u := float(i) / 23.0
-		var gx := lerpf(-11.4, 11.4, u)
-		var sag := sin(u * PI * 2.0) * 0.45
-		ornament_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.68), Vector3(gx, 9.75 - absf(sag), stage_z + in_z * 0.24)))
+	# GPU-Instanced Ornaments & Far-Wall Fairy Garland (1 Draw Call!)
+	for i: int in range(20):
+		var u := float(i) / 19.0
+		var gx := lerpf(-11.2, 11.2, u)
+		var sag := sin(u * PI * 2.0) * 0.38
+		ornament_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.62), Vector3(gx, 7.25 - absf(sag), stage_z + in_z * 0.20)))
 		ornament_cols.append(gold if i % 2 == 0 else (crimson if i % 4 == 1 else ice_cyan))
-	for sx: float in [-1.0, 1.0]:
-		for j: int in range(16):
-			var u := float(j) / 15.0
-			var gz := lerpf(far_sign * 14.0, -far_sign * 5.0, u)
-			var sag := sin(u * PI * 3.0) * 0.36
-			ornament_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.64), Vector3(sx * (perim_x + 4.9), 8.2 - absf(sag), gz)))
-			ornament_cols.append(gold if j % 2 == 0 else snow_white)
 
 	var orb_mesh := SphereMesh.new()
-	orb_mesh.radius = 0.145
-	orb_mesh.height = 0.29
+	orb_mesh.radius = 0.135
+	orb_mesh.height = 0.27
 	orb_mesh.radial_segments = 8
 	orb_mesh.rings = 5
 	var orb_mat := StandardMaterial3D.new()
@@ -814,7 +810,7 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 	orb_mm.instance_count = ornament_xforms.size()
 	for k: int in range(ornament_xforms.size()):
 		orb_mm.set_instance_transform(k, ornament_xforms[k])
-		orb_mm.set_instance_color(k, ornament_cols[k] * 1.45)
+		orb_mm.set_instance_color(k, ornament_cols[k] * 1.35)
 	var orb_mmi := MultiMeshInstance3D.new()
 	orb_mmi.name = "ChristmasFairyLights"
 	orb_mmi.multimesh = orb_mm
@@ -822,73 +818,16 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 	orb_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_geometry_root.add_child(orb_mmi)
 
-	# 8. Overhead Concert Roof Trusses + Sweeping Volumetric Concert Spotlights + Aurora Halo Ring!
-	var truss_col := Color(0.12, 0.16, 0.26)
-	for rz: float in [far_sign * 9.2, far_sign * 3.0, -far_sign * 3.2]:
-		_add_box(Vector3(perim_x * 3.4, 0.34, 0.34), Vector3(0.0, 11.4, rz), truss_col, 0.45)
-		for lx: float in [-5.8, 0.0, 5.8]:
-			_add_emissive_box(Vector3(1.3, 0.12, 0.48), Vector3(lx, 10.96, rz), Color(1.0, 0.94, 0.80) if lx == 0.0 else ice_cyan, 2.3)
-
-	# Animated Sweeping Stage Spotlights (Champagne Gold, Arctic Cyan, Festive Crimson!)
-	var sweep_cfgs := [
-		[Vector3(-6.4, 10.9, far_sign * 8.6), Color(1.0, 0.84, 0.42, 0.11), -0.24],
-		[Vector3(6.4, 10.9, far_sign * 8.6), Color(0.36, 0.90, 1.0, 0.11), 0.24],
-		[Vector3(-3.2, 10.9, far_sign * 3.2), Color(1.0, 0.34, 0.46, 0.085), -0.14],
-		[Vector3(3.2, 10.9, far_sign * 3.2), Color(1.0, 0.86, 0.48, 0.085), 0.14],
-	]
-	for scfg in sweep_cfgs:
-		var piv := Node3D.new()
-		piv.position = scfg[0] as Vector3
-		piv.rotation.z = float(scfg[2])
-		_geometry_root.add_child(piv)
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.36
-		cone.bottom_radius = 2.65
-		cone.height = 11.6
-		cone.radial_segments = 14
-		cone.cap_top = false
-		cone.cap_bottom = false
-		var bmat := ShaderMaterial.new()
-		bmat.shader = LIGHT_BEAM_SHADER
-		bmat.set_shader_parameter("beam_color", scfg[1] as Color)
-		var binst := MeshInstance3D.new()
-		binst.mesh = cone
-		binst.material_override = bmat
-		binst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		binst.position = Vector3(0.0, -5.8, 0.0)
-		piv.add_child(binst)
-		_xmas_sweeps.append(piv)
-		_xmas_sweep_base_z.append(float(scfg[2]))
-
-	# Overhead Glowing Golden-Ice Concert Chandelier Ring!
-	var ch_ring := TorusMesh.new()
-	ch_ring.inner_radius = 6.2
-	ch_ring.outer_radius = 6.34
-	ch_ring.rings = 40
-	var ch_mat := StandardMaterial3D.new()
-	ch_mat.albedo_color = gold
-	ch_mat.emission_enabled = true
-	ch_mat.emission = gold
-	ch_mat.emission_energy_multiplier = 2.1
-	_led_mats.append(ch_mat)
-	var ch_inst := MeshInstance3D.new()
-	ch_inst.mesh = ch_ring
-	ch_inst.material_override = ch_mat
-	ch_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ch_inst.position = Vector3(0.0, 10.15, 0.0)
-	_geometry_root.add_child(ch_inst)
-	_cyber_rings.append(ch_inst)
-
-	# 9. GPU-Instanced Gentle 3D Falling Snowflakes (84 flakes High / 44 Smooth — ONLY 1 Draw Call!)
+	# Gentle Perimeter Snowfall (40 subtle flakes mostly outside the central shuttle corridor so visibility stays 100% crisp!)
 	var flake_mesh := SphereMesh.new()
-	flake_mesh.radius = 0.055
-	flake_mesh.height = 0.11
+	flake_mesh.radius = 0.045
+	flake_mesh.height = 0.09
 	flake_mesh.radial_segments = 6
 	flake_mesh.rings = 4
 	var flake_mat := StandardMaterial3D.new()
 	flake_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flake_mat.vertex_color_use_as_albedo = true
-	var flake_count := 84
+	var flake_count := 40
 	_xmas_snow_mm = MultiMesh.new()
 	_xmas_snow_mm.transform_format = MultiMesh.TRANSFORM_3D
 	_xmas_snow_mm.use_colors = true
@@ -897,10 +836,11 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261225
 	for i: int in range(flake_count):
-		var fx := rng.randf_range(-(hw + 6.5), hw + 6.5)
-		var fy := rng.randf_range(0.3, 10.8)
-		var fz := rng.randf_range(-(hl + 5.5), hl + 4.5)
-		var spd := rng.randf_range(0.75, 1.55)
+		var side_pick := -1.0 if i % 2 == 0 else 1.0
+		var fx := side_pick * rng.randf_range(hw + 0.8, perim_x + 3.5)
+		var fy := rng.randf_range(0.4, 9.8)
+		var fz := rng.randf_range(-(perim_z + 1.5), perim_z - 0.5)
+		var spd := rng.randf_range(0.65, 1.25)
 		_xmas_snow_seeds.append(Vector4(fx, fy, fz, spd))
 		_xmas_snow_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(fx, fy, fz)))
 		_xmas_snow_mm.set_instance_color(i, Color(1.0, 0.94, 0.72) if i % 4 == 0 else snow_white)

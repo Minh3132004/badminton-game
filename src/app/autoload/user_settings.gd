@@ -21,6 +21,7 @@ var voice_volume: float = 0.92
 var commentary_enabled: bool = true
 var haptics_enabled: bool = true
 var graphics_quality: String = "auto" # "auto" | "high" | "smooth"
+var camera_preset: String = "balanced" # "balanced" (~34°) | "behind" (~27°) | "tactical" (~43°)
 var api_base_url: String = "http://127.0.0.1:8765"
 var online_relay_url: String = "ws://127.0.0.1:8765/ws"
 var device_id: String = ""
@@ -58,6 +59,29 @@ func is_smooth_graphics() -> bool:
 	if graphics_quality == "high":
 		return false
 	return PlatformProfile.is_web() or PlatformProfile.is_mobile()
+
+
+func cycle_camera_preset() -> String:
+	match camera_preset:
+		"balanced":
+			camera_preset = "behind"
+		"behind":
+			camera_preset = "tactical"
+		_:
+			camera_preset = "balanced"
+	save_settings()
+	return camera_preset
+
+
+func get_camera_preset_label(preset: String = "") -> String:
+	var p := preset if preset != "" else camera_preset
+	match p:
+		"behind":
+			return "SAU LƯNG"
+		"tactical":
+			return "TOÀN SÂN"
+		_:
+			return "CÂN BẰNG"
 
 
 func get_default_relay_url() -> String:
@@ -129,6 +153,8 @@ func load_settings() -> void:
 	haptics_enabled = bool(cfg.get_value("prefs", "haptics_enabled", true))
 	var gq := str(cfg.get_value("prefs", "graphics_quality", "auto"))
 	graphics_quality = gq if gq in ["auto", "high", "smooth"] else "auto"
+	var cp := str(cfg.get_value("prefs", "camera_preset", "balanced"))
+	camera_preset = cp if cp in ["balanced", "behind", "tactical"] else "balanced"
 	device_id = str(cfg.get_value("auth", "device_id", ""))
 
 	# Smart Auto-Heal:
@@ -164,6 +190,7 @@ func save_settings() -> void:
 	cfg.set_value("prefs", "commentary_enabled", commentary_enabled)
 	cfg.set_value("prefs", "haptics_enabled", haptics_enabled)
 	cfg.set_value("prefs", "graphics_quality", graphics_quality)
+	cfg.set_value("prefs", "camera_preset", camera_preset)
 	cfg.set_value("net", "api_base_url", api_base_url)
 	cfg.set_value("net", "online_relay_url", online_relay_url)
 	cfg.set_value("net", "last_default_relay_url", get_default_relay_url())

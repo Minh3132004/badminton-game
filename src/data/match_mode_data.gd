@@ -1,12 +1,12 @@
 class_name MatchModeData
 extends Resource
 
-# Wide-readability 16:9 BWF Badminton Court Dimensions (exact BWF 2.59/3.05 = 0.85 aspect ratio!):
-const SINGLES_HALF_WIDTH: float = 3.70        # Inner singles sidelines (exact 85% of doubles width!)
-const DOUBLES_HALF_WIDTH: float = 4.35        # Outer doubles sidelines (wide & effortless to aim!)
-const SHORT_SERVICE_LINE: float = 1.98        # Short service line from net
-const DOUBLES_LONG_SERVICE_LINE: float = 5.94 # Back service line for doubles only
-const BACK_BOUNDARY_LINE: float = 6.70        # Full court half-length (13.40m total)
+# Sleek Vertical BWF Badminton Court Dimensions (2.15:1 Length:Width ratio, exact 85% Singles:Doubles ratio!):
+const SINGLES_HALF_WIDTH: float = 2.85        # Inner singles sidelines (5.70m wide — 85% of doubles width!)
+const DOUBLES_HALF_WIDTH: float = 3.35        # Outer doubles sidelines (6.70m wide — sleek & roomy for 2v2!)
+const SHORT_SERVICE_LINE: float = 2.12        # Short service line from net
+const DOUBLES_LONG_SERVICE_LINE: float = 6.38 # Back service line for doubles only
+const BACK_BOUNDARY_LINE: float = 7.20        # Full court half-length (14.40m total!)
 
 @export var mode_id: StringName = &"1v1"
 @export var display_name: String = "1v1 Đơn"
@@ -40,9 +40,9 @@ func get_serve_back_z() -> float:
 func get_spawn_positions(team: int) -> Array[Vector3]:
 	var s := 1.0 if team == 0 else -1.0
 	if not is_doubles():
-		return [Vector3(0.0, 0.0, s * 3.6)]
+		return [Vector3(0.0, 0.0, s * 3.85)]
 	# 2v2 Doubles default Right (+1) / Left (-1) formation
 	return [
-		Vector3(2.05 * s, 0.0, s * 3.5),
-		Vector3(-2.05 * s, 0.0, s * 3.5),
+		Vector3(1.55 * s, 0.0, s * 3.80),
+		Vector3(-1.55 * s, 0.0, s * 3.80),
 	]

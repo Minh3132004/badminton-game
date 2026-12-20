@@ -256,12 +256,12 @@ static func spawn_glacier_domain(parent: Node3D, target_team: int, owner_t: int,
 	fx.life = duration
 	fx.max_life = duration
 	parent.add_child(fx)
-	var cz := 3.35 if target_team == 0 else -3.35
+	var cz := 3.60 if target_team == 0 else -3.60
 	_set_pos(fx, Vector3(0.0, 0.025, cz))
 
 	# Shimmering Frosted Ice Sheet covering the entire opponent half-court!
 	var sheet := BoxMesh.new()
-	sheet.size = Vector3(6.2, 0.03, 6.5)
+	sheet.size = Vector3(6.6, 0.03, 7.0)
 	var sm := _make_glow_mat(Color(0.45, 0.92, 1.0), 0.34, 1.5)
 	fx._mats.append(sm)
 	var smi := MeshInstance3D.new()
@@ -273,8 +273,8 @@ static func spawn_glacier_domain(parent: Node3D, target_team: int, owner_t: int,
 	spike.top_radius = 0.02; spike.bottom_radius = 0.26; spike.height = 1.35
 	var km := _make_glow_mat(Color(0.74, 0.96, 1.0), 0.85, 2.2)
 	fx._mats.append(km)
-	for sx: float in [-3.05, 3.05]:
-		for sz: float in [-2.6, -0.8, 1.0, 2.8]:
+	for sx: float in [-3.25, 3.25]:
+		for sz: float in [-2.8, -0.9, 1.0, 2.9]:
 			var mi := MeshInstance3D.new()
 			mi.mesh = spike; mi.material_override = km
 			mi.position = Vector3(sx, 0.62, sz)
@@ -349,7 +349,7 @@ static func spawn_sakura_domain(parent: Node3D, target_team: int, owner_t: int, 
 	fx.life = duration
 	fx.max_life = duration
 	parent.add_child(fx)
-	var cz := 3.35 if target_team == 0 else -3.35
+	var cz := 3.60 if target_team == 0 else -3.60
 	_set_pos(fx, Vector3(0.0, 0.04, cz))
 
 	# Glowing pink-gold Chrono Ring on floor + 22 swirling 3D Sakura Petals!

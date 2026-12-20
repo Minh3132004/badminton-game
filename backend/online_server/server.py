@@ -162,13 +162,15 @@ class OnlineRoom:
         court_id: str,
         match_points: int,
         is_public: bool = True,
+        ai_diff: str = "normal",
     ) -> None:
         self.code = code
         self.host_peer_id = host_peer.peer_id
         self.room_name = room_name[:36] if room_name.strip() else f"Phòng của {host_peer.name}"
-        self.mode_id = "2v2" if mode_id == "2v2" else "1v1"
+        self.mode_id = mode_id if mode_id in ("1v1", "2v2", "2v2_coop") else "1v1"
         self.court_id = court_id or "indoor_maple"
         self.match_points = match_points if match_points in (7, 9, 11, 21) else 11
+        self.ai_diff = ai_diff if ai_diff in ("easy", "normal", "pro") else "normal"
         self.is_public = is_public
         self.in_match = False
         self.created_at = time.time()
@@ -176,6 +178,7 @@ class OnlineRoom:
 
     @property
     def max_slots(self) -> int:
+        # 2v2_coop holds 2 human teammates on Team 0 vs 2 AI Bots on Team 1!
         return 4 if self.mode_id == "2v2" else 2
 
     def find_slot_owner(self, team: int, role: int) -> ConnectedPeer | None:
@@ -185,7 +188,12 @@ class OnlineRoom:
         return None
 
     def allocate_free_slot(self) -> tuple[int, int] | None:
-        order = [(0, 0), (1, 0)] if self.mode_id != "2v2" else [(0, 0), (1, 0), (0, 1), (1, 1)]
+        if self.mode_id == "2v2_coop":
+            order = [(0, 0), (0, 1)]
+        elif self.mode_id == "2v2":
+            order = [(0, 0), (1, 0), (0, 1), (1, 1)]
+        else:
+            order = [(0, 0), (1, 0)]
         for t, r in order:
             if self.find_slot_owner(t, r) is None:
                 return (t, r)
@@ -201,6 +209,7 @@ class OnlineRoom:
             "mode_id": self.mode_id,
             "court_id": self.court_id,
             "match_points": self.match_points,
+            "ai_diff": self.ai_diff,
             "is_public": self.is_public,
             "in_match": self.in_match,
             "players": len(self.peers),
@@ -217,7 +226,7 @@ class RelayHub:
         self._next_peer_id = 100
         self.peers: dict[int, ConnectedPeer] = {}
         self.rooms: dict[str, OnlineRoom] = {}
-        self.queues: dict[str, list[int]] = {"1v1": [], "2v2": []}
+        self.queues: dict[str, list[int]] = {"1v1": [], "2v2": [], "2v2_coop": []}
         self._lock = asyncio.Lock()
 
     def _gen_room_code(self) -> str:
@@ -372,6 +381,7 @@ class RelayHub:
                 court_id=str(data.get("court_id", "indoor_maple")),
                 match_points=int(data.get("match_points", 11)),
                 is_public=bool(data.get("is_public", True)),
+                ai_diff=str(data.get("ai_diff", "normal")),
             )
             peer.room_code = code
             peer.team = 0
@@ -429,7 +439,8 @@ class RelayHub:
                 peer.outfit_id = str(data["outfit_id"])[:40]
             if "racket_id" in data:
                 peer.racket_id = str(data["racket_id"])[:40]
-            mode_id = "2v2" if str(data.get("mode_id", "1v1")) == "2v2" else "1v1"
+            raw_mode = str(data.get("mode_id", "1v1"))
+            mode_id = raw_mode if raw_mode in ("1v1", "2v2", "2v2_coop") else "1v1"
             needed = 4 if mode_id == "2v2" else 2
             q = self.queues[mode_id]
             # Prune disconnected peers from queue
@@ -445,16 +456,18 @@ class RelayHub:
                     host_p = matched_peers[0]
                     code = self._gen_room_code()
                     arenas = ["christmas_concert", "indoor_maple", "kyoto_sakura", "cyber_dome", "tokyo_night", "sunset_beach"]
+                    mode_lbl = "2P vs 2 AI" if mode_id == "2v2_coop" else mode_id.upper()
                     room = OnlineRoom(
                         code=code,
                         host_peer=host_p,
-                        room_name=f"Ghép Nhanh {mode_id.upper()}",
+                        room_name=f"Ghép Nhanh {mode_lbl}",
                         mode_id=mode_id,
                         court_id=random.choice(arenas),
                         match_points=11,
                         is_public=False,
+                        ai_diff=str(data.get("ai_diff", "normal")),
                     )
-                    slots = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                    slots = [(0, 0), (0, 1)] if mode_id == "2v2_coop" else [(0, 0), (1, 0), (0, 1), (1, 1)]
                     for idx, mp in enumerate(matched_peers):
                         mp.queue_mode = None
                         mp.room_code = code
@@ -470,6 +483,7 @@ class RelayHub:
                             "mode_id": room.mode_id,
                             "court_id": room.court_id,
                             "match_points": room.match_points,
+                            "ai_diff": room.ai_diff,
                             "roster": room.roster_dict(),
                             "room_code": room.code,
                             "host_peer_id": room.host_peer_id,
@@ -510,7 +524,7 @@ class RelayHub:
             return
 
         if msg_type == "switch_team":
-            if room.in_match:
+            if room.in_match or room.mode_id == "2v2_coop":
                 return
             other_team = 1 - peer.team
             max_per_team = 2 if room.mode_id == "2v2" else 1
@@ -525,19 +539,31 @@ class RelayHub:
         if msg_type == "update_settings":
             if peer.peer_id != room.host_peer_id or room.in_match:
                 return
-            new_mode = "2v2" if str(data.get("mode_id", room.mode_id)) == "2v2" else "1v1"
-            if new_mode == "1v1" and len(room.peers) > 2:
-                await self.safe_send_json(peer, {"t": "error", "msg": "Không thể đổi về 1v1 khi phòng đang có hơn 2 người!"})
+            raw_m = str(data.get("mode_id", room.mode_id))
+            new_mode = raw_m if raw_m in ("1v1", "2v2", "2v2_coop") else room.mode_id
+            if new_mode in ("1v1", "2v2_coop") and len(room.peers) > 2:
+                lbl = "2P vs 2 AI" if new_mode == "2v2_coop" else "1v1"
+                await self.safe_send_json(peer, {"t": "error", "msg": f"Không thể đổi sang {lbl} khi phòng đang có hơn 2 người!"})
                 return
+            prev_mode = room.mode_id
             room.mode_id = new_mode
-            if new_mode == "1v1":
-                # Normalize slots cleanly to (0,0) and (1,0) when switching from 2v2 -> 1v1
-                slots_1v1 = [(0, 0), (1, 0)]
+            if new_mode == "2v2_coop":
+                # Place both human teammates cleanly onto Team 0 (Đội Xanh)!
+                slots_coop = [(0, 0), (0, 1)]
                 for idx, rp in enumerate(room.peers.values()):
-                    rp.team, rp.role = slots_1v1[idx]
+                    rp.team, rp.role = slots_coop[idx]
+            elif new_mode == "1v1" or (prev_mode == "2v2_coop" and new_mode == "2v2"):
+                # Split peers cleanly across both sides when switching back to PvP
+                slots_pvp = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                for idx, rp in enumerate(room.peers.values()):
+                    rp.team, rp.role = slots_pvp[idx]
             room.court_id = str(data.get("court_id", room.court_id))[:40]
             pts = int(data.get("match_points", room.match_points))
             room.match_points = pts if pts in (7, 9, 11, 21) else 11
+            if "ai_diff" in data:
+                d_val = str(data["ai_diff"])
+                if d_val in ("easy", "normal", "pro"):
+                    room.ai_diff = d_val
             if "is_public" in data:
                 room.is_public = bool(data["is_public"])
             await self._broadcast_room_state(room)
@@ -562,6 +588,7 @@ class RelayHub:
                     "mode_id": room.mode_id,
                     "court_id": room.court_id,
                     "match_points": room.match_points,
+                    "ai_diff": room.ai_diff,
                     "roster": room.roster_dict(),
                     "room_code": room.code,
                     "host_peer_id": room.host_peer_id,
@@ -916,7 +943,7 @@ def report_match(
     coins_gain = 75 if req.won else 25
     xp_gain = 95 if req.won else 35
     mmr_delta = 24 if req.won else -14
-    col = "mmr_2v2" if req.mode_id == "2v2" else "mmr_1v1"
+    col = "mmr_2v2" if req.mode_id in ("2v2", "2v2_coop") else "mmr_1v1"
     now = datetime.now(timezone.utc).isoformat()
     with _DB_LOCK, closing(_db_connect()) as conn:
         conn.row_factory = sqlite3.Row

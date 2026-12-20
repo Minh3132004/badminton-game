@@ -99,6 +99,7 @@ var room_settings: Dictionary = {
 	"mode_id": "1v1",
 	"court_id": "indoor_maple",
 	"match_points": 11,
+	"ai_diff": "normal",
 	"host_name": "Host",
 	"port": DEFAULT_PORT,
 	"is_public": true,
@@ -110,6 +111,7 @@ var discovered_lan_rooms: Dictionary = {}
 var _remote_inputs: Dictionary = {}
 var _remote_pending_bits: Dictionary = {}
 var _remote_last_action_tick: Dictionary = {}
+var _remote_applied_tick: Dictionary = {}
 
 
 func _ready() -> void:
@@ -170,6 +172,20 @@ func get_local_lan_ips() -> Array[String]:
 
 func get_max_slots() -> int:
 	return 4 if str(room_settings.get("mode_id", "1v1")) == "2v2" else 2
+
+
+func is_coop_mode(mode_id: String = "") -> bool:
+	var m := mode_id if mode_id != "" else str(room_settings.get("mode_id", "1v1"))
+	return m == "2v2_coop"
+
+
+func is_doubles_mode(mode_id: String = "") -> bool:
+	var m := mode_id if mode_id != "" else str(room_settings.get("mode_id", "1v1"))
+	return m == "2v2" or m == "2v2_coop"
+
+
+func get_remote_applied_tick(peer_id: int) -> int:
+	return int(_remote_applied_tick.get(peer_id, 0))
 
 
 func find_peer_for_slot(team: int, role: int) -> Dictionary:
@@ -291,7 +307,7 @@ func cloud_refresh_rooms() -> void:
 		_ws_send_json({"t": "list_rooms"})
 
 
-func cloud_create_room(room_name: String, mode_id: String = "1v1", court_id: String = "indoor_maple", match_points: int = 11, is_public: bool = true) -> void:
+func cloud_create_room(room_name: String, mode_id: String = "1v1", court_id: String = "indoor_maple", match_points: int = 11, is_public: bool = true, ai_diff: String = "normal") -> void:
 	if not is_cloud_connected():
 		connection_state_changed.emit("error", "Chưa kết nối máy chủ Cloud Online!")
 		return
@@ -301,6 +317,7 @@ func cloud_create_room(room_name: String, mode_id: String = "1v1", court_id: Str
 		"mode_id": mode_id,
 		"court_id": court_id,
 		"match_points": match_points,
+		"ai_diff": ai_diff,
 		"is_public": is_public,
 		"name": str(ProfileStore.data.get("display_name", "YunaPlayer")),
 		"outfit_id": ProfileStore.get_equipped_outfit_id(),
@@ -334,12 +351,13 @@ func cloud_leave_room() -> void:
 	_remote_inputs.clear()
 	_remote_pending_bits.clear()
 	_remote_last_action_tick.clear()
+	_remote_applied_tick.clear()
 	if is_cloud_connected():
 		_ws_send_json({"t": "leave_room"})
 	roster_updated.emit(roster)
 
 
-func cloud_quickmatch(mode_id: String = "1v1") -> void:
+func cloud_quickmatch(mode_id: String = "1v1", ai_diff: String = "normal") -> void:
 	if not is_cloud_connected():
 		connection_state_changed.emit("error", "Chưa kết nối máy chủ Cloud Online!")
 		return
@@ -347,6 +365,7 @@ func cloud_quickmatch(mode_id: String = "1v1") -> void:
 	_ws_send_json({
 		"t": "quickmatch",
 		"mode_id": mode_id,
+		"ai_diff": ai_diff,
 		"name": str(ProfileStore.data.get("display_name", "YunaPlayer")),
 		"outfit_id": ProfileStore.get_equipped_outfit_id(),
 		"racket_id": ProfileStore.get_equipped_racket_id(),
@@ -376,6 +395,8 @@ func _ws_send_binary(route_mode: int, pkt_kind: int, data: Variant) -> void:
 	buf.put_u8(pkt_kind)
 	buf.put_data(payload_bytes)
 	_ws.put_packet(buf.data_array)
+	# Immediately flush outbound WebSocket frame to OS TCP socket (cuts up to 16ms per hop!)
+	_ws.poll()
 
 
 func _poll_cloud_ws(delta: float) -> void:
@@ -551,6 +572,7 @@ func _handle_ws_text(text: String) -> void:
 			_remote_inputs.clear()
 			_remote_pending_bits.clear()
 			_remote_last_action_tick.clear()
+			_remote_applied_tick.clear()
 			var cfg := (d.get("cfg", {}) as Dictionary).duplicate(true)
 			cloud_host_peer_id = int(cfg.get("host_peer_id", cloud_host_peer_id))
 			cloud_room_code = str(cfg.get("room_code", cloud_room_code))
@@ -577,6 +599,7 @@ func _handle_ws_text(text: String) -> void:
 			_remote_inputs.erase(pid)
 			_remote_pending_bits.erase(pid)
 			_remote_last_action_tick.erase(pid)
+			_remote_applied_tick.erase(pid)
 			peer_disconnected_notice.emit(pname)
 
 		"error":
@@ -648,7 +671,7 @@ func _handle_ws_binary(raw: PackedByteArray) -> void:
 # 2. DIRECT LAN ENET UDP TRANSPORT (ZERO-INTERNET LOCAL WI-FI PLAY)
 # ==============================================================================
 
-func host_room(room_name: String, mode_id: String = "1v1", court_id: String = "indoor_maple", match_points: int = 11, port: int = DEFAULT_PORT, dedicated: bool = false) -> int:
+func host_room(room_name: String, mode_id: String = "1v1", court_id: String = "indoor_maple", match_points: int = 11, port: int = DEFAULT_PORT, dedicated: bool = false, ai_diff: String = "normal") -> int:
 	disconnect_all()
 	_enet = ENetMultiplayerPeer.new()
 	var err := _enet.create_server(port, 8)
@@ -673,6 +696,7 @@ func host_room(room_name: String, mode_id: String = "1v1", court_id: String = "i
 		"mode_id": mode_id,
 		"court_id": court_id,
 		"match_points": match_points,
+		"ai_diff": ai_diff if (ai_diff == "easy" or ai_diff == "normal" or ai_diff == "pro") else "normal",
 		"host_name": display_name,
 		"port": port,
 		"dedicated": dedicated,
@@ -681,6 +705,7 @@ func host_room(room_name: String, mode_id: String = "1v1", court_id: String = "i
 	_remote_inputs.clear()
 	_remote_pending_bits.clear()
 	_remote_last_action_tick.clear()
+	_remote_applied_tick.clear()
 
 	if not dedicated:
 		local_team = 0
@@ -757,6 +782,7 @@ func disconnect_all(for_shutdown: bool = false) -> void:
 	_remote_inputs.clear()
 	_remote_pending_bits.clear()
 	_remote_last_action_tick.clear()
+	_remote_applied_tick.clear()
 	if _enet != null:
 		_enet.close()
 		_enet = null
@@ -818,6 +844,7 @@ func _process(delta: float) -> void:
 				"mode_id": str(room_settings.get("mode_id", "1v1")),
 				"court_id": str(room_settings.get("court_id", "indoor_maple")),
 				"match_points": int(room_settings.get("match_points", 11)),
+				"ai_diff": str(room_settings.get("ai_diff", "normal")),
 				"players": roster.size(),
 				"max_players": get_max_slots(),
 				"port": host_port,
@@ -903,6 +930,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_remote_inputs.erase(peer_id)
 	_remote_pending_bits.erase(peer_id)
 	_remote_last_action_tick.erase(peer_id)
+	_remote_applied_tick.erase(peer_id)
 	_broadcast_lobby_state()
 	peer_disconnected_notice.emit(pname)
 	if is_in_online_match:
@@ -937,9 +965,11 @@ func _on_server_disconnected() -> void:
 
 
 func _allocate_free_slot() -> Dictionary:
-	var is_2v2 := str(room_settings.get("mode_id", "1v1")) == "2v2"
+	var mode_id := str(room_settings.get("mode_id", "1v1"))
 	var order: Array = [[0, 0], [1, 0]]
-	if is_2v2:
+	if mode_id == "2v2_coop":
+		order = [[0, 0], [0, 1]]
+	elif mode_id == "2v2":
 		order = [[0, 0], [1, 0], [0, 1], [1, 1]]
 	for pair in order:
 		var arr := pair as Array
@@ -1028,21 +1058,50 @@ func switch_my_team() -> void:
 		rpc_id(1, "_rpc_switch_team")
 
 
-func host_update_settings(mode_id: String, court_id: String, match_points: int, is_public: bool = true) -> void:
+func host_update_settings(mode_id: String, court_id: String, match_points: int, is_public: bool = true, ai_diff: String = "") -> void:
 	if not is_host():
 		return
+	var eff_diff := ai_diff if (ai_diff == "easy" or ai_diff == "normal" or ai_diff == "pro") else str(room_settings.get("ai_diff", "normal"))
 	if transport == Transport.CLOUD_WS:
 		_ws_send_json({
 			"t": "update_settings",
 			"mode_id": mode_id,
 			"court_id": court_id,
 			"match_points": match_points,
+			"ai_diff": eff_diff,
 			"is_public": is_public,
 		})
 		return
+	if (mode_id == "1v1" or mode_id == "2v2_coop") and roster.size() > 2:
+		connection_state_changed.emit("error", "Không thể đổi chế độ khi phòng đang có hơn 2 người!")
+		return
+	var prev_mode := str(room_settings.get("mode_id", "1v1"))
 	room_settings["mode_id"] = mode_id
 	room_settings["court_id"] = court_id
 	room_settings["match_points"] = match_points
+	room_settings["ai_diff"] = eff_diff
+	if mode_id == "2v2_coop":
+		var slots_coop: Array = [[0, 0], [0, 1]]
+		var idx := 0
+		for pid in roster.keys():
+			var sl := slots_coop[mini(idx, 1)] as Array
+			roster[pid]["team"] = int(sl[0])
+			roster[pid]["role"] = int(sl[1])
+			if int(pid) == local_peer_id:
+				local_team = int(sl[0])
+				local_role = int(sl[1])
+			idx += 1
+	elif mode_id == "1v1" or (prev_mode == "2v2_coop" and mode_id == "2v2"):
+		var slots_pvp: Array = [[0, 0], [1, 0], [0, 1], [1, 1]]
+		var idx := 0
+		for pid in roster.keys():
+			var sl := slots_pvp[mini(idx, 3)] as Array
+			roster[pid]["team"] = int(sl[0])
+			roster[pid]["role"] = int(sl[1])
+			if int(pid) == local_peer_id:
+				local_team = int(sl[0])
+				local_role = int(sl[1])
+			idx += 1
 	_broadcast_lobby_state()
 
 
@@ -1072,10 +1131,12 @@ func host_start_match() -> bool:
 	_remote_inputs.clear()
 	_remote_pending_bits.clear()
 	_remote_last_action_tick.clear()
+	_remote_applied_tick.clear()
 	var cfg := {
 		"mode_id": str(room_settings.get("mode_id", "1v1")),
 		"court_id": str(room_settings.get("court_id", "indoor_maple")),
 		"match_points": int(room_settings.get("match_points", 11)),
+		"ai_diff": str(room_settings.get("ai_diff", "normal")),
 		"roster": roster.duplicate(true),
 		"dedicated": is_dedicated_server,
 	}
@@ -1111,11 +1172,13 @@ func send_local_input(inp: InputFrame, dt: float = 0.016) -> void:
 	if not is_client() or not is_in_online_match:
 		return
 	if transport == Transport.CLOUD_WS:
-		# WebSocket is reliable ordered TCP: send ONE crisp packet (ZERO duplicate action fire!),
-		# immediately on any button press or movement change, and smoothly at 30Hz steady-state!
+		# WebSocket reliable TCP: stream at full 60Hz while moving or on any action/change (only 29B/pkt!),
+		# and 20Hz idle heartbeat — combined with immediate _ws.poll() flush & Client Prediction!
 		_ws_input_accum += dt
-		var move_changed := inp.move_xz.distance_squared_to(_ws_last_sent_move) > 0.01
-		if inp.action_bits != 0 or move_changed or _ws_input_accum >= (1.0 / 30.0):
+		var is_moving := inp.move_xz.length_squared() > 0.0025
+		var move_changed := inp.move_xz.distance_squared_to(_ws_last_sent_move) > 0.0025
+		var interval := (1.0 / 60.0) if is_moving else (1.0 / 20.0)
+		if inp.action_bits != 0 or move_changed or _ws_input_accum >= interval:
 			_ws_input_accum = 0.0
 			_ws_last_sent_move = inp.move_xz
 			_ws_send_binary(0, NetPkt.CLIENT_INPUT, inp.to_bytes())
@@ -1143,6 +1206,7 @@ func consume_remote_input(peer_id: int) -> InputFrame:
 		out.aim_world = base.aim_world
 		out.has_aim = base.has_aim
 		out.action_bits = base.action_bits
+		_remote_applied_tick[peer_id] = base.tick
 		base.clear_edges()
 	var pending := int(_remote_pending_bits.get(peer_id, 0))
 	if pending != 0:
@@ -1333,7 +1397,7 @@ func _rpc_switch_team() -> void:
 
 
 func _try_switch_peer_team(peer_id: int) -> void:
-	if not roster.has(peer_id):
+	if not roster.has(peer_id) or is_coop_mode():
 		return
 	var cur := roster[peer_id] as Dictionary
 	var other_team := 1 - int(cur.get("team", 0))

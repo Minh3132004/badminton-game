@@ -344,19 +344,20 @@ static func solve_guaranteed_skill_velocity(
 	# Guarantees: (1) ZERO net-clip/under-net faults, (2) 100% strictly in-bounds landing, (3) signature curve/zigzag/brake/dive intact!
 	var rally_w := mode.get_rally_half_width()
 	var max_x := rally_w - 0.22
+	var max_z := mode.court_half_length - 0.35
 	var fwd_z := -1.0 if start.z > 0.0 else 1.0
 	var gx := clampf(goal_xz.x, -max_x, max_x)
-	var gz := clampf(goal_xz.y, -6.35 if fwd_z < 0.0 else 1.25, -1.25 if fwd_z < 0.0 else 6.35)
+	var gz := clampf(goal_xz.y, -max_z if fwd_z < 0.0 else 1.25, -1.25 if fwd_z < 0.0 else max_z)
 
 	if is_phantom_mirage:
 		# Ensure Phantom Mirage ALWAYS crosses Z=0 cleanly BEFORE braking (fixes front-court net self-fault!)
 		var kh := maxf(0.05, physics.shuttle_drag_x * drag_scale)
 		var dist_past := absf(start.z) + 0.65
-		var p_bt := clampf(dist_past / 19.0, 0.18, 0.34)
+		var p_bt := clampf(dist_past / 12.2, 0.28, 0.48)
 		var net_target := Vector3(gx, physics.net_height + 0.28, fwd_z * 0.65)
 		var cur_m := maxf(net_margin, 0.20)
 		var best_vm := Vector3.ZERO
-		for _it: int in range(5):
+		for _it: int in range(6):
 			var vm := solve_shot_velocity(start, net_target, p_bt, physics, drag_scale, 0.0)
 			vm = ensure_net_clearance(start, net_target, vm, p_bt, physics, mode, drag_scale, cur_m)
 			best_vm = vm
@@ -369,7 +370,7 @@ static func solve_guaranteed_skill_velocity(
 				cur_m += 0.16
 			elif not crossed_ok:
 				net_target.z += fwd_z * 0.35
-				p_bt = clampf(p_bt + 0.025, 0.18, 0.38)
+				p_bt = clampf(p_bt + 0.03, 0.28, 0.52)
 			else:
 				net_target.x = clampf(net_target.x + (gx - lpm.x) * 0.6, -max_x, max_x)
 				net_target.z = clampf(net_target.z + (gz - lpm.z) * 0.35, -2.2 if fwd_z < 0.0 else 0.45, -0.45 if fwd_z < 0.0 else 2.2)
@@ -432,14 +433,14 @@ static func solve_guaranteed_skill_velocity(
 
 		# Closed-loop refinement: if overshooting back line, allow a touch more arc time so gravity pulls it sharply IN-BOUNDS!
 		if absf(lp.z) > mode.court_half_length - 0.18:
-			cur_tf = minf(cur_tf + 0.055, 0.78)
+			cur_tf = minf(cur_tf + 0.06, 1.20)
 		if zigzag_flip_time < 0.0:
 			aim_x = clampf(aim_x + err_x * 0.70, -rally_w * 1.45, rally_w * 1.45)
 		aim_z = aim_z + err_z * 0.65
 		if fwd_z < 0.0:
-			aim_z = clampf(aim_z, -6.4, -1.0)
+			aim_z = clampf(aim_z, -(mode.court_half_length - 0.30), -1.0)
 		else:
-			aim_z = clampf(aim_z, 1.0, 6.4)
+			aim_z = clampf(aim_z, 1.0, mode.court_half_length - 0.30)
 		if gravity_boost_time >= 0.0 and absf(lp.z) > mode.court_half_length - 0.25:
 			boost_y = maxf(physics.shuttle_radius, boost_y - 0.35)
 

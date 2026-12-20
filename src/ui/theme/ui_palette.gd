@@ -23,7 +23,7 @@ static func ensure_font_fallbacks() -> void:
 	if proj_theme != null:
 		proj_theme.default_font = FONT_BOLD
 
-const BG_GLASS: Color = Color(0.055, 0.088, 0.168, 0.84)
+const BG_GLASS: Color = Color(0.048, 0.074, 0.135, 0.88)
 const BG_LIGHT_CARD: Color = Color(0.97, 0.98, 1.0, 0.95)
 const ACCENT_BLUE: Color = Color(0.10, 0.58, 0.98, 1.0)
 const ACCENT_CYAN: Color = Color(0.22, 0.88, 1.00, 1.0)
@@ -37,16 +37,68 @@ const TEXT_DARK: Color = Color(0.09, 0.14, 0.24, 1.0)
 const TEXT_MUTED: Color = Color(0.76, 0.85, 0.95, 0.86)
 
 
-static func make_glass_card(border_color: Color = Color(1.0, 0.88, 0.56, 0.24), radius: int = 20) -> StyleBoxFlat:
+static func make_glass_card(border_color: Color = Color(1.0, 1.0, 1.0, 0.16), radius: int = 20) -> StyleBoxFlat:
 	var st := StyleBoxFlat.new()
 	st.bg_color = BG_GLASS
 	st.set_corner_radius_all(radius)
 	st.set_border_width_all(1)
 	st.border_width_top = 2
 	st.border_color = border_color
-	st.shadow_color = Color(0.01, 0.03, 0.09, 0.46)
-	st.shadow_size = 20
-	st.shadow_offset = Vector2(0.0, 8.0)
+	st.shadow_color = Color(0.01, 0.03, 0.09, 0.44)
+	st.shadow_size = 18
+	st.shadow_offset = Vector2(0.0, 6.0)
+	return st
+
+
+static func apply_toggle_style(btn: Button, active: bool, accent: Color = ACCENT_CYAN) -> void:
+	if btn == null:
+		return
+	var bg_on := Color(accent.r * 0.24, accent.g * 0.28, accent.b * 0.34, 0.94)
+	var bg_on_h := Color(accent.r * 0.32, accent.g * 0.36, accent.b * 0.42, 0.98)
+	var bg_off := Color(0.06, 0.095, 0.175, 0.72)
+	var bg_off_h := Color(0.11, 0.165, 0.285, 0.88)
+	var bdr_on := Color(accent.r, accent.g, accent.b, 0.92)
+	var bdr_off := Color(1.0, 1.0, 1.0, 0.12)
+	btn.modulate = Color.WHITE
+	if active:
+		btn.add_theme_stylebox_override("normal", _pill_toggle_box(bg_on, bdr_on, 2))
+		btn.add_theme_stylebox_override("hover", _pill_toggle_box(bg_on_h, accent, 2))
+		btn.add_theme_stylebox_override("pressed", _pill_toggle_box(bg_on, accent, 2))
+		btn.add_theme_color_override("font_color", TEXT_PRIMARY)
+		btn.add_theme_color_override("font_hover_color", TEXT_PRIMARY)
+		btn.add_theme_color_override("font_pressed_color", TEXT_PRIMARY)
+	else:
+		btn.add_theme_stylebox_override("normal", _pill_toggle_box(bg_off, bdr_off, 1))
+		btn.add_theme_stylebox_override("hover", _pill_toggle_box(bg_off_h, Color(1.0, 1.0, 1.0, 0.28), 1))
+		btn.add_theme_stylebox_override("pressed", _pill_toggle_box(bg_off, bdr_off, 1))
+		btn.add_theme_color_override("font_color", Color(0.74, 0.82, 0.92, 0.86))
+		btn.add_theme_color_override("font_hover_color", TEXT_PRIMARY)
+		btn.add_theme_color_override("font_pressed_color", TEXT_PRIMARY)
+
+
+static func _pill_toggle_box(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
+	var st := StyleBoxFlat.new()
+	st.bg_color = bg
+	st.set_corner_radius_all(11)
+	st.set_border_width_all(bw)
+	st.border_color = border
+	st.content_margin_left = 10
+	st.content_margin_right = 10
+	st.content_margin_top = 4
+	st.content_margin_bottom = 4
+	return st
+
+
+static func make_equipped_badge_style() -> StyleBoxFlat:
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.08, 0.28, 0.22, 0.92)
+	st.set_corner_radius_all(12)
+	st.set_border_width_all(2)
+	st.border_color = Color(ACCENT_MINT.r, ACCENT_MINT.g, ACCENT_MINT.b, 0.85)
+	st.content_margin_left = 12
+	st.content_margin_right = 12
+	st.content_margin_top = 6
+	st.content_margin_bottom = 6
 	return st
 
 
@@ -149,12 +201,15 @@ static func make_button(text: String, variant: StringName = &"primary", min_size
 	btn.add_theme_color_override("font_color", txt_col)
 	btn.add_theme_color_override("font_hover_color", txt_col)
 	btn.add_theme_color_override("font_pressed_color", txt_col)
-	btn.add_theme_color_override("font_disabled_color", Color(txt_col.r, txt_col.g, txt_col.b, 0.42))
+	var dis_txt := Color(0.18, 0.24, 0.32, 0.72) if variant == &"light" else Color(0.86, 0.92, 0.98, 0.78)
+	btn.add_theme_color_override("font_disabled_color", dis_txt)
 
 	btn.add_theme_stylebox_override("normal", _btn_box(bg, border_bot, 3, border_top))
 	btn.add_theme_stylebox_override("hover", _btn_box(bg_hover, border_bot, 3, Color(border_top.r, border_top.g, border_top.b, minf(1.0, border_top.a + 0.22))))
 	btn.add_theme_stylebox_override("pressed", _btn_box(bg_press, border_bot, 1, border_top))
-	btn.add_theme_stylebox_override("disabled", _btn_box(Color(bg.r, bg.g, bg.b, 0.36), Color(0, 0, 0, 0.15), 1, Color(1, 1, 1, 0.06)))
+	var dis_bg := bg.lerp(Color(0.10, 0.14, 0.22), 0.55)
+	dis_bg.a = 0.78
+	btn.add_theme_stylebox_override("disabled", _btn_box(dis_bg, Color(1.0, 1.0, 1.0, 0.14), 1, Color(1.0, 1.0, 1.0, 0.10)))
 	return btn
 
 

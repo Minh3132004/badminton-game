@@ -103,8 +103,9 @@ func _load_fallback_defaults() -> void:
 	], courts, court_order)
 
 	_ingest_list([
-		{"id": "1v1", "display_name": "1v1 Đơn", "players_per_team": 1, "court_half_length": 6.7, "court_half_width": 4.35, "points_to_win": 21, "win_by_margin": 2},
-		{"id": "2v2", "display_name": "2v2 Đôi", "players_per_team": 2, "court_half_length": 6.7, "court_half_width": 4.35, "points_to_win": 21, "win_by_margin": 2},
+		{"id": "1v1", "display_name": "1v1 Đơn", "players_per_team": 1, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
+		{"id": "2v2", "display_name": "2v2 Đôi", "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
+		{"id": "2v2_coop", "display_name": "2P vs 2 AI", "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
 	], modes, mode_order)
 
 

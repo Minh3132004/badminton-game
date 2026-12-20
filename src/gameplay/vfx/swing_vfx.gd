@@ -428,19 +428,19 @@ func _build_dust_puff(move_dir: Vector3) -> void:
 
 
 func _build_skill_aura(primary: Color, accent: Color) -> void:
-	_max_life = 1.25
+	_max_life = 0.72
 	_life = _max_life
 	_particle_gravity = -5.5
 
 	# Rising anime energy cylinder column!
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 1.15
-	cyl.bottom_radius = 0.75
-	cyl.height = 4.6
+	cyl.top_radius = 1.05
+	cyl.bottom_radius = 0.70
+	cyl.height = 4.0
 	cyl.radial_segments = 24
 	cyl.cap_top = false
 	cyl.cap_bottom = false
-	_pillar_mat = _make_cel_mat(Color(primary.r, primary.g, primary.b, 0.36), true, 1, 2.1)
+	_pillar_mat = _make_cel_mat(Color(primary.r, primary.g, primary.b, 0.24), true, 1, 1.7)
 	_pillar = MeshInstance3D.new()
 	_pillar.mesh = cyl
 	_pillar.material_override = _pillar_mat
@@ -486,26 +486,26 @@ func _build_skill_aura(primary: Color, accent: Color) -> void:
 
 
 func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> void:
-	_max_life = 0.52
+	_max_life = 0.28
 	_life = _max_life
 	_particle_gravity = 4.5
 	var dir := shot_dir.normalized() if shot_dir.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
 	var align_basis := _orient_basis_to_dir(dir)
 
 	var orb := SphereMesh.new()
-	orb.radius = 0.42
-	orb.height = 0.84
-	_flash_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.98), false, 3, 2.6)
+	orb.radius = 0.22
+	orb.height = 0.44
+	_flash_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.68), false, 3, 1.7)
 	_flash_orb = MeshInstance3D.new()
 	_flash_orb.mesh = orb
 	_flash_orb.material_override = _flash_mat
 	add_child(_flash_orb)
 
 	var tor_a := TorusMesh.new()
-	tor_a.inner_radius = 0.34
-	tor_a.outer_radius = 0.44
-	tor_a.rings = 36
-	_ring_a_mat = _make_cel_mat(Color(primary.r, primary.g, primary.b, 0.98), false, 2, 2.3)
+	tor_a.inner_radius = 0.26
+	tor_a.outer_radius = 0.34
+	tor_a.rings = 32
+	_ring_a_mat = _make_cel_mat(Color(primary.r, primary.g, primary.b, 0.86), false, 2, 1.85)
 	_ring_a = MeshInstance3D.new()
 	_ring_a.mesh = tor_a
 	_ring_a.material_override = _ring_a_mat
@@ -513,24 +513,24 @@ func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> voi
 	add_child(_ring_a)
 
 	var tor_b := TorusMesh.new()
-	tor_b.inner_radius = 0.24
-	tor_b.outer_radius = 0.31
-	tor_b.rings = 32
-	_ring_b_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.98), false, 3, 2.5)
+	tor_b.inner_radius = 0.18
+	tor_b.outer_radius = 0.24
+	tor_b.rings = 28
+	_ring_b_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.86), false, 3, 1.95)
 	_ring_b = MeshInstance3D.new()
 	_ring_b.mesh = tor_b
 	_ring_b.material_override = _ring_b_mat
 	_ring_b.basis = align_basis * Basis(Vector3.RIGHT, PI * 0.5)
-	_ring_b.position = dir * 0.38
+	_ring_b.position = dir * 0.28
 	add_child(_ring_b)
 
 	_star_cross = Node3D.new()
 	_star_cross.basis = align_basis
 	add_child(_star_cross)
-	_star_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.98), false, 3, 2.4)
+	_star_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.84), false, 3, 1.85)
 	for k: int in range(4):
 		var bm := BoxMesh.new()
-		bm.size = Vector3(2.45, 0.085, 0.085)
+		bm.size = Vector3(1.30, 0.065, 0.065)
 		var bi := MeshInstance3D.new()
 		bi.mesh = bm
 		bi.material_override = _star_mat
@@ -538,22 +538,22 @@ func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> voi
 		_star_cross.add_child(bi)
 
 	var needle := BoxMesh.new()
-	needle.size = Vector3(0.065, 0.065, 0.76)
+	needle.size = Vector3(0.055, 0.055, 0.46)
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	for i: int in range(20):
-		var pm := _make_cel_mat(accent if i % 2 == 0 else primary, false, 3, 2.2)
+	for i: int in range(12):
+		var pm := _make_cel_mat(accent if i % 2 == 0 else primary, false, 3, 1.8)
 		var inst := MeshInstance3D.new()
 		inst.mesh = needle
 		inst.material_override = pm
 		add_child(inst)
-		var ang := (float(i) / 20.0) * TAU + rng.randf_range(-0.18, 0.18)
+		var ang := (float(i) / 12.0) * TAU + rng.randf_range(-0.18, 0.18)
 		var radial := align_basis.x * cos(ang) + align_basis.y * sin(ang)
-		var v_dir := (radial * rng.randf_range(0.8, 1.25) + dir * rng.randf_range(0.35, 1.35)).normalized()
+		var v_dir := (radial * rng.randf_range(0.8, 1.25) + dir * rng.randf_range(0.35, 1.25)).normalized()
 		inst.basis = _orient_basis_to_dir(v_dir)
-		inst.position = v_dir * 0.22
+		inst.position = v_dir * 0.18
 		_particles.append(inst)
-		_particle_vels.append(v_dir * rng.randf_range(7.0, 14.5))
+		_particle_vels.append(v_dir * rng.randf_range(6.5, 12.0))
 		_particle_mats.append(pm)
 
 

@@ -356,8 +356,8 @@ func _run_all_tests() -> void:
 	r1.on_serve_launched(0)
 	r1.on_shuttle_hit(1)
 	r1.on_shuttle_hit(0)
-	r1.on_shuttle_grounded(Vector3(4.05, 0.0, -4.0))
-	_assert(r1.scores[1] == 2 and r1.last_point_reason == "OUT", "BWF Singles outer tramline (4.05m) is OUT")
+	r1.on_shuttle_grounded(Vector3(3.10, 0.0, -4.0))
+	_assert(r1.scores[1] == 2 and r1.last_point_reason == "OUT", "BWF Singles outer tramline (3.10m) is OUT")
 
 	# Under-net fault test
 	r1.start_serve()
@@ -373,25 +373,25 @@ func _run_all_tests() -> void:
 	var d_sbox := r2.get_player_serve_box(0, 0)
 	var d_pbox := r2.get_player_serve_box(0, 1)
 	var d_rbox := r2.get_player_serve_box(1, 0)
-	_assert(float(d_sbox["z_max"]) <= MatchModeData.DOUBLES_LONG_SERVICE_LINE - MatchRules.SERVE_FOOT_MARGIN and float(d_sbox["x_max"]) <= MatchModeData.DOUBLES_HALF_WIDTH - MatchRules.SERVE_FOOT_MARGIN, "BWF Doubles Server locked inside Wide & Short (5.94m) service box")
+	_assert(float(d_sbox["z_max"]) <= MatchModeData.DOUBLES_LONG_SERVICE_LINE - MatchRules.SERVE_FOOT_MARGIN and float(d_sbox["x_max"]) <= MatchModeData.DOUBLES_HALF_WIDTH - MatchRules.SERVE_FOOT_MARGIN, "BWF Doubles Server locked inside Wide & Short service box")
 	_assert(float(d_rbox["z_min"]) >= -(MatchModeData.DOUBLES_LONG_SERVICE_LINE - MatchRules.SERVE_FOOT_MARGIN) and float(d_rbox["x_max"]) <= -MatchRules.SERVE_FOOT_MARGIN, "BWF Doubles Diagonal Receiver locked inside opposite Wide & Short box")
 	_assert(float(d_pbox["x_max"]) <= MatchModeData.DOUBLES_HALF_WIDTH - MatchRules.SERVE_FOOT_MARGIN and float(d_pbox["z_max"]) <= MatchModeData.BACK_BOUNDARY_LINE - MatchRules.SERVE_FOOT_MARGIN, "BWF Doubles Partner kept strictly inside own court bounds during SERVE")
 	r2.on_serve_launched(0)
-	r2.on_shuttle_grounded(Vector3(-4.05, 0.0, -4.50))
-	_assert(r2.scores[0] == 1 and r2.serving_team == 0 and r2.serving_role == 0, "BWF Doubles wide serve (4.05m) is IN")
+	r2.on_shuttle_grounded(Vector3(-3.10, 0.0, -4.50))
+	_assert(r2.scores[0] == 1 and r2.serving_team == 0 and r2.serving_role == 0, "BWF Doubles wide serve (3.10m) is IN")
 	_assert(int(r2.court_side[0][0]) == -1 and int(r2.court_side[0][1]) == 1 and int(r2.court_side[1][0]) == 1, "BWF Doubles serving team swaps sides on score")
 
 	r2.start_serve()
 	r2.on_serve_launched(0)
-	r2.on_shuttle_grounded(Vector3(1.2, 0.0, -6.30))
-	_assert(r2.scores[1] == 1 and r2.last_point_reason == "OUT (ĐÔI)", "BWF Doubles serve past 5.94m is FAULT")
+	r2.on_shuttle_grounded(Vector3(1.2, 0.0, -6.75))
+	_assert(r2.scores[1] == 1 and r2.last_point_reason == "OUT (ĐÔI)", "BWF Doubles serve past long service line is FAULT")
 	_assert(r2.serving_team == 1 and r2.serving_role == 1 and int(r2.court_side[1][1]) == -1, "BWF Doubles service-over selects player already on odd/even box without swapping")
 
 	r2.start_serve()
 	r2.on_serve_launched(1)
 	r2.on_shuttle_hit(0)
-	r2.on_shuttle_grounded(Vector3(4.05, 0.0, -6.40))
-	_assert(r2.scores[0] == 2 and r2.last_point_reason == "+1", "BWF Doubles rally full width (4.05m) & length (6.40m) is IN")
+	r2.on_shuttle_grounded(Vector3(3.10, 0.0, -6.80))
+	_assert(r2.scores[0] == 2 and r2.last_point_reason == "+1", "BWF Doubles rally full width (3.10m) & length (6.80m) is IN")
 
 	# 4. Official BWF Scoring: 20-20 Deuce, 29-29 Sudden Death Cap at 30, Best of 3 Sets!
 	var r3 := MatchRules.new(singles, physics)
@@ -458,9 +458,9 @@ func _run_all_tests() -> void:
 	root.add_child(u_test)
 
 	var test_spots: Array[Vector3] = [
-		Vector3(0.0, 2.0, 1.25),   # Front-net
-		Vector3(-2.4, 2.2, 3.60),  # Mid-left
-		Vector3(2.8, 2.1, 5.75),   # Deep-right
+		Vector3(0.0, 2.0, 1.35),   # Front-net
+		Vector3(-1.9, 2.2, 3.85),  # Mid-left
+		Vector3(2.2, 2.1, 6.20),   # Deep-right
 	]
 	var skill_pass_count := 0
 	for oid: String in HeroSkillDB.HERO_ORDER:

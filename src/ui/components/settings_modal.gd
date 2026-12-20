@@ -13,6 +13,7 @@ var _crowd_slider: HSlider
 var _crowd_val: Label
 var _voice_slider: HSlider
 var _voice_val: Label
+var _camera_btn: Button
 var _quality_btn: Button
 var _mute_btn: Button
 
@@ -157,6 +158,16 @@ func _build_ui() -> void:
 	_voice_slider = v_row["slider"]
 	_voice_val = v_row["label"]
 
+	_camera_btn = UIPalette.make_button("📷 GÓC NHÌN: CÂN BẰNG [V]", &"glass", Vector2(0.0, 38.0), 12)
+	_camera_btn.pressed.connect(func() -> void:
+		var us := _get_settings()
+		if us != null:
+			us.cycle_camera_preset()
+			_emit_click()
+		_sync_from_settings()
+	)
+	v.add_child(_camera_btn)
+
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
 	v.add_child(foot)
@@ -245,6 +256,8 @@ func _sync_from_settings() -> void:
 	if _voice_slider != null:
 		_voice_slider.set_value_no_signal(us.voice_volume)
 		_voice_val.text = "%d%%" % int(round(us.voice_volume * 100.0)) if us.commentary_enabled else "TẮT"
+	if _camera_btn != null:
+		_camera_btn.text = "📷 GÓC NHÌN: %s [V]" % us.get_camera_preset_label()
 	if _quality_btn != null:
 		_quality_btn.text = "⚡ ĐỒ HỌA: MƯỢT" if us.is_smooth_graphics() else "★ ĐỒ HỌA: CAO"
 	_mute_btn.text = "TẮT TIẾNG" if us.sfx_enabled else "BẬT TIẾNG"

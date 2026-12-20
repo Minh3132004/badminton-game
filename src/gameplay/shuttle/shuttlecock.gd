@@ -84,19 +84,19 @@ func apply_trail_color(racket_cfg: Dictionary) -> void:
 func _build_visuals() -> void:
 	_visual = SHUTTLE_MODEL.instantiate() as Node3D
 	_visual.name = "ShuttleModel"
-	_visual.scale = Vector3.ONE * 0.92
+	_visual.scale = Vector3.ONE * 1.12
 	add_child(_visual)
 	_apply_toon_outline(_visual)
 
-	# Glowing fiery / energy meteor halo around shuttle during Smashes & Ultimate Skills!
+	# Glowing fiery / energy meteor halo around shuttle during Smashes & Ultimate Skills (sized cleanly so cork stays visible!)
 	var aura_mesh := SphereMesh.new()
-	aura_mesh.radius = 0.22
-	aura_mesh.height = 0.44
+	aura_mesh.radius = 0.17
+	aura_mesh.height = 0.34
 	_smash_aura_mat = StandardMaterial3D.new()
-	_smash_aura_mat.albedo_color = Color(1.0, 0.42, 0.12, 0.72)
+	_smash_aura_mat.albedo_color = Color(1.0, 0.42, 0.12, 0.48)
 	_smash_aura_mat.emission_enabled = true
 	_smash_aura_mat.emission = Color(1.0, 0.52, 0.16)
-	_smash_aura_mat.emission_energy_multiplier = 2.0
+	_smash_aura_mat.emission_energy_multiplier = 1.45
 	_smash_aura_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_smash_aura_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_smash_aura = MeshInstance3D.new()
@@ -107,11 +107,11 @@ func _build_visuals() -> void:
 	add_child(_smash_aura)
 
 	var sh_cyl := CylinderMesh.new()
-	sh_cyl.top_radius = 0.20
-	sh_cyl.bottom_radius = 0.20
+	sh_cyl.top_radius = 0.24
+	sh_cyl.bottom_radius = 0.24
 	sh_cyl.height = 0.008
 	var sh_mat := StandardMaterial3D.new()
-	sh_mat.albedo_color = Color(0.05, 0.08, 0.14, 0.44)
+	sh_mat.albedo_color = Color(0.04, 0.06, 0.12, 0.56)
 	sh_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sh_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_shadow_mesh = MeshInstance3D.new()
@@ -122,7 +122,7 @@ func _build_visuals() -> void:
 	add_child(_shadow_mesh)
 
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(1.16, 1.16)
+	plane.size = Vector2(1.26, 1.26)
 	_landing_mat = ShaderMaterial.new()
 	_landing_mat.shader = LANDING_SHADER
 	_landing_quad = MeshInstance3D.new()
@@ -286,17 +286,17 @@ func launch(
 		_skill_accent = sk["accent_color"] as Color
 		if _smash_aura != null:
 			_smash_aura.visible = true
-			_smash_aura.scale = Vector3.ONE * 1.45
-			_smash_aura_mat.albedo_color = Color(_skill_primary.r, _skill_primary.g, _skill_primary.b, 0.78)
+			_smash_aura.scale = Vector3.ONE * 1.12
+			_smash_aura_mat.albedo_color = Color(_skill_primary.r, _skill_primary.g, _skill_primary.b, 0.42)
 			_smash_aura_mat.emission = _skill_accent
-			_smash_aura_mat.emission_energy_multiplier = 2.6
+			_smash_aura_mat.emission_energy_multiplier = 1.55
 	elif shot_kind == &"smash":
 		if _smash_aura != null:
 			_smash_aura.visible = true
-			_smash_aura.scale = Vector3.ONE
-			_smash_aura_mat.albedo_color = Color(1.0, 0.36, 0.10, 0.72)
+			_smash_aura.scale = Vector3.ONE * 0.92
+			_smash_aura_mat.albedo_color = Color(1.0, 0.36, 0.10, 0.46)
 			_smash_aura_mat.emission = Color(1.0, 0.62, 0.16)
-			_smash_aura_mat.emission_energy_multiplier = 2.0
+			_smash_aura_mat.emission_energy_multiplier = 1.45
 	else:
 		if _smash_aura != null:
 			_smash_aura.visible = false
@@ -313,11 +313,11 @@ func arm_spatial_warp(trigger_age: float, exit_pos: Vector3) -> void:
 func apply_portal_warp_client(exit_pos: Vector3) -> void:
 	global_position = exit_pos
 	prev_position = exit_pos
-	velocity = Vector3(0.0, -15.4, 0.0)
+	velocity = Vector3(0.0, -7.8, 0.0)
 	_trail_knots.clear()
 	_trail_knots.append(exit_pos)
 	predicted_landing = Vector3(exit_pos.x, _physics.shuttle_radius if _physics != null else 0.07, exit_pos.z)
-	time_to_land = 0.22
+	time_to_land = 0.44
 	predicted_in_bounds = true
 	_prediction_dirty = true
 	_update_helpers()
@@ -439,12 +439,12 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 			global_position = _warp_exit_pos
 			prev_position = _warp_exit_pos
 			step_prev = _warp_exit_pos
-			velocity = Vector3(0.0, -15.4, 0.0)
+			velocity = Vector3(0.0, -7.8, 0.0)
 			_trail_knots.clear()
 			_trail_knots.append(global_position)
 			portal_warped.emit(entry_p, _warp_exit_pos)
 			predicted_landing = Vector3(_warp_exit_pos.x, r, _warp_exit_pos.z)
-			time_to_land = 0.22
+			time_to_land = 0.44
 			predicted_in_bounds = true
 			_prediction_dirty = true
 			continue
@@ -708,8 +708,8 @@ func _rebuild_vector_trail() -> void:
 	var cam_pos := cam.global_position if cam != null else MatchCameraRig.NEUTRAL_POS
 	var is_skill := active_skill_id != &""
 	var is_smash := last_shot_kind == &"smash"
-	var spd_factor := clampf(velocity.length() / 16.0, 0.55, 1.45)
-	var base_w := (0.34 if is_skill else (0.26 if is_smash else (0.14 if last_shot_kind == &"drive" else 0.11))) * spd_factor
+	var spd_factor := clampf(velocity.length() / 14.5, 0.55, 1.32)
+	var base_w := (0.22 if is_skill else (0.19 if is_smash else (0.11 if last_shot_kind == &"drive" else 0.085))) * spd_factor
 
 	# Primary connected UV-mapped Vector Ribbon
 	_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
@@ -731,8 +731,8 @@ func _rebuild_vector_trail() -> void:
 
 	# Orbiting Helical Secondary Vector Ribbon for Smashes & Hero Ultimates!
 	if is_skill or is_smash:
-		var helix_r_max := 0.24 if is_skill else 0.13
-		var helix_w := 0.095 if is_skill else 0.055
+		var helix_r_max := 0.18 if is_skill else 0.13
+		var helix_w := 0.075 if is_skill else 0.055
 		var twists := 3.6 if is_skill else 2.2
 		_helix_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 		for i: int in range(n):
@@ -771,7 +771,7 @@ func _update_helpers() -> void:
 	if not is_inside_tree():
 		return
 	var h := maxf(0.0, global_position.y - _physics.shuttle_radius)
-	var sh_sc := clampf(1.0 - h * 0.10, 0.35, 1.0)
+	var sh_sc := clampf(1.0 - h * 0.085, 0.42, 1.0)
 	_shadow_mesh.global_position = Vector3(global_position.x, 0.020, global_position.z)
 	_shadow_mesh.scale = Vector3(sh_sc, 1.0, sh_sc)
 
@@ -780,8 +780,10 @@ func _update_helpers() -> void:
 		_landing_quad.global_position = Vector3(predicted_landing.x, 0.026, predicted_landing.z)
 		var col: Color
 		if active_skill_id != &"":
-			col = Color(_skill_primary.r, _skill_primary.g, _skill_primary.b, 0.98)
+			_landing_quad.scale = Vector3(1.32, 1.0, 1.32)
+			col = Color(1.0, 0.10, 0.12, 1.0)
 		else:
-			col = Color(0.18, 0.94, 0.72, 0.95) if predicted_in_bounds else Color(0.98, 0.34, 0.30, 0.95)
+			_landing_quad.scale = Vector3.ONE
+			col = Color(0.98, 0.15, 0.15, 1.0) if predicted_in_bounds else Color(0.92, 0.30, 0.26, 0.72)
 		_landing_mat.set_shader_parameter("ring_color", col)
-		_landing_mat.set_shader_parameter("progress", clampf(1.0 - (time_to_land / 1.15), 0.0, 1.0))
+		_landing_mat.set_shader_parameter("progress", clampf(1.0 - (time_to_land / 1.45), 0.0, 1.0))

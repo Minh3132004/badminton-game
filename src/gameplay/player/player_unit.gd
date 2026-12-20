@@ -20,19 +20,19 @@ const INK_OUTLINE_SHADER: Shader = preload("res://assets/shaders/ink_outline.gds
 
 const CHARACTER_SCALE: float = 1.06
 
-# Realistic physical racket reach + swept multi-frame active contact window (fair, never telekinetic, never unfairly whiffs!)
-const PHYSICAL_REACH_XZ: float = 1.46
-const PHYSICAL_REACH_Y: float = 1.72
-const LUNGE_MAX_XZ: float = 2.18
+# Realistic physical racket reach + swept multi-frame active contact window (fair, grounded, readable!)
+const PHYSICAL_REACH_XZ: float = 1.48
+const PHYSICAL_REACH_Y: float = 1.74
+const LUNGE_MAX_XZ: float = 1.82
 const SKILL_TRIGGER_XZ: float = 3.65
-const MAX_LUNGE_SPEED: float = 12.6
+const MAX_LUNGE_SPEED: float = 8.2
 
-const SWING_WINDUP_NORMAL: float = 0.056
-const SWING_WINDUP_SMASH: float = 0.095
-const SWING_ACTIVE_NORMAL: float = 0.088
-const SWING_ACTIVE_AIR: float = 0.115
-const SERVE_TOSS_DURATION: float = 0.16
-const SWING_FOLLOW_DURATION: float = 0.28
+const SWING_WINDUP_NORMAL: float = 0.088
+const SWING_WINDUP_SMASH: float = 0.135
+const SWING_ACTIVE_NORMAL: float = 0.105
+const SWING_ACTIVE_AIR: float = 0.135
+const SERVE_TOSS_DURATION: float = 0.20
+const SWING_FOLLOW_DURATION: float = 0.34
 
 # Balanced fair base physical stats across all 4 heroes; each hero brings a unique signature Ultimate Skill!
 var player_id: int = 0
@@ -748,33 +748,34 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		l_hand_pos = Vector3(-0.38, 1.04, -0.26)
 		l_leg_rot = Vector3(-0.82, 0.0, -0.14)
 		r_leg_rot = Vector3(0.24 if rise_f > -0.2 else -0.44, 0.0, 0.14)
-	elif speed_abs > 0.35:
-		# 8-Way Directional Badminton Footwork: forward sprint, backpedal, or lateral chasse shuffle!
+	elif speed_abs > 0.30:
+		# 8-Way Directional Badminton Footwork matched to actual ground speed (zero foot-skating!)
 		var fwd_spd := -local_vel_xz.y # -Z is forward!
 		var lat_spd := local_vel_xz.x  # +X is right!
-		var cadence := clampf(11.0 + speed_abs * 0.65, 11.0, 17.5)
+		var stride_amp := clampf(speed_abs / 5.4, 0.42, 1.0)
+		var cadence := clampf(8.2 + speed_abs * 1.25, 8.2, 16.0)
 		var s := sin(t * cadence)
-		var hop := absf(s) * 0.052
-		var bank_z := clampf(-lat_spd * 0.026 - _accel_bank.x * 0.015, -0.26, 0.26)
-		var pitch_x := clampf(-fwd_spd * 0.024 - _accel_bank.y * 0.012, -0.26, 0.18)
+		var hop := absf(s) * 0.044 * stride_amp
+		var bank_z := clampf(-lat_spd * 0.022 - _accel_bank.x * 0.011, -0.20, 0.20)
+		var pitch_x := clampf(-fwd_spd * 0.020 - _accel_bank.y * 0.009, -0.20, 0.14)
 
-		rig_scale = Vector3(1.0 - hop * 0.45, 1.0 + hop, 1.0 - hop * 0.45) * CHARACTER_SCALE
-		torso_rot = Vector3(pitch_x - 0.08, -s * 0.12 + clampf(lat_spd * 0.03, -0.24, 0.24), bank_z)
+		rig_scale = Vector3(1.0 - hop * 0.40, 1.0 + hop, 1.0 - hop * 0.40) * CHARACTER_SCALE
+		torso_rot = Vector3(pitch_x - 0.08, -s * 0.10 * stride_amp + clampf(lat_spd * 0.026, -0.20, 0.20), bank_z)
 
 		var is_strafing := absf(lat_spd) > absf(fwd_spd) * 1.15
 		if is_strafing:
 			# Crisp badminton chasse side-shuffle!
-			var spread := absf(s) * 0.56
-			l_leg_rot = Vector3(s * 0.22, 0.0, -0.10 - spread * 0.55)
-			r_leg_rot = Vector3(-s * 0.22, 0.0, 0.10 + spread * 0.55)
+			var spread := absf(s) * 0.48 * stride_amp
+			l_leg_rot = Vector3(s * 0.20 * stride_amp, 0.0, -0.08 - spread * 0.55)
+			r_leg_rot = Vector3(-s * 0.20 * stride_amp, 0.0, 0.08 + spread * 0.55)
 		else:
 			var stride_dir := 1.0 if fwd_spd >= -0.2 else -0.75
-			l_leg_rot = Vector3(s * 0.92 * stride_dir, 0.0, -0.05)
-			r_leg_rot = Vector3(-s * 0.92 * stride_dir, 0.0, 0.05)
+			l_leg_rot = Vector3(s * 0.88 * stride_amp * stride_dir, 0.0, -0.05)
+			r_leg_rot = Vector3(-s * 0.88 * stride_amp * stride_dir, 0.0, 0.05)
 
-		l_hand_pos = Vector3(-0.36, 0.60 + hop, -0.10 - s * 0.18)
-		r_hand_pos = Vector3(0.36, 0.68 + hop, -0.20 + s * 0.12)
-		racket_rot = Vector3(-0.46 + s * 0.16, 0.22, -0.28 + bank_z * 0.5)
+		l_hand_pos = Vector3(-0.36, 0.60 + hop, -0.10 - s * 0.15 * stride_amp)
+		r_hand_pos = Vector3(0.36, 0.68 + hop, -0.20 + s * 0.10 * stride_amp)
+		racket_rot = Vector3(-0.46 + s * 0.14 * stride_amp, 0.22, -0.28 + bank_z * 0.45)
 	else:
 		# Athletic badminton split-step ready stance (active knees, racket held front-up!)
 		var split_b := absf(sin(t * 4.4)) * 0.024
@@ -880,6 +881,9 @@ func enter_skill_cinematic(aim_world: Vector2, has_aim: bool, shuttle: Shuttleco
 	vel_xz = Vector2.ZERO
 	last_blink_origin = global_position
 
+	var sk_max_x := MatchModeData.DOUBLES_HALF_WIDTH + 0.35
+	var sk_max_z := MatchModeData.BACK_BOUNDARY_LINE - 0.10
+
 	if sid == &"dragon_thunder":
 		# Super-Saiyan Dragon Overdrive Transformation right on the spot!
 		global_position.y = maxf(global_position.y, 0.35)
@@ -887,8 +891,8 @@ func enter_skill_cinematic(aim_world: Vector2, has_aim: bool, shuttle: Shuttleco
 		vel_y = 1.6
 	elif sid == &"plasma_zigzag" and shuttle != null and shuttle.active_in_flight:
 		# THUNDER BLINK: Instant Lightning Teleport across the entire court right onto the shuttle (strictly behind net!)
-		var tx := clampf(shuttle.global_position.x, -4.1, 4.1)
-		var tz := clampf(shuttle.global_position.z + (0.48 if team == 0 else -0.48), 0.64 if team == 0 else -6.65, 6.65 if team == 0 else -0.64)
+		var tx := clampf(shuttle.global_position.x, -sk_max_x, sk_max_x)
+		var tz := clampf(shuttle.global_position.z + (0.48 if team == 0 else -0.48), 0.64 if team == 0 else -sk_max_z, sk_max_z if team == 0 else -0.64)
 		global_position = Vector3(tx, clampf(maxf(0.45, shuttle.global_position.y - 1.15), 0.45, 1.45), tz)
 		is_grounded = false
 		vel_y = 1.4
@@ -898,8 +902,8 @@ func enter_skill_cinematic(aim_world: Vector2, has_aim: bool, shuttle: Shuttleco
 		var delta_xz := Vector2(target_pos.x - global_position.x, target_pos.z - global_position.z)
 		if delta_xz.length() > 0.45:
 			var step := delta_xz.normalized() * minf(delta_xz.length() - 0.35, 4.2)
-			global_position.x = clampf(global_position.x + step.x, -4.2, 4.2)
-			global_position.z = clampf(global_position.z + step.y, 0.64 if team == 0 else -6.65, 6.65 if team == 0 else -0.64)
+			global_position.x = clampf(global_position.x + step.x, -sk_max_x, sk_max_x)
+			global_position.z = clampf(global_position.z + step.y, 0.64 if team == 0 else -sk_max_z, sk_max_z if team == 0 else -0.64)
 		global_position.y = clampf(maxf(0.30, shuttle.global_position.y - 0.50), 0.30, 1.35)
 		dash_cooldown = 0.0
 		is_grounded = false
@@ -909,8 +913,8 @@ func enter_skill_cinematic(aim_world: Vector2, has_aim: bool, shuttle: Shuttleco
 		var delta_xz := Vector2(target_pos.x - global_position.x, target_pos.z - global_position.z)
 		if delta_xz.length() > 0.55:
 			var step := delta_xz.normalized() * minf(delta_xz.length() - 0.42, 2.55)
-			global_position.x = clampf(global_position.x + step.x, -4.2, 4.2)
-			global_position.z = clampf(global_position.z + step.y, 0.64 if team == 0 else -6.65, 6.65 if team == 0 else -0.64)
+			global_position.x = clampf(global_position.x + step.x, -sk_max_x, sk_max_x)
+			global_position.z = clampf(global_position.z + step.y, 0.64 if team == 0 else -sk_max_z, sk_max_z if team == 0 else -0.64)
 		global_position.y = clampf(maxf(global_position.y, shuttle.global_position.y - 1.30), 0.72, 1.55)
 		is_grounded = false
 		vel_y = 1.4
@@ -1035,12 +1039,12 @@ func execute_skill_strike(shuttle: Shuttlecock, mode: MatchModeData, rules: Matc
 	set_aura_state(1.45 if _overdrive_timer > 0.0 else 0.0, Color(1.0, 0.84, 0.16) if _overdrive_timer > 0.0 else _aura_color)
 
 	shuttle_struck.emit(self, contact_pos, v, &"smash", drag_sc, true, skill_id, curve_ax, p_brake_t, p_brake_d, true, str(sk["title"]) + "!", zigzag_t, grav_t, grav_m)
-	# Nova Sora: Arm Real Spatial Black-Hole Portal Warp! Shuttle vanishes into Entry Portal and slams out of shifted Exit Portal!
+	# Nova Sora: Arm Real Spatial Black-Hole Portal Warp! Shuttle vanishes into Entry Portal and drops clearly from Exit Portal!
 	if skill_id == &"gravity_nova" and shuttle != null:
 		var shift_dir := -1.0 if tx >= 0.0 else 1.0
-		var exit_x := clampf(tx + shift_dir * randf_range(1.35, 2.05), -(rally_w - 0.35), rally_w - 0.35)
-		var exit_z := clampf(tz, -5.5 if fwd_z < 0.0 else 1.9, -1.9 if fwd_z < 0.0 else 5.5)
-		shuttle.arm_spatial_warp(0.22, Vector3(exit_x, 3.35, exit_z))
+		var exit_x := clampf(tx + shift_dir * randf_range(1.15, 1.75), -(rally_w - 0.35), rally_w - 0.35)
+		var exit_z := clampf(tz, -5.9 if fwd_z < 0.0 else 2.0, -2.0 if fwd_z < 0.0 else 5.9)
+		shuttle.arm_spatial_warp(0.32, Vector3(exit_x, 3.35, exit_z))
 
 
 func step_settle(dt: float) -> void:
@@ -1157,19 +1161,17 @@ func step_simulation(
 			is_grounded = false
 			_takeoff_stretch = 0.85
 
-			# Smart Jump-Intercept Assist: gently guide jump momentum toward an incoming overhead shuttle!
+			# Gentle Jump-Intercept micro-assist (keeps player in full control without auto-gliding!)
 			if rules.phase == MatchRules.Phase.RALLY and shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team:
 				var intercept_pos := shuttle.global_position + shuttle.velocity * 0.18
 				var to_int := Vector2(intercept_pos.x - global_position.x, intercept_pos.z - global_position.z)
 				var d_int := to_int.length()
-				if d_int > 0.25 and d_int <= 3.15 and shuttle.global_position.y >= 1.12:
-					var assist_spd := minf(d_int * 2.1, 3.8)
-					vel_xz = vel_xz.lerp(to_int.normalized() * assist_spd + input.move_xz * 2.6, 0.55)
+				if d_int > 0.30 and d_int <= 2.45 and shuttle.global_position.y >= 1.18:
+					var assist_spd := minf(d_int * 1.35, 2.1)
+					vel_xz = vel_xz.lerp(to_int.normalized() * assist_spd + input.move_xz * 2.0, 0.32)
 
-			var smash_win := rules.phase == MatchRules.Phase.RALLY and shuttle.active_in_flight and not shuttle.is_serve_toss and dist_to_sh <= 3.25 and shuttle.global_position.y >= 1.18
+			var smash_win := rules.phase == MatchRules.Phase.RALLY and shuttle.active_in_flight and not shuttle.is_serve_toss and dist_to_sh <= 3.05 and shuttle.global_position.y >= 1.22
 			jumped.emit(self, global_position, smash_win)
-			if is_human and smash_win:
-				slowmo_requested.emit(0.56, 0.36, 1.15)
 
 	# Buffer explicit strike / Ultimate Skill inputs using _physics.hit_buffer_window!
 	var want_shot: StringName = &""
@@ -1213,7 +1215,7 @@ func step_simulation(
 		elif rules.phase == MatchRules.Phase.RALLY:
 			var manual_air := (not is_grounded) and (_shot_buffer_kind == &"smash" or _shot_buffer_kind == &"drop")
 			_shot_buffer_timer = 0.0
-			_begin_rally_swing(_shot_buffer_kind, _shot_buffer_aim, _shot_buffer_has_aim, shuttle, manual_air)
+			_begin_rally_swing(_shot_buffer_kind, _shot_buffer_aim, _shot_buffer_has_aim, shuttle, rules, manual_air)
 
 	# Athletic Quick-Step Dash / Diving Lunge (Left Shift on PC, DASH on Mobile)!
 	if input.has_action(InputFrame.ACTION_DASH) and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and is_grounded and rules.phase == MatchRules.Phase.RALLY and _swing_state != SwingState.SKILL_CHARGE and _swing_state != SwingState.SKILL_WINDUP:
@@ -1224,10 +1226,10 @@ func step_simulation(
 				dash_dir = to_land.normalized()
 		if dash_dir.length_squared() >= 0.04:
 			dash_dir = dash_dir.normalized()
-			_dash_timer = 0.16
-			_dash_vel = dash_dir * (19.6 if _overdrive_timer > 0.0 else 17.2)
-			dash_cooldown = 0.30 if _overdrive_timer > 0.0 else 0.65
-			_takeoff_stretch = 0.45
+			_dash_timer = 0.15
+			_dash_vel = dash_dir * (14.2 if _overdrive_timer > 0.0 else 12.2)
+			dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
+			_takeoff_stretch = 0.35
 			dashed.emit(self, global_position, Vector3(dash_dir.x, 0.0, dash_dir.y))
 
 	# Movement (BWF Law 9.1.3: server keeps feet planted during serve toss motion!)
@@ -1243,25 +1245,37 @@ func step_simulation(
 		var mv := input.move_xz
 		if mv.length() > 1.0:
 			mv = mv.normalized()
-		var chill_mult := 0.70 if _chill_timer > 0.0 else 1.0
-		var time_mult := 0.60 if _time_slow_timer > 0.0 else 1.0
-		var od_mult := 1.30 if _overdrive_timer > 0.0 else 1.0
-		var haste_mult := 1.14 if _haste_timer > 0.0 else 1.0
-		var focus_mult := 1.22 if focus_boost_active else 1.0
+		var chill_mult := 0.72 if _chill_timer > 0.0 else 1.0
+		var time_mult := 0.65 if _time_slow_timer > 0.0 else 1.0
+		var od_mult := 1.22 if _overdrive_timer > 0.0 else 1.0
+		var haste_mult := 1.12 if _haste_timer > 0.0 else 1.0
+		var focus_mult := 1.18 if focus_boost_active else 1.0
 		var target_vel := mv * _physics.move_speed * chill_mult * time_mult * od_mult * haste_mult * focus_mult + _external_push_xz
 		_external_push_xz = _external_push_xz.lerp(Vector2.ZERO, 1.0 - exp(-12.0 * dt))
-		var accel := 28.0 if is_grounded else 15.0
-		vel_xz = vel_xz.lerp(target_vel, 1.0 - exp(-accel * dt))
+		# Separate grounded acceleration vs crisp shoe-grip braking & direction-cut response (zero ice-skating!)
+		var response: float
+		if is_grounded:
+			if mv.length_squared() < 0.01 and _external_push_xz.length_squared() < 0.01:
+				response = 24.0
+			elif vel_xz.dot(target_vel) < 0.0:
+				response = 19.5
+			else:
+				response = 15.5
+		else:
+			response = 7.5
+		vel_xz = vel_xz.lerp(target_vel, 1.0 - exp(-response * dt))
+		if is_grounded and mv.length_squared() < 0.01 and _external_push_xz.length_squared() < 0.01 and vel_xz.length() < 0.14:
+			vel_xz = Vector2.ZERO
 
 	# Smooth lateral acceleration banking for lifelike lean-into-turns!
 	var raw_acc := (vel_xz - _prev_vel_xz) / maxf(dt, 0.005)
 	_prev_vel_xz = vel_xz
-	_accel_bank = _accel_bank.lerp(raw_acc.limit_length(22.0), 1.0 - exp(-10.0 * dt))
+	_accel_bank = _accel_bank.lerp(raw_acc.limit_length(18.0), 1.0 - exp(-10.0 * dt))
 
 	var was_grounded := is_grounded
 	if not is_grounded:
-		# Responsive athletic hang-time near jump apex so timing mid-air LMB/RMB/Skill feels super accurate!
-		var grav_mult := 0.54 if absf(vel_y) < 2.6 else 1.0
+		# Smooth athletic hang-time near jump apex for reliable real-time mid-air swings!
+		var grav_mult := 0.64 if absf(vel_y) < 2.2 else 1.0
 		vel_y -= _physics.player_gravity * grav_mult * dt
 
 	global_position.x += vel_xz.x * dt
@@ -1367,7 +1381,7 @@ func _begin_serve_toss(shot_kind: StringName, aim_world: Vector2, has_aim: bool,
 		slowmo_requested.emit(0.65, 0.22, 0.28)
 
 
-func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool, shuttle: Shuttlecock, manual_air_strike: bool = false) -> void:
+func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool, shuttle: Shuttlecock, rules: MatchRules, manual_air_strike: bool = false) -> void:
 	_swing_state = SwingState.WINDUP
 	_swing_elapsed = 0.0
 	_swing_kind = shot_kind
@@ -1390,51 +1404,67 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 	var d_vec := Vector2(shuttle.global_position.x - global_position.x, shuttle.global_position.z - global_position.z)
 	var d_flat := d_vec.length()
 
-	# Manual mid-air Jump Smash (Space -> LMB) with generous active contact window!
+	# Manual mid-air Jump Smash (Space -> LMB) with clear windup & generous active contact window!
 	if manual_air_strike and shot_kind == &"smash":
 		_swing_is_jump_smash = true
-		_swing_windup_dur = 0.040 if global_position.y >= 0.30 else 0.058
+		_swing_windup_dur = 0.068 if global_position.y >= 0.30 else 0.082
 		_swing_active_dur = SWING_ACTIVE_AIR
-		if shuttle.active_in_flight and d_flat > PHYSICAL_REACH_XZ * 0.72 and d_flat <= LUNGE_MAX_XZ + 0.28:
-			var step_dist := maxf(0.0, d_flat - 0.58)
-			var spd := clampf(step_dist / 0.11, 3.5, MAX_LUNGE_SPEED)
-			_lunge_timer = clampf(step_dist / spd, 0.05, 0.12)
+		if shuttle.active_in_flight and d_flat > PHYSICAL_REACH_XZ * 0.85 and d_flat <= LUNGE_MAX_XZ + 0.14:
+			var step_dist := maxf(0.0, d_flat - 0.82)
+			var spd := clampf(step_dist / 0.10, 3.0, MAX_LUNGE_SPEED)
+			_lunge_timer = clampf(step_dist / spd, 0.04, 0.09)
 			_lunge_vel = d_vec.normalized() * spd
 		return
 
 	# Manual mid-air Jump Drop Slice (Space -> RMB)
 	if manual_air_strike and shot_kind == &"drop":
-		_swing_windup_dur = 0.042
+		_swing_windup_dur = 0.068
 		_swing_active_dur = SWING_ACTIVE_AIR
 		return
 
-	# Controlled athletic step-in lunge (bounded speed <= MAX_LUNGE_SPEED so never teleports!)
-	var smash_range := LUNGE_MAX_XZ + (0.22 if shot_kind == &"smash" else 0.0)
-	if shuttle.active_in_flight and d_flat > PHYSICAL_REACH_XZ * 0.74 and d_flat <= smash_range:
-		var step_dist := maxf(0.0, d_flat - 0.58)
-		var spd := clampf(step_dist / 0.11, 4.0, MAX_LUNGE_SPEED)
-		_lunge_timer = clampf(step_dist / spd, 0.06, 0.14)
+	# SMART RESCUE-DASH: If swinging on ground to save an incoming shuttle beyond normal reach while Dash is ready,
+	# automatically lunge-dash into the intercept! (No awkward Shift+Click combo needed!)
+	var incoming_ok := shuttle.active_in_flight and not shuttle.is_serve_toss and rules != null and rules.last_hitter_team != team
+	var on_my_half := (team == 0 and shuttle.global_position.z >= -0.20) or (team == 1 and shuttle.global_position.z <= 0.20)
+	var defending_ult := incoming_ok and shuttle.active_skill_id != &""
+	var rescue_max_d := 3.85 if defending_ult else 3.35
+	var intercept_pt := Vector2(shuttle.predicted_landing.x, shuttle.predicted_landing.z) if (shuttle.time_to_land > 0.01 and shuttle.time_to_land <= 0.45) else Vector2(shuttle.global_position.x, shuttle.global_position.z)
+	var to_rescue := intercept_pt - Vector2(global_position.x, global_position.z)
+	var d_rescue := to_rescue.length()
+	if is_human and is_grounded and incoming_ok and on_my_half and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and d_flat > PHYSICAL_REACH_XZ * 0.96 and d_rescue > PHYSICAL_REACH_XZ * 0.90 and d_rescue <= rescue_max_d:
+		var r_dir := to_rescue.normalized()
+		_dash_timer = 0.16
+		_dash_vel = r_dir * (14.4 if _overdrive_timer > 0.0 else 12.8)
+		dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
+		_takeoff_stretch = 0.35
+		_swing_is_lunge = true
+		_swing_windup_dur = SWING_WINDUP_NORMAL
+		_swing_active_dur = 0.165
+		dashed.emit(self, global_position, Vector3(r_dir.x, 0.0, r_dir.y))
+		return
+
+	# Subtle grounded step-in lunge (bounded speed <= MAX_LUNGE_SPEED so player stays planted, never glides!)
+	var smash_range := LUNGE_MAX_XZ + (0.14 if shot_kind == &"smash" else 0.0)
+	if shuttle.active_in_flight and d_flat > PHYSICAL_REACH_XZ * 0.82 and d_flat <= smash_range:
+		var step_dist := maxf(0.0, d_flat - 0.82)
+		var spd := clampf(step_dist / 0.11, 3.2, MAX_LUNGE_SPEED)
+		_lunge_timer = clampf(step_dist / spd, 0.05, 0.11)
 		_lunge_vel = d_vec.normalized() * spd
-		if is_grounded and step_dist >= 0.48:
+		if is_grounded and step_dist >= 0.42:
 			_swing_is_lunge = true
 			lunged.emit(self, global_position, Vector3(_lunge_vel.x, 0.0, _lunge_vel.y).normalized())
 
 	# Auto-leap Jump Smash path (used by AI bots & Mobile 1-tap SMASH pad)
-	if shot_kind == &"smash" and shuttle.active_in_flight and d_flat <= smash_range and shuttle.global_position.y >= 1.24:
-		var high_overhead := shuttle.global_position.y >= 1.52
-		_swing_windup_dur = SWING_WINDUP_SMASH if high_overhead else 0.074
+	if shot_kind == &"smash" and shuttle.active_in_flight and d_flat <= smash_range and shuttle.global_position.y >= 1.28:
+		var high_overhead := shuttle.global_position.y >= 1.56
+		_swing_windup_dur = SWING_WINDUP_SMASH if high_overhead else 0.108
 		_swing_active_dur = SWING_ACTIVE_AIR
 		_swing_is_jump_smash = true
 		if is_grounded:
-			vel_y = _physics.jump_velocity * (1.08 if high_overhead else 0.76)
+			vel_y = _physics.jump_velocity * (1.05 if high_overhead else 0.78)
 			is_grounded = false
-			_takeoff_stretch = 0.85
+			_takeoff_stretch = 0.75
 		jump_smash_launched.emit(self, global_position)
-		if is_human:
-			if high_overhead:
-				slowmo_requested.emit(0.32, 0.40, 1.35)
-			else:
-				slowmo_requested.emit(0.40, 0.26, 0.95)
 	else:
 		_swing_windup_dur = SWING_WINDUP_NORMAL
 		_swing_active_dur = SWING_ACTIVE_NORMAL
@@ -1530,11 +1560,15 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 
 	var d_flat := Vector2(closest.x - global_position.x, closest.z - global_position.z).length()
 	var dy := absf(closest.y - racket_center_y)
-	var dash_bonus := 0.34 if _dash_timer > 0.0 else 0.0
+	var dash_bonus := 0.38 if _dash_timer > 0.0 else 0.0
 	var air_bonus_xz := 0.32 if (_swing_is_jump_smash or not is_grounded) else 0.0
 	var air_bonus_y := 0.44 if (_swing_is_jump_smash or not is_grounded) else 0.0
-	var max_xz := PHYSICAL_REACH_XZ + air_bonus_xz + dash_bonus
-	var max_y := PHYSICAL_REACH_Y + air_bonus_y
+	# Forgiving counter-defense reach when returning an enemy Hero Ultimate Skill!
+	var ult_def := shuttle.active_skill_id != &"" and rules.last_hitter_team != team
+	var ult_bonus_xz := 0.42 if ult_def else 0.0
+	var ult_bonus_y := 0.40 if ult_def else 0.0
+	var max_xz := PHYSICAL_REACH_XZ + air_bonus_xz + dash_bonus + ult_bonus_xz
+	var max_y := PHYSICAL_REACH_Y + air_bonus_y + ult_bonus_y
 	if d_flat <= max_xz and dy <= max_y:
 		_last_contact_d_flat = d_flat
 		_last_contact_dy = dy
@@ -1585,34 +1619,34 @@ func _resolve_target_xz(mode: MatchModeData, rules: MatchRules, shot_kind: Strin
 		var raw_z := _swing_aim_world.y
 		if team == 0:
 			if shot_kind == &"drop":
-				tz = clampf(raw_z, -2.75, -1.05)
+				tz = clampf(raw_z, -2.95, -1.10)
 			elif shot_kind == &"smash":
-				tz = clampf(raw_z, -5.6, -2.1)
+				tz = clampf(raw_z, -6.1, -2.2)
 			else:
-				tz = clampf(minf(raw_z, -4.5), -mode.court_half_length * 0.94, -4.3)
+				tz = clampf(minf(raw_z, -4.8), -mode.court_half_length * 0.94, -4.6)
 		else:
 			if shot_kind == &"drop":
-				tz = clampf(raw_z, 1.05, 2.75)
+				tz = clampf(raw_z, 1.10, 2.95)
 			elif shot_kind == &"smash":
-				tz = clampf(raw_z, 2.1, 5.6)
+				tz = clampf(raw_z, 2.2, 6.1)
 			else:
-				tz = clampf(maxf(raw_z, 4.5), 4.3, mode.court_half_length * 0.94)
+				tz = clampf(maxf(raw_z, 4.8), 4.6, mode.court_half_length * 0.94)
 		return Vector2(tx, tz)
 
 	var cross := -signf(global_position.x) if absf(global_position.x) > 0.45 else (1.0 if randf() < 0.5 else -1.0)
 	tx = cross * randf_range(0.55, rally_w * 0.84)
 	if shot_kind == &"drop":
-		tz = fwd_z * randf_range(1.15, 2.05)
+		tz = fwd_z * randf_range(1.20, 2.20)
 	elif shot_kind == &"smash":
-		tz = fwd_z * randf_range(2.5, 4.9)
+		tz = fwd_z * randf_range(2.6, 5.3)
 	else:
-		tz = fwd_z * randf_range(5.0, mode.court_half_length - 0.38)
+		tz = fwd_z * randf_range(5.3, mode.court_half_length - 0.40)
 	return Vector2(tx, tz)
 
 
 func _execute_serve_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchRules) -> void:
 	var target_xz := _resolve_target_xz(mode, rules, _swing_kind, true)
-	var tf := 0.86 if _swing_kind == &"drop" else 1.24
+	var tf := 1.04 if _swing_kind == &"drop" else 1.42
 	var contact_pos := shuttle.global_position
 	# Safeguard contact height & half-court Z so lag/frame-rate jitter can NEVER launch a serve from floor or net!
 	contact_pos.y = clampf(contact_pos.y, 1.08, 1.45)
@@ -1629,55 +1663,55 @@ func _execute_serve_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchRules) -> void:
 	var shot := _swing_kind
 	var drag_sc := 1.0
-	var tf := 1.20
+	var tf := 1.42
 	var target_y := _physics.shuttle_radius
 	var is_jump := _swing_is_jump_smash
-	var is_perfect := (_overdrive_timer > 0.0) or (_last_contact_d_flat <= 1.05 and _last_contact_dy <= 0.78)
+	var is_perfect := (_overdrive_timer > 0.0) or (_last_contact_d_flat <= 1.02 and _last_contact_dy <= 0.74)
 	var shot_tag := ""
 
 	# Authentic Badminton NET KILL when attacking a high loose shuttle right near the net!
 	var is_net_kill := (shot == &"clear" or shot == &"smash") and absf(shuttle.global_position.z) <= 2.45 and shuttle.global_position.y >= 1.56
 	if is_net_kill:
 		shot = &"smash"
-		tf = 0.25
-		drag_sc = 0.56
+		tf = 0.38
+		drag_sc = 0.68
 		is_perfect = true
 		shot_tag = "NET KILL!"
 	elif shot == &"smash":
 		var can_smash := (is_jump and shuttle.global_position.y >= 1.02) or shuttle.global_position.y >= 1.56
 		if can_smash:
-			tf = 0.27 if is_jump else 0.36
-			drag_sc = 0.55 if is_jump else 0.72
+			tf = 0.42 if is_jump else 0.50
+			drag_sc = 0.72 if is_jump else 0.82
 			if is_perfect:
-				tf *= 0.88
+				tf *= 0.93
 				shot_tag = "MAX SMASH!" if is_jump else "PERFECT SMASH!"
 		else:
 			shot = &"drive"
 			is_jump = false
-			tf = 0.52 if is_perfect else 0.56
+			tf = 0.68 if is_perfect else 0.74
 			if is_perfect:
 				shot_tag = "PERFECT DRIVE!"
 	elif shot == &"drop":
-		tf = 0.60 if not is_grounded else (0.70 if shuttle.global_position.y >= 1.6 else 0.84)
+		tf = 0.78 if not is_grounded else (0.90 if shuttle.global_position.y >= 1.6 else 1.04)
 		if is_perfect:
-			tf *= 0.92
+			tf *= 0.94
 			shot_tag = "PERFECT DROP!"
 	else:
 		# Flat quick Drive when hitting mid-height moving aggressively forward!
 		var fwd_vel := -vel_xz.y if team == 0 else vel_xz.y
-		if shuttle.global_position.y >= 1.25 and shuttle.global_position.y <= 1.75 and fwd_vel > 3.5:
+		if shuttle.global_position.y >= 1.25 and shuttle.global_position.y <= 1.75 and fwd_vel > 2.8:
 			shot = &"drive"
-			tf = 0.54
+			tf = 0.70
 			if is_perfect:
 				shot_tag = "FAST DRIVE!"
 		else:
-			tf = 1.12 if is_perfect else 1.22
+			tf = 1.34 if is_perfect else 1.46
 			if is_perfect:
 				shot_tag = "PERFECT!"
 
 	if _overdrive_timer > 0.0:
-		tf *= 0.87
-		drag_sc *= 0.90
+		tf *= 0.91
+		drag_sc *= 0.94
 		if shot_tag == "" or shot_tag == "PERFECT!":
 			shot_tag = "⚡ DRAGON POWER!"
 
@@ -1692,6 +1726,183 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 		v = ShuttleSolver.ensure_net_clearance(contact_pos, target, v, tf, _physics, mode, drag_sc, min_clear)
 
 	shuttle_struck.emit(self, contact_pos, v, shot, drag_sc, is_jump, &"", 0.0, -1.0, 1.0, is_perfect, shot_tag, -1.0, -1.0, 1.0)
+
+
+func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeData, rules: MatchRules, shuttle: Shuttlecock) -> bool:
+	# 0ms Client-Side Movement, Jump & Dash Prediction for Online Clients (Host remains 100% authoritative for hits/rules!)
+	_in_match_sim = true
+	_anim_time += dt
+	var dashed_now := false
+	dash_cooldown = maxf(0.0, dash_cooldown - dt)
+	_jump_buffer = maxf(0.0, _jump_buffer - dt)
+	_takeoff_stretch = maxf(0.0, _takeoff_stretch - dt * 6.5)
+	_land_squash = maxf(0.0, _land_squash - dt * 8.0)
+	if _chill_timer > 0.0:
+		_chill_timer = maxf(0.0, _chill_timer - dt)
+	if _overdrive_timer > 0.0:
+		_overdrive_timer = maxf(0.0, _overdrive_timer - dt)
+	if _dash_locked_timer > 0.0:
+		_dash_locked_timer = maxf(0.0, _dash_locked_timer - dt)
+	if _time_slow_timer > 0.0:
+		_time_slow_timer = maxf(0.0, _time_slow_timer - dt)
+	if _haste_timer > 0.0:
+		_haste_timer = maxf(0.0, _haste_timer - dt)
+	if _swing_state == SwingState.NONE:
+		var want_a := 1.45 if _overdrive_timer > 0.0 else (0.52 if skill_ready else 0.0)
+		var want_c := Color(1.0, 0.84, 0.16) if _overdrive_timer > 0.0 else _aura_color
+		if absf(_aura_strength - want_a) > 0.02:
+			set_aura_state(want_a, want_c)
+	if _emote_state != 0:
+		_emote_time += dt
+	if _swing_state == SwingState.FOLLOW:
+		_swing_elapsed += dt
+		if _swing_elapsed >= SWING_FOLLOW_DURATION:
+			_swing_state = SwingState.NONE
+			_swing_elapsed = 0.0
+			_swing_skill_id = &""
+			if _chill_timer <= 0.0:
+				set_aura_state(0.0, _aura_color)
+	if _skill_ready_ring != null:
+		_skill_ready_ring.visible = is_human and skill_ready
+		_skill_ready_ring.position.y = -global_position.y + 0.030
+		if _skill_ready_ring.visible:
+			var sp := 1.0 + sin(_anim_time * 7.5) * 0.12
+			_skill_ready_ring.scale = Vector3(sp, 1.0, sp)
+			_skill_ready_ring.rotation.y += dt * 3.0
+	if shuttle != null:
+		_gaze_world_target = shuttle.global_position
+		_has_gaze_target = true
+
+	var dist_to_sh := Vector2(shuttle.global_position.x - global_position.x, shuttle.global_position.z - global_position.z).length() if shuttle != null else 99.0
+
+	# Predict Jump immediately!
+	if input.has_action(InputFrame.ACTION_JUMP):
+		_jump_buffer = 0.15
+	if _jump_buffer > 0.0 and is_grounded and (_swing_state == SwingState.NONE or _swing_state == SwingState.FOLLOW):
+		if rules != null and rules.phase != MatchRules.Phase.SERVE:
+			_jump_buffer = 0.0
+			if _swing_state == SwingState.FOLLOW:
+				_swing_state = SwingState.NONE
+			vel_y = _physics.jump_velocity * (1.22 if _overdrive_timer > 0.0 else 1.0)
+			is_grounded = false
+			_takeoff_stretch = 0.85
+			if rules.phase == MatchRules.Phase.RALLY and shuttle != null and shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team:
+				var intercept_pos := shuttle.global_position + shuttle.velocity * 0.18
+				var to_int := Vector2(intercept_pos.x - global_position.x, intercept_pos.z - global_position.z)
+				var d_int := to_int.length()
+				if d_int > 0.30 and d_int <= 2.45 and shuttle.global_position.y >= 1.18:
+					var assist_spd := minf(d_int * 1.35, 2.1)
+					vel_xz = vel_xz.lerp(to_int.normalized() * assist_spd + input.move_xz * 2.0, 0.32)
+			var smash_win := rules.phase == MatchRules.Phase.RALLY and shuttle != null and shuttle.active_in_flight and not shuttle.is_serve_toss and dist_to_sh <= 3.05 and shuttle.global_position.y >= 1.22
+			jumped.emit(self, global_position, smash_win)
+
+	# Predict Manual Dash OR Smart Rescue-Dash immediately!
+	if rules != null and rules.phase == MatchRules.Phase.RALLY and is_grounded and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and _swing_state != SwingState.SKILL_CHARGE and _swing_state != SwingState.SKILL_WINDUP:
+		if input.has_action(InputFrame.ACTION_DASH):
+			var dash_dir := input.move_xz
+			if dash_dir.length_squared() < 0.04 and shuttle != null and shuttle.active_in_flight:
+				var to_land := Vector2(shuttle.predicted_landing.x - global_position.x, shuttle.predicted_landing.z - global_position.z)
+				if to_land.length() > 0.2:
+					dash_dir = to_land.normalized()
+			if dash_dir.length_squared() >= 0.04:
+				dash_dir = dash_dir.normalized()
+				_dash_timer = 0.15
+				_dash_vel = dash_dir * (14.2 if _overdrive_timer > 0.0 else 12.2)
+				dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
+				_takeoff_stretch = 0.35
+				dashed_now = true
+				dashed.emit(self, global_position, Vector3(dash_dir.x, 0.0, dash_dir.y))
+		elif shuttle != null and (input.has_action(InputFrame.ACTION_CLEAR) or input.has_action(InputFrame.ACTION_DROP) or input.has_action(InputFrame.ACTION_SMASH)):
+			var incoming_ok := shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team
+			var on_my_half := (team == 0 and shuttle.global_position.z >= -0.20) or (team == 1 and shuttle.global_position.z <= 0.20)
+			var rescue_max_d := 3.85 if (incoming_ok and shuttle.active_skill_id != &"") else 3.35
+			var intercept_pt := Vector2(shuttle.predicted_landing.x, shuttle.predicted_landing.z) if (shuttle.time_to_land > 0.01 and shuttle.time_to_land <= 0.45) else Vector2(shuttle.global_position.x, shuttle.global_position.z)
+			var to_rescue := intercept_pt - Vector2(global_position.x, global_position.z)
+			var d_rescue := to_rescue.length()
+			if incoming_ok and on_my_half and dist_to_sh > PHYSICAL_REACH_XZ * 0.96 and d_rescue > PHYSICAL_REACH_XZ * 0.90 and d_rescue <= rescue_max_d:
+				var r_dir := to_rescue.normalized()
+				_dash_timer = 0.16
+				_dash_vel = r_dir * (14.4 if _overdrive_timer > 0.0 else 12.8)
+				dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
+				_takeoff_stretch = 0.35
+				dashed_now = true
+				dashed.emit(self, global_position, Vector3(r_dir.x, 0.0, r_dir.y))
+
+	# Exact mirror of Host movement physics (identical acceleration, shoe-grip braking & bounds!)
+	if _dash_timer > 0.0:
+		_dash_timer = maxf(0.0, _dash_timer - dt)
+		vel_xz = _dash_vel
+	else:
+		var mv := input.move_xz
+		if mv.length() > 1.0:
+			mv = mv.normalized()
+		var chill_mult := 0.72 if _chill_timer > 0.0 else 1.0
+		var time_mult := 0.65 if _time_slow_timer > 0.0 else 1.0
+		var od_mult := 1.22 if _overdrive_timer > 0.0 else 1.0
+		var haste_mult := 1.12 if _haste_timer > 0.0 else 1.0
+		var target_vel := mv * _physics.move_speed * chill_mult * time_mult * od_mult * haste_mult
+		var response: float
+		if is_grounded:
+			if mv.length_squared() < 0.01:
+				response = 24.0
+			elif vel_xz.dot(target_vel) < 0.0:
+				response = 19.5
+			else:
+				response = 15.5
+		else:
+			response = 7.5
+		vel_xz = vel_xz.lerp(target_vel, 1.0 - exp(-response * dt))
+		if is_grounded and mv.length_squared() < 0.01 and vel_xz.length_squared() < 0.008:
+			vel_xz = Vector2.ZERO
+
+	global_position.x += vel_xz.x * dt
+	global_position.z += vel_xz.y * dt
+
+	if not is_grounded:
+		vel_y -= _physics.player_gravity * dt
+		global_position.y += vel_y * dt
+		if global_position.y <= 0.0:
+			global_position.y = 0.0
+			vel_y = 0.0
+			is_grounded = true
+			_land_squash = 0.85
+			landed.emit(self, global_position)
+
+	clamp_to_court_bounds(mode, rules)
+
+	var base_yaw := 0.0 if team == 0 else PI
+	var forward_sign := 1.0 if team == 0 else -1.0
+	var lean_yaw := base_yaw - clampf(vel_xz.x * 0.045, -0.36, 0.36) * forward_sign
+	_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, lean_yaw, 1.0 - exp(-15.0 * dt))
+	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0)
+	_shadow_disc.position.y = -global_position.y + 0.016
+	_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
+	_selection_ring.position.y = -global_position.y + 0.022
+	var local_vel := Vector2(vel_xz.x * forward_sign, vel_xz.y * forward_sign)
+	_animate_chibi(dt, local_vel, false)
+	return dashed_now
+
+
+func clamp_to_court_bounds(mode: MatchModeData, rules: MatchRules) -> void:
+	if rules != null and rules.phase == MatchRules.Phase.SERVE:
+		var sbox := rules.get_player_serve_box(team, role_index)
+		var cx := clampf(global_position.x, float(sbox["x_min"]), float(sbox["x_max"]))
+		var cz := clampf(global_position.z, float(sbox["z_min"]), float(sbox["z_max"]))
+		if absf(cx - global_position.x) > 0.0001:
+			vel_xz.x = 0.0
+		if absf(cz - global_position.z) > 0.0001:
+			vel_xz.y = 0.0
+		global_position.x = cx
+		global_position.z = cz
+	elif mode != null:
+		var bound_x := mode.court_half_width + 0.90
+		var bound_z_far := mode.court_half_length + 0.90
+		var net_margin := 0.56
+		global_position.x = clampf(global_position.x, -bound_x, bound_x)
+		if team == 0:
+			global_position.z = clampf(global_position.z, net_margin, bound_z_far)
+		else:
+			global_position.z = clampf(global_position.z, -bound_z_far, -net_margin)
 
 
 func apply_remote_snapshot(dt: float, target_pos: Vector3, target_vel_xz: Vector2, target_grounded: bool, shuttle: Shuttlecock) -> void:
@@ -1736,7 +1947,7 @@ func apply_remote_snapshot(dt: float, target_pos: Vector3, target_vel_xz: Vector
 	if global_position.distance_squared_to(target_pos) > 9.0:
 		global_position = target_pos
 	else:
-		global_position = global_position.lerp(target_pos, 1.0 - exp(-22.0 * dt))
+		global_position = global_position.lerp(target_pos, 1.0 - exp(-26.0 * dt))
 	vel_xz = vel_xz.lerp(target_vel_xz, 1.0 - exp(-18.0 * dt))
 	is_grounded = target_grounded
 	var base_yaw := 0.0 if team == 0 else PI

@@ -14,12 +14,54 @@ extends Node3D
 
 enum CamMode { BROADCAST, JUMP_FOCUS, SKILL_CUTIN, SKILL_WINDUP, SKILL_IMPACT, SKILL_CHASE, VICTORY_ORBIT, VS_INTRO, INSTANT_REPLAY }
 
-const BASE_FOV: float = 39.0
-const NEUTRAL_POS: Vector3 = Vector3(0.0, 7.80, 16.0)
-const NEUTRAL_LOOK: Vector3 = Vector3(0.0, 0.45, -0.15)
+const BASE_FOV: float = 41.0
+const NEUTRAL_POS: Vector3 = Vector3(0.0, 11.05, 15.65)
+const NEUTRAL_LOOK: Vector3 = Vector3(0.0, 0.25, -0.35)
+
+const PRESET_CONFIGS: Dictionary = {
+	"balanced": {
+		"pos": Vector3(0.0, 11.05, 15.65),
+		"look": Vector3(0.0, 0.25, -0.35),
+		"fov": 41.0,
+		"jump_y": 10.50,
+		"jump_z": 15.00,
+		"jump_fov": 39.2,
+		"track_x": 0.65,
+		"track_z": 0.50,
+	},
+	"behind": {
+		"pos": Vector3(0.0, 8.45, 16.55),
+		"look": Vector3(0.0, 0.40, -0.25),
+		"fov": 39.5,
+		"jump_y": 8.00,
+		"jump_z": 15.80,
+		"jump_fov": 37.8,
+		"track_x": 0.75,
+		"track_z": 0.55,
+	},
+	"tactical": {
+		"pos": Vector3(0.0, 13.70, 14.25),
+		"look": Vector3(0.0, 0.15, -0.30),
+		"fov": 44.5,
+		"jump_y": 13.10,
+		"jump_z": 13.65,
+		"jump_fov": 42.8,
+		"track_x": 0.55,
+		"track_z": 0.45,
+	},
+}
 
 # Supports Online PvP Mirrored Perspective! viewer_team=0 sits at +Z looking -Z; viewer_team=1 sits at -Z looking +Z!
 var viewer_team: int = 0
+var camera_preset: String = "balanced"
+var _preset_pos: Vector3 = NEUTRAL_POS
+var _preset_look: Vector3 = NEUTRAL_LOOK
+var _preset_fov: float = BASE_FOV
+var _preset_jump_y: float = 10.05
+var _preset_jump_z: float = 14.35
+var _preset_jump_fov: float = 38.8
+var _preset_track_x: float = 0.70
+var _preset_track_z: float = 0.50
 var _aim_ref_cam: Camera3D
 var _mode: CamMode = CamMode.BROADCAST
 var _shake: float = 0.0
@@ -62,8 +104,8 @@ func is_cinematic_active() -> bool:
 
 
 func add_shake(amount: float, zoom_punch: float = 0.0) -> void:
-	_shake = minf(0.62, _shake + amount)
-	_punch_zoom = minf(2.1, _punch_zoom + zoom_punch)
+	_shake = minf(0.44, _shake + amount)
+	_punch_zoom = minf(1.20, _punch_zoom + zoom_punch)
 
 
 func set_smash_focus(active: bool, focus_pos: Vector3) -> void:
@@ -94,23 +136,25 @@ func start_skill_windup(hero: Node3D, team: int, duration: float = 0.22) -> void
 	_hard_cut_pending = true
 
 
-func trigger_skill_impact(contact_pos: Vector3, shot_vel: Vector3, team: int, duration: float = 0.22) -> void:
-	_mode = CamMode.SKILL_IMPACT
+func trigger_skill_impact(contact_pos: Vector3, shot_vel: Vector3, team: int, duration: float = 0.12) -> void:
+	# Return immediately to clean Broadcast court perspective on impact so defender keeps 100% spatial awareness!
+	_mode = CamMode.BROADCAST
 	_cin_impact_pos = contact_pos
 	_cin_shot_dir = shot_vel.normalized() if shot_vel.length_squared() > 0.01 else Vector3(0.0, -0.3, -1.0 if team == 0 else 1.0)
 	_cin_team = team
 	_cin_elapsed = 0.0
-	_cin_duration = maxf(0.14, duration)
+	_cin_duration = maxf(0.06, duration)
 	_hard_cut_pending = false
-	add_shake(0.52, 1.55)
+	add_shake(0.22, 0.35)
 
 
-func start_skill_chase(shot_vel: Vector3, team: int, duration: float = 0.76) -> void:
-	_mode = CamMode.SKILL_CHASE
+func start_skill_chase(shot_vel: Vector3, team: int, duration: float = 0.48) -> void:
+	# Stay on clean Broadcast court view (no disorienting sideways rail camera!) so player can read & defend Ultimates!
+	_mode = CamMode.BROADCAST
 	_cin_shot_dir = shot_vel.normalized() if shot_vel.length_squared() > 0.01 else Vector3(0.0, -0.2, -1.0 if team == 0 else 1.0)
 	_cin_team = team
 	_cin_elapsed = 0.0
-	_cin_duration = maxf(0.25, duration)
+	_cin_duration = maxf(0.20, duration)
 	_hard_cut_pending = false
 
 
@@ -143,16 +187,45 @@ func end_cinematic() -> void:
 	_hard_cut_pending = false
 
 
+func set_camera_preset(preset: String, snap: bool = false) -> void:
+	var key := preset if PRESET_CONFIGS.has(preset) else "balanced"
+	camera_preset = key
+	var cfg: Dictionary = PRESET_CONFIGS[key]
+	_preset_pos = cfg["pos"] as Vector3
+	_preset_look = cfg["look"] as Vector3
+	_preset_fov = float(cfg["fov"])
+	_preset_jump_y = float(cfg["jump_y"])
+	_preset_jump_z = float(cfg["jump_z"])
+	_preset_jump_fov = float(cfg["jump_fov"])
+	_preset_track_x = float(cfg["track_x"])
+	_preset_track_z = float(cfg["track_z"])
+	if snap:
+		var zs := 1.0 if viewer_team == 0 else -1.0
+		var np := Vector3(0.0, _preset_pos.y, _preset_pos.z * zs)
+		var nl := Vector3(0.0, _preset_look.y, _preset_look.z * zs)
+		global_position = np
+		_current_look = nl
+		if camera != null:
+			camera.fov = _preset_fov
+			camera.look_at(nl, Vector3.UP)
+		if _aim_ref_cam != null:
+			_aim_ref_cam.fov = _preset_fov
+			_aim_ref_cam.global_position = np
+			_aim_ref_cam.look_at(nl, Vector3.UP)
+
+
 func set_viewer_team(team_idx: int) -> void:
 	viewer_team = 1 if team_idx == 1 else 0
 	var zs := 1.0 if viewer_team == 0 else -1.0
-	var np := Vector3(0.0, NEUTRAL_POS.y, NEUTRAL_POS.z * zs)
-	var nl := Vector3(0.0, NEUTRAL_LOOK.y, NEUTRAL_LOOK.z * zs)
+	var np := Vector3(0.0, _preset_pos.y, _preset_pos.z * zs)
+	var nl := Vector3(0.0, _preset_look.y, _preset_look.z * zs)
 	global_position = np
 	_current_look = nl
 	if camera != null:
+		camera.fov = _preset_fov
 		camera.look_at(nl, Vector3.UP)
 	if _aim_ref_cam != null:
+		_aim_ref_cam.fov = _preset_fov
 		_aim_ref_cam.global_position = np
 		_aim_ref_cam.look_at(nl, Vector3.UP)
 
@@ -163,7 +236,7 @@ func raycast_to_court_stable(screen_pos: Vector2) -> Dictionary:
 		return {"hit": false, "pos": Vector3.ZERO}
 	var origin := ref.project_ray_origin(screen_pos)
 	var dir := ref.project_ray_normal(screen_pos)
-	var opp_back_z := -6.6 if viewer_team == 0 else 6.6
+	var opp_back_z := -(MatchModeData.BACK_BOUNDARY_LINE - 0.10) if viewer_team == 0 else (MatchModeData.BACK_BOUNDARY_LINE - 0.10)
 	if dir.y >= -0.02:
 		var denom := minf(dir.z, -0.05) if viewer_team == 0 else maxf(dir.z, 0.05)
 		var t_back := (opp_back_z - origin.z) / denom
@@ -182,31 +255,33 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3) -> vo
 	var zoom_decay := 3.2 if _smash_focus_active else 6.8
 	_punch_zoom = lerpf(_punch_zoom, 0.0, 1.0 - exp(-zoom_decay * dt))
 
-	# 1. Unshaken Broadcast Reference Camera stays rock-solid for 1:1 mouse aiming on EITHER side (Team 0 or Team 1)!
+	# 1. Unshaken Broadcast Reference Camera stays rock-solid for 1:1 mouse aiming across ALL 3 camera presets & BOTH sides!
 	var zs := 1.0 if viewer_team == 0 else -1.0
-	var track_x := clampf(player_pos.x * 0.16 + shuttle_pos.x * 0.10, -1.15, 1.15)
-	var track_z_back := clampf((player_pos.z * zs - 4.4) * 0.22, -0.25, 0.85)
-	var base_pos := Vector3(track_x, NEUTRAL_POS.y, (NEUTRAL_POS.z + track_z_back) * zs)
-	var base_look := Vector3(track_x * 0.30, NEUTRAL_LOOK.y, (NEUTRAL_LOOK.z + track_z_back * 0.30) * zs)
+	var track_x := clampf(player_pos.x * 0.09 + shuttle_pos.x * 0.07, -_preset_track_x, _preset_track_x)
+	var track_z_back := clampf((player_pos.z * zs - 4.4) * 0.11, -0.15, _preset_track_z)
+	var base_pos := Vector3(track_x, _preset_pos.y, (_preset_pos.z + track_z_back) * zs)
+	var base_look := Vector3(track_x * 0.22, _preset_look.y, (_preset_look.z + track_z_back * 0.22) * zs)
 
 	if _aim_ref_cam != null:
-		_aim_ref_cam.global_position = _aim_ref_cam.global_position.lerp(base_pos, 1.0 - exp(-7.2 * dt))
+		_aim_ref_cam.global_position = _aim_ref_cam.global_position.lerp(base_pos, 1.0 - exp(-8.0 * dt))
+		_aim_ref_cam.fov = lerpf(_aim_ref_cam.fov, _preset_fov, 1.0 - exp(-10.0 * dt))
 		_aim_ref_cam.look_at(base_look, Vector3.UP)
 
-	var desired_pos := Vector3(base_pos.x, base_pos.y - _punch_zoom * 0.42, base_pos.z - _punch_zoom * 1.15 * zs)
-	var desired_look := Vector3(base_look.x, base_look.y + clampf(shuttle_pos.y * 0.06, 0.0, 0.40), base_look.z)
-	var desired_fov := BASE_FOV - _punch_zoom * 3.0
+	var desired_pos := Vector3(base_pos.x, base_pos.y - _punch_zoom * 0.24, base_pos.z - _punch_zoom * 0.62 * zs)
+	var desired_look := Vector3(base_look.x, base_look.y + clampf(shuttle_pos.y * 0.04, 0.0, 0.26), base_look.z)
+	var desired_fov := _preset_fov - _punch_zoom * 1.8
 	var desired_roll := 0.0
-	var follow_rate := 7.6
+	var follow_rate := 14.5 if (_mode == CamMode.BROADCAST and global_position.distance_squared_to(desired_pos) > 2.0) else 6.8
 
 	match _mode:
 		CamMode.JUMP_FOCUS:
-			var fx := clampf(_smash_focus_pos.x * 0.42, -2.0, 2.0)
-			desired_pos = Vector3(fx, 6.20, 13.3 * zs)
-			desired_look = Vector3(_smash_focus_pos.x * 0.46, clampf(_smash_focus_pos.y * 0.65, 1.05, 2.3), clampf(_smash_focus_pos.z - 2.0 * zs, -3.0, 3.0))
-			desired_fov = 33.0
-			desired_roll = clampf(-_smash_focus_pos.x * 0.014 * zs, -0.05, 0.05)
-			follow_rate = 10.5
+			# Subtle steady aerial focus — preserves full court readability without jarring zoom or tilt!
+			var fx := clampf(_smash_focus_pos.x * 0.18, -0.9, 0.9)
+			desired_pos = Vector3(fx, _preset_jump_y, _preset_jump_z * zs)
+			desired_look = Vector3(_smash_focus_pos.x * 0.22, clampf(_smash_focus_pos.y * 0.28 + 0.20, 0.35, 1.15), base_look.z)
+			desired_fov = _preset_jump_fov
+			desired_roll = 0.0
+			follow_rate = 7.4
 
 		CamMode.SKILL_CUTIN:
 			# Full silky 60-144 FPS dramatic anime hero close-up orbit — 10 unique Hero camera angles!
@@ -328,7 +403,7 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3) -> vo
 			var blend_back := smoothstep_f(0.58, 1.0, p)
 			desired_pos = chase_pos.lerp(base_pos, blend_back)
 			desired_look = chase_look.lerp(base_look, blend_back)
-			desired_fov = lerpf(43.5, BASE_FOV, blend_back)
+			desired_fov = lerpf(43.5, _preset_fov, blend_back)
 			desired_roll = deg_to_rad(lerpf(3.4 * rail_side, 0.0, blend_back))
 			follow_rate = 13.5
 
@@ -343,15 +418,15 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3) -> vo
 			follow_rate = 5.5
 
 		CamMode.VS_INTRO:
-			# Grand sweeping stadium intro dolly down to the broadcast angle!
+			# Grand sweeping stadium intro dolly down to the high-angle broadcast view!
 			_cin_elapsed += dt
 			var p := clampf(_cin_elapsed / _cin_duration, 0.0, 1.0)
 			var ep := smoothstep_f(0.0, 1.0, p)
-			var start_p := Vector3(-6.2 * zs, 10.6, 18.8 * zs)
+			var start_p := Vector3(-5.8 * zs, _preset_pos.y + 2.4, (_preset_pos.z + 2.6) * zs)
 			desired_pos = start_p.lerp(base_pos, ep)
-			desired_look = Vector3(0.0, 1.8, 0.0).lerp(base_look, ep)
-			desired_fov = lerpf(46.0, BASE_FOV, ep)
-			desired_roll = deg_to_rad(lerpf(-4.2, 0.0, ep))
+			desired_look = Vector3(0.0, 1.2, 0.0).lerp(base_look, ep)
+			desired_fov = lerpf(_preset_fov + 5.5, _preset_fov, ep)
+			desired_roll = deg_to_rad(lerpf(-3.2, 0.0, ep))
 			follow_rate = 10.0
 			if p >= 1.0:
 				_mode = CamMode.BROADCAST
@@ -381,10 +456,11 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3) -> vo
 		global_position = global_position.lerp(desired_pos, k)
 		_current_look = _current_look.lerp(desired_look, 1.0 - exp(-(follow_rate + 3.0) * dt))
 		camera.fov = lerpf(camera.fov, clampf(desired_fov, 19.0, 52.0), 1.0 - exp(-12.0 * dt))
-		_current_roll = lerpf(_current_roll, desired_roll, 1.0 - exp(-10.0 * dt))
+		var roll_rate := 16.0 if absf(desired_roll) < 0.001 else 10.0
+		_current_roll = lerpf(_current_roll, desired_roll, 1.0 - exp(-roll_rate * dt))
 
 	if _shake > 0.001:
-		var amp := _shake * _shake * 0.42
+		var amp := _shake * _shake * 0.26
 		camera.position = Vector3(
 			sin(_shake_time * 38.0) * amp,
 			cos(_shake_time * 29.0) * amp * 0.85,

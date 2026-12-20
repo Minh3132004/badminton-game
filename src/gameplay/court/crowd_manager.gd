@@ -62,6 +62,7 @@ const XMAS_PROP_PALETTE: Array[Color] = [
 ]
 
 var _is_christmas_concert: bool = false
+var _is_indoor_clean: bool = false
 
 # Per-spectator compact data arrays (fast linear update, zero GC!)
 var _count: int = 0
@@ -131,15 +132,15 @@ func build_for_court(mode: MatchModeData, court_cfg: Dictionary, viewer_team: in
 
 	var cid := str(court_cfg.get("id", "indoor_maple"))
 	_is_christmas_concert = cid == "christmas_concert"
-	var hw := mode.court_half_width    # 3.05
+	_is_indoor_clean = cid == "indoor_maple" or cid == "tokyo_night" or cid == "cyber_dome" or cid == "christmas_concert"
+	var hw := mode.court_half_width    # 4.35
 	var hl := mode.court_half_length   # 6.70
 
 	# Animated Umpire3D sits cleanly on the referee stand (no duplicate static crowd dummy!)
-	if cid == "sunset_beach":
+	if cid == "sunset_beach" or cid == "kyoto_sakura":
 		_populate_beach_crowd(hw, hl)
 	else:
 		_populate_indoor_bleachers(hw, hl)
-		_build_festival_pennants(hw, hl)
 
 	_count = _base_pos.size()
 	_head_xforms.resize(_count)
@@ -167,98 +168,73 @@ func _add_spectator(pos: Vector3, yaw: float, sc: float, bias: int, prop: bool, 
 
 
 func _populate_indoor_bleachers(hw: float, hl: float) -> void:
-	var perim_x := hw + 3.15
-	var perim_z := hl + 4.10
+	# Aligned cleanly with the unified wide octagonal dark stadium bleachers (ZERO floor clutter inside free-zone!)
+	var perim_x := hw + CourtArena.INDOOR_PERIM_PAD_X
+	var perim_z := hl + CourtArena.INDOOR_PERIM_PAD_Z
+	var ch := CourtArena.INDOOR_CHAMFER
 
-	# A. Back bleachers behind far court (4 tiers, facing inward straight toward viewer camera!)
+	# A. Back bleachers behind far court (5 dark tiers, facing inward toward viewer camera!)
 	var far_yaw := 0.0 if _far_sign < 0.0 else PI
 	var in_z := -_far_sign
-	for tier: int in range(4):
-		var ty := 0.55 + float(tier) * 0.68
-		var seat_y := ty + 0.30
-		var tz := _far_sign * (perim_z + 1.0 + float(tier) * 1.10) + in_z * 0.14
-		var x_cur := -9.4 + _rng.randf_range(0.0, 0.35)
-		while x_cur <= 9.4:
-			# Leave natural small gaps so stands look organic, ~86% packed!
-			if _rng.randf() < 0.86:
+	var far_half_span := perim_x - ch - 0.35
+	for tier: int in range(5):
+		var ty := 0.52 + float(tier) * 0.72
+		var seat_y := ty + 0.16
+		var tz := _far_sign * (perim_z + 0.95 + float(tier) * 1.15) + in_z * 0.16
+		var x_lim := far_half_span + float(tier) * 0.65
+		var x_cur := -x_lim + _rng.randf_range(0.0, 0.35)
+		while x_cur <= x_lim:
+			if _rng.randf() < 0.78:
 				var jx := _rng.randf_range(-0.12, 0.12)
 				var jz := _rng.randf_range(-0.06, 0.06)
-				var wave_t := 0.28 + ((x_cur + 9.4) / 18.8) * 0.44
+				var wave_t := 0.28 + ((x_cur + x_lim) / maxf(x_lim * 2.0, 1.0)) * 0.44
 				var bias := 0 if (x_cur < 0.0 and _rng.randf() < 0.65) or _rng.randf() < 0.5 else 1
-				var prop := _rng.randf() < 0.46
+				var prop := _rng.randf() < 0.38
 				_add_spectator(
 					Vector3(x_cur + jx, seat_y, tz + jz),
 					far_yaw + _rng.randf_range(-0.22, 0.22),
-					_rng.randf_range(0.92, 1.08),
+					_rng.randf_range(0.90, 1.04),
 					bias,
 					prop,
 					wave_t
 				)
-			x_cur += _rng.randf_range(0.92, 1.16)
+			x_cur += _rng.randf_range(1.05, 1.32)
 
-	# B. Left & Right side bleachers (4 tiers, facing inward onto the court!)
+	# B. Left & Right side bleachers (5 dark tiers, facing inward onto the court!)
 	for sx: float in [-1.0, 1.0]:
-		for tier: int in range(4):
-			var ty := 0.55 + float(tier) * 0.68
-			var seat_y := ty + 0.30
-			var tx := perim_x + 1.0 + float(tier) * 1.10
-			var sx_pos := sx * (tx - 0.14)
+		for tier: int in range(5):
+			var ty := 0.52 + float(tier) * 0.72
+			var seat_y := ty + 0.16
+			var tx := perim_x + 0.95 + float(tier) * 1.15
+			var sx_pos := sx * (tx - 0.16)
 			var face_yaw := -sx * PI * 0.5
-			var z_cur := -9.6 + _rng.randf_range(0.0, 0.40)
-			while z_cur <= 9.8:
-				if _rng.randf() < 0.84:
+			var z_min := -8.4 if _far_sign < 0.0 else -12.0
+			var z_max := 12.0 if _far_sign < 0.0 else 8.4
+			var z_cur := z_min + _rng.randf_range(0.0, 0.40)
+			while z_cur <= z_max:
+				if _rng.randf() < 0.78:
 					var jz := _rng.randf_range(-0.14, 0.14)
-					var wave_t := ((9.8 - z_cur) / 19.4) * 0.28 if sx < 0.0 else 0.72 + ((z_cur + 9.6) / 19.4) * 0.28
+					var wave_t := ((z_max - z_cur) / maxf(z_max - z_min, 1.0)) * 0.28 if sx < 0.0 else 0.72 + ((z_cur - z_min) / maxf(z_max - z_min, 1.0)) * 0.28
 					var bias := 0 if z_cur > 0.0 else 1
-					var prop := _rng.randf() < 0.42
+					var prop := _rng.randf() < 0.36
 					_add_spectator(
 						Vector3(sx_pos + _rng.randf_range(-0.05, 0.05), seat_y, z_cur + jz),
 						face_yaw + _rng.randf_range(-0.22, 0.22),
-						_rng.randf_range(0.92, 1.08),
+						_rng.randf_range(0.90, 1.04),
 						bias,
 						prop,
 						wave_t
 					)
-				z_cur += _rng.randf_range(1.05, 1.32)
+				z_cur += _rng.randf_range(1.15, 1.44)
 
-	# C. Standing court-side superfans right inside the apron / corners (never overlapping benches or ref stand!)
-	for sx: float in [-1.0, 1.0]:
-		var z_stand := -8.4
-		while z_stand <= 5.6:
-			var blocked_ref := sx < 0.0 and absf(z_stand) < 2.2
-			var blocked_bench := sx > 0.0 and (absf(z_stand - 3.5) < 2.3 or absf(z_stand + 3.5) < 2.3)
-			if not blocked_ref and not blocked_bench and _rng.randf() < 0.74:
-				var stand_x := sx * (perim_x - 0.72 - _rng.randf_range(0.0, 0.32))
-				var face_yaw := -sx * PI * 0.5
-				var wave_t := 0.12 if sx < 0.0 else 0.88
-				_add_spectator(
-					Vector3(stand_x, 0.0, z_stand + _rng.randf_range(-0.2, 0.2)),
-					face_yaw + _rng.randf_range(-0.25, 0.25),
-					_rng.randf_range(0.95, 1.08),
-					0 if z_stand > 0.0 else 1,
-					_rng.randf() < 0.55,
-					wave_t
-				)
-			z_stand += 1.55
-
-	# Far corner standing fans outside opponent silhouette lane
-	for cx: float in [-6.8, -5.6, 5.6, 6.8]:
-		_add_spectator(
-			Vector3(cx, 0.0, _far_sign * (perim_z - 0.70) + _rng.randf_range(-0.15, 0.15)),
-			far_yaw + _rng.randf_range(-0.22, 0.22),
-			_rng.randf_range(0.95, 1.06),
-			0 if cx < 0.0 else 1,
-			_rng.randf() < 0.55,
-			0.35 if cx < 0.0 else 0.65
-		)
-
-	# D. Teammates / coaches sitting & cheering on the two side benches!
+	# C. Teammates / coaches seated neatly on the two side benches (tucked near the outer edge!)
+	var bench_x := hw + 3.97
 	for sz: float in [-hl * 0.52, hl * 0.52]:
 		for off_z: float in [-0.55, 0.45]:
 			_add_spectator(
-				Vector3(hw + 1.87, 0.42, sz + off_z),
+				Vector3(bench_x, 0.42, sz + off_z),
 				-PI * 0.5 + _rng.randf_range(-0.15, 0.15),
-				0.96,
+				0.94,
 				0 if sz > 0.0 else 1,
 				true,
 				0.82
@@ -463,15 +439,20 @@ func _build_multimeshes() -> void:
 		prop_mat = _make_crowd_mat(false, 0.012)
 	_mm_props = _create_mm_node(stick_mesh, _prop_indices.size() * 2, prop_mat, "CrowdCheerSticks")
 
-	# Assign diverse, lively per-spectator colors!
+	# Assign diverse per-spectator colors (gently dimmed in darkened indoor stands so center court pops!)
+	var dim := 0.62 if _is_indoor_clean else 1.0
 	var skin_colors: Array[Color] = []
 	var hair_colors: Array[Color] = []
 	for i: int in range(_count):
 		var bias := _team_bias[i]
-		var skin := SKIN_PALETTE[_rng.randi_range(0, SKIN_PALETTE.size() - 1)]
-		var hair := Color(0.14, 0.18, 0.30) if bias == 2 else HAIR_PALETTE[_rng.randi_range(0, HAIR_PALETTE.size() - 1)]
-		var shirt := Color(0.16, 0.22, 0.36) if bias == 2 else SHIRT_PALETTE[_rng.randi_range(0, SHIRT_PALETTE.size() - 1)]
-		var shoe := Color(0.14, 0.16, 0.22) if _rng.randf() < 0.5 else Color(0.96, 0.96, 0.98)
+		var skin := SKIN_PALETTE[_rng.randi_range(0, SKIN_PALETTE.size() - 1)] * dim
+		var hair := (Color(0.14, 0.18, 0.30) if bias == 2 else HAIR_PALETTE[_rng.randi_range(0, HAIR_PALETTE.size() - 1)]) * dim
+		var shirt := (Color(0.16, 0.22, 0.36) if bias == 2 else SHIRT_PALETTE[_rng.randi_range(0, SHIRT_PALETTE.size() - 1)]) * dim
+		var shoe := (Color(0.14, 0.16, 0.22) if _rng.randf() < 0.5 else Color(0.96, 0.96, 0.98)) * dim
+		skin.a = 1.0
+		hair.a = 1.0
+		shirt.a = 1.0
+		shoe.a = 1.0
 		skin_colors.append(skin)
 		hair_colors.append(hair)
 

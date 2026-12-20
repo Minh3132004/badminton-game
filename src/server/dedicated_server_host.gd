@@ -13,7 +13,7 @@ func _ready() -> void:
 	if env_port != "":
 		_port = int(env_port)
 	var env_mode := OS.get_environment("BADMINTON_SERVER_MODE")
-	var mode_id := env_mode if (env_mode == "1v1" or env_mode == "2v2") else "1v1"
+	var mode_id := env_mode if (env_mode == "1v1" or env_mode == "2v2" or env_mode == "2v2_coop") else "1v1"
 	var env_court := OS.get_environment("BADMINTON_SERVER_COURT")
 	var court_id := env_court if env_court != "" else "cyber_dome"
 

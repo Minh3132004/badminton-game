@@ -4,19 +4,19 @@
 
 [resource]
 script = ExtResource("1")
-gravity = 14.5
-shuttle_drag_x = 1.45
-shuttle_drag_y = 1.35
+gravity = 12.8
+shuttle_drag_x = 1.52
+shuttle_drag_y = 1.40
 shuttle_radius = 0.14
 net_height = 1.55
 net_thickness = 0.12
-move_speed = 9.0
-sprint_mult = 1.32
-jump_velocity = 8.95
-player_gravity = 23.5
+move_speed = 6.45
+sprint_mult = 1.20
+jump_velocity = 7.95
+player_gravity = 21.0
 stand_hit_reach_x = 1.75
 stand_hit_reach_y = 2.05
 air_hit_reach = 2.15
-hit_cooldown = 0.22
-hit_buffer_window = 0.16
-hitstop_smash = 0.052
+hit_cooldown = 0.30
+hit_buffer_window = 0.18
+hitstop_smash = 0.038

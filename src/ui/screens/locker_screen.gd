@@ -8,6 +8,9 @@ var _active_tab: String = "outfits"
 var _coins_lbl: Label
 var _grid: GridContainer
 var _tab_buttons: Dictionary = {}
+var _hero_info_panel: PanelContainer
+var _hero_info_title: Label
+var _hero_info_desc: Label
 
 
 func _ready() -> void:
@@ -55,16 +58,41 @@ func _build_layout() -> void:
 
 	var back_row := HBoxContainer.new()
 	left_col.add_child(back_row)
-	var back_btn := UIPalette.make_button("←", &"light", Vector2(54.0, 42.0), 20)
+	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(104.0, 40.0), 13)
 	back_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_return_to_title.emit()
 	)
 	back_row.add_child(back_btn)
 
+	var left_sp := Control.new()
+	left_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_col.add_child(left_sp)
+
+	# Clean Floating Skill Info Card at bottom-left under the 3D Hero (keeps right grid cards super airy!)
+	_hero_info_panel = PanelContainer.new()
+	_hero_info_panel.custom_minimum_size = Vector2(360.0, 0.0)
+	_hero_info_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_hero_info_panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.22, 0.88, 1.0, 0.34), 16))
+	left_col.add_child(_hero_info_panel)
+	var hp_pad := MarginContainer.new()
+	hp_pad.add_theme_constant_override("margin_left", 16)
+	hp_pad.add_theme_constant_override("margin_right", 16)
+	hp_pad.add_theme_constant_override("margin_top", 10)
+	hp_pad.add_theme_constant_override("margin_bottom", 10)
+	_hero_info_panel.add_child(hp_pad)
+	var hp_v := VBoxContainer.new()
+	hp_v.add_theme_constant_override("separation", 4)
+	hp_pad.add_child(hp_v)
+	_hero_info_title = UIPalette.make_label("Sunny Yuna  •  🔥 SOLAR METEOR", 13, UIPalette.ACCENT_GOLD, &"extrabold")
+	_hero_info_desc = UIPalette.make_label("", 11, UIPalette.TEXT_MUTED, &"medium")
+	_hero_info_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hp_v.add_child(_hero_info_title)
+	hp_v.add_child(_hero_info_desc)
+
 	var drawer := PanelContainer.new()
-	drawer.custom_minimum_size = Vector2(610.0, 0.0)
-	drawer.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.22), 22))
+	drawer.custom_minimum_size = Vector2(590.0, 0.0)
+	drawer.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.16), 22))
 	split.add_child(drawer)
 
 	var dpad := MarginContainer.new()
@@ -80,19 +108,19 @@ func _build_layout() -> void:
 
 	var header := HBoxContainer.new()
 	vbox.add_child(header)
-	header.add_child(UIPalette.make_label("TỦ ĐỒ & TUYỆT KỸ", 24, UIPalette.TEXT_PRIMARY, &"extrabold"))
+	header.add_child(UIPalette.make_label("TỦ ĐỒ", 24, UIPalette.TEXT_PRIMARY, &"extrabold"))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(sp)
-	_coins_lbl = UIPalette.make_label("800 XU", 18, UIPalette.ACCENT_AMBER, &"extrabold")
+	_coins_lbl = UIPalette.make_label("800 XU", 16, UIPalette.ACCENT_GOLD, &"extrabold")
 	header.add_child(_coins_lbl)
 
 	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 10)
+	tab_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(tab_row)
-	for t in [["outfits", "NHÂN VẬT (10)"], ["rackets", "VỢT (8)"], ["courts", "SÂN (6)"]]:
+	for t in [["outfits", "NHÂN VẬT"], ["rackets", "VỢT"], ["courts", "SÂN ĐẤU"]]:
 		var cat: String = t[0]
-		var b := UIPalette.make_button(str(t[1]), &"glass", Vector2(140.0, 40.0), 14)
+		var b := UIPalette.make_button(str(t[1]), &"glass", Vector2(120.0, 38.0), 13)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func() -> void:
 			GameBus.ui_clicked.emit()
@@ -129,7 +157,15 @@ func _refresh() -> void:
 
 	for cat: String in _tab_buttons.keys():
 		var b: Button = _tab_buttons[cat]
-		b.modulate = Color(1.0, 1.0, 1.0) if cat == _active_tab else Color(0.65, 0.72, 0.80)
+		UIPalette.apply_toggle_style(b, cat == _active_tab, UIPalette.ACCENT_CYAN)
+
+	if _hero_info_panel != null:
+		_hero_info_panel.visible = _active_tab == "outfits"
+		if _hero_info_panel.visible:
+			var sk_eq := HeroSkillDB.get_skill_for_outfit(ProfileStore.get_equipped_outfit_id())
+			_hero_info_title.text = "%s  •  %s" % [str(sk_eq["hero_name"]), str(sk_eq["badge"])]
+			_hero_info_title.add_theme_color_override("font_color", sk_eq["accent_color"] as Color)
+			_hero_info_desc.text = str(sk_eq.get("short_desc", ""))
 
 	for c in _grid.get_children():
 		c.queue_free()
@@ -158,8 +194,8 @@ func _refresh() -> void:
 func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Control:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.custom_minimum_size = Vector2(265.0, 260.0 if _active_tab == "outfits" else 226.0)
-	panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(UIPalette.ACCENT_MINT if is_equipped else Color(1.0, 1.0, 1.0, 0.16), 16))
+	panel.custom_minimum_size = Vector2(256.0, 224.0)
+	panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(UIPalette.ACCENT_MINT if is_equipped else Color(1.0, 1.0, 1.0, 0.14), 16))
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 12)
@@ -173,7 +209,7 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 	pad.add_child(vbox)
 
 	var preview := TextureRect.new()
-	preview.custom_minimum_size = Vector2(0.0, 118.0)
+	preview.custom_minimum_size = Vector2(0.0, 114.0)
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var tp := str(item.get("preview_texture", ""))
@@ -189,16 +225,9 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 
 	if _active_tab == "outfits":
 		var sk := HeroSkillDB.get_skill_for_outfit(item_id)
-		var role_lbl := UIPalette.make_label("%s  •  %s" % [rarity, str(sk.get("role_tag", ""))], 10, rarity_col, &"extrabold")
-		role_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vbox.add_child(role_lbl)
 		var sk_lbl := UIPalette.make_label(str(sk["badge"]), 11, sk["accent_color"] as Color, &"extrabold")
 		sk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vbox.add_child(sk_lbl)
-		var desc_lbl := UIPalette.make_label(str(sk["short_desc"]), 10, UIPalette.TEXT_MUTED, &"medium")
-		desc_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		vbox.add_child(desc_lbl)
 	else:
 		var r_lbl := UIPalette.make_label(rarity, 10, rarity_col, &"extrabold")
 		r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -206,14 +235,21 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 
 	var owned := ProfileStore.owns_item(_active_tab, item_id)
 	var price := int(item.get("price_coins", 0))
-	var variant := &"mint" if is_equipped else (&"primary" if owned else &"amber")
-	var btn_text := "ĐANG DÙNG" if is_equipped else ("CHỌN" if owned else "%d XU" % price)
-	var btn := UIPalette.make_button(btn_text, variant, Vector2(0.0, 36.0), 13)
-	btn.disabled = is_equipped or (not owned and int(ProfileStore.data.get("coins", 0)) < price)
-	var cat_copy := _active_tab
-	btn.pressed.connect(func() -> void:
-		GameBus.ui_clicked.emit()
-		ProfileStore.unlock_and_equip(cat_copy, item_id, price)
-	)
-	vbox.add_child(btn)
+	if is_equipped:
+		var eq_btn := UIPalette.make_button("✓ ĐANG DÙNG", &"glass", Vector2(0.0, 36.0), 12)
+		eq_btn.disabled = true
+		eq_btn.add_theme_stylebox_override("disabled", UIPalette.make_equipped_badge_style())
+		eq_btn.add_theme_color_override("font_disabled_color", UIPalette.ACCENT_MINT)
+		vbox.add_child(eq_btn)
+	else:
+		var variant := &"primary" if owned else &"amber"
+		var btn_text := "CHỌN" if owned else "%d XU" % price
+		var btn := UIPalette.make_button(btn_text, variant, Vector2(0.0, 36.0), 13)
+		btn.disabled = not owned and int(ProfileStore.data.get("coins", 0)) < price
+		var cat_copy := _active_tab
+		btn.pressed.connect(func() -> void:
+			GameBus.ui_clicked.emit()
+			ProfileStore.unlock_and_equip(cat_copy, item_id, price)
+		)
+		vbox.add_child(btn)
 	return panel

@@ -39,19 +39,25 @@ func set_framing(mode: StringName) -> void:
 
 func _snap_framing() -> void:
 	if _hero != null:
+		_hero.visible = _mode != &"arena"
 		if _mode == &"locker":
 			_hero.position = Vector3(-1.15, 0.0, 2.55)
 			_hero.rotation.y = PI + 0.24
 		else:
-			_hero.position = Vector3(1.18, 0.0, 2.55)
+			_hero.position = Vector3(1.22, 0.0, 2.45)
 			_hero.rotation.y = PI - 0.24
+	if _shuttle != null:
+		_shuttle.visible = _mode != &"arena"
 	if _camera != null:
 		if _mode == &"locker":
-			_camera.global_position = Vector3(0.05, 1.22, 5.85)
-			_camera.look_at(Vector3(-0.30, 0.72, 2.55), Vector3.UP)
+			_camera.global_position = Vector3(0.05, 1.28, 5.85)
+			_camera.look_at(Vector3(-0.32, 0.72, 2.55), Vector3.UP)
+		elif _mode == &"arena":
+			_camera.global_position = Vector3(0.0, 9.8, 14.8)
+			_camera.look_at(Vector3(0.0, 0.4, -0.5), Vector3.UP)
 		else:
-			_camera.global_position = Vector3(-0.35, 1.48, 6.70)
-			_camera.look_at(Vector3(0.50, 1.55, 0.60), Vector3.UP)
+			_camera.global_position = Vector3(-0.35, 1.62, 6.85)
+			_camera.look_at(Vector3(0.50, 1.12, 0.90), Vector3.UP)
 
 
 func refresh_loadout() -> void:
@@ -144,11 +150,12 @@ func _apply_sky(cid: String, court_cfg: Dictionary) -> void:
 		env.glow_intensity = 0.50
 		_sun.light_color = Color(1.0, 0.90, 0.76)
 	else:
-		sm.sky_top_color = Color(0.22, 0.54, 0.94)
-		sm.sky_horizon_color = Color(0.76, 0.89, 0.98)
-		env.fog_light_color = Color(0.76, 0.86, 0.96)
-		env.fog_density = 0.005
-		env.glow_intensity = 0.48
+		# Dark indoor stadium ceiling matching the unified clean indoor hall!
+		sm.sky_top_color = Color(0.045, 0.065, 0.105)
+		sm.sky_horizon_color = Color(0.085, 0.115, 0.165)
+		env.fog_light_color = Color(0.075, 0.105, 0.155)
+		env.fog_density = 0.0032
+		env.glow_intensity = 0.40
 		_sun.light_color = Color(1.0, 0.97, 0.92)
 	env.ambient_light_energy = float(court_cfg.get("ambient_energy", 0.44))
 	_sun.light_energy = float(court_cfg.get("sun_energy", 0.88))
@@ -156,12 +163,20 @@ func _apply_sky(cid: String, court_cfg: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _mode == &"arena":
+		if _court != null:
+			_court.step_arena(delta, Vector3(0.0, 1.5, 0.0), 0)
+		var acam := Vector3(sin(_time * 0.22) * 1.1, 9.8, 14.8)
+		_camera.global_position = _camera.global_position.lerp(acam, 1.0 - exp(-4.0 * delta))
+		_camera.look_at(Vector3(0.0, 0.4, -0.5), Vector3.UP)
+		return
+
 	if _hero != null:
 		if _mode == &"locker":
 			_hero.position.x = lerpf(_hero.position.x, -1.15, 1.0 - exp(-8.0 * delta))
 			_hero.rotation.y = PI + 0.24 + sin(_time * 0.65) * 0.24
 		else:
-			_hero.position.x = lerpf(_hero.position.x, 1.18, 1.0 - exp(-8.0 * delta))
+			_hero.position.x = lerpf(_hero.position.x, 1.22, 1.0 - exp(-8.0 * delta))
 			_hero.rotation.y = PI - 0.24 + sin(_time * 0.55) * 0.16
 
 		var sp := _hero.position + Vector3(0.56, 1.12 + absf(sin(_time * 3.0)) * 0.26, 0.10)
@@ -170,7 +185,7 @@ func _process(delta: float) -> void:
 		if _court != null:
 			_court.step_arena(delta, sp, 1)
 
-	var desired_cam := Vector3(0.05, 1.22, 5.85) if _mode == &"locker" else Vector3(-0.35 + sin(_time * 0.30) * 0.18, 1.48, 6.70)
-	var desired_look := Vector3(-0.30, 0.72, 2.55) if _mode == &"locker" else Vector3(0.50, 1.55, 0.60)
+	var desired_cam := Vector3(0.05, 1.28, 5.85) if _mode == &"locker" else Vector3(-0.35 + sin(_time * 0.30) * 0.16, 1.62, 6.85)
+	var desired_look := Vector3(-0.32, 0.72, 2.55) if _mode == &"locker" else Vector3(0.50, 1.12, 0.90)
 	_camera.global_position = _camera.global_position.lerp(desired_cam, 1.0 - exp(-6.0 * delta))
 	_camera.look_at(desired_look, Vector3.UP)

@@ -13,11 +13,10 @@ var _avatar_tex: TextureRect
 var _player_lbl: Label
 var _coins_lbl: Label
 var _arena_pill_btn: Button
+var _season_tag: Label
 var _hero_portrait: TextureRect
 var _hero_name_lbl: Label
 var _hero_skill_lbl: Label
-var _stage_title_lbl: Label
-var _stage_sub_lbl: Label
 var _diff_buttons: Dictionary = {}
 var _pts_buttons: Dictionary = {}
 var _settings_btn: Button
@@ -81,13 +80,13 @@ func _build_layout() -> void:
 	root_v.add_theme_constant_override("separation", 10)
 	margin.add_child(root_v)
 
-	# --- 1. Luxury Clean Top Header Bar ---
+	# Clean Top Header Bar (Profile Pill left · Arena Switcher + Settings right — zero version badge clutter!)
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	root_v.add_child(top_bar)
 
 	var profile_pill := PanelContainer.new()
-	profile_pill.add_theme_stylebox_override("panel", UIPalette.make_pill_box(Color(0.055, 0.092, 0.175, 0.86), Color(1.0, 0.84, 0.42, 0.42), 18))
+	profile_pill.add_theme_stylebox_override("panel", UIPalette.make_pill_box(Color(0.048, 0.078, 0.145, 0.88), Color(1.0, 1.0, 1.0, 0.16), 18))
 	top_bar.add_child(profile_pill)
 
 	var p_row := HBoxContainer.new()
@@ -119,25 +118,12 @@ func _build_layout() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(spacer)
 
-	# Interactive Live Stage Switcher Pill (defaults to Christmas Concert Dome — 1 click to cycle all 6 arenas!)
-	_arena_pill_btn = UIPalette.make_button("🎄 CHRISTMAS CONCERT ↻", &"festive", Vector2(210.0, 38.0), 12)
+	# Sleek Live Stage Switcher Pill (1 click to cycle all 6 arenas!)
+	_arena_pill_btn = UIPalette.make_button("🏟️ BWF MAPLE ARENA ↻", &"glass", Vector2(204.0, 38.0), 12)
 	_arena_pill_btn.pressed.connect(_cycle_arena)
 	top_bar.add_child(_arena_pill_btn)
 
-	var ver_pill := PanelContainer.new()
-	ver_pill.add_theme_stylebox_override("panel", UIPalette.make_pill_box(Color(0.055, 0.092, 0.175, 0.86), Color(1.0, 0.84, 0.42, 0.40), 12))
-	top_bar.add_child(ver_pill)
-	var v_pad := MarginContainer.new()
-	v_pad.add_theme_constant_override("margin_left", 10)
-	v_pad.add_theme_constant_override("margin_right", 10)
-	v_pad.add_theme_constant_override("margin_top", 6)
-	v_pad.add_theme_constant_override("margin_bottom", 6)
-	ver_pill.add_child(v_pad)
-	var ver_lbl := UIPalette.make_label("v2.4", 11, UIPalette.ACCENT_GOLD, &"extrabold")
-	ver_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	v_pad.add_child(ver_lbl)
-
-	_settings_btn = UIPalette.make_button("⚙ CÀI ĐẶT", &"glass", Vector2(122.0, 38.0), 12)
+	_settings_btn = UIPalette.make_button("⚙ CÀI ĐẶT", &"glass", Vector2(118.0, 38.0), 12)
 	_settings_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		if _settings_modal != null:
@@ -145,19 +131,19 @@ func _build_layout() -> void:
 	)
 	top_bar.add_child(_settings_btn)
 
-	# --- 2. Main Lobby Content (Clean Left Play Card + Wide Open 3D Concert Stage Right) ---
+	# --- 2. Main Lobby Content (Refined Left Play Card + 100% Unobstructed 3D Athlete Showcase Right!) ---
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_v.add_child(body)
 
 	var left_col := VBoxContainer.new()
-	left_col.custom_minimum_size = Vector2(400.0, 0.0)
+	left_col.custom_minimum_size = Vector2(392.0, 0.0)
 	left_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	left_col.add_theme_constant_override("separation", 10)
 	body.add_child(left_col)
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 0.84, 0.42, 0.42), 24))
+	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.18), 24))
 	left_col.add_child(card)
 
 	var pad := MarginContainer.new()
@@ -171,10 +157,10 @@ func _build_layout() -> void:
 	vbox.add_theme_constant_override("separation", 11)
 	pad.add_child(vbox)
 
-	# Festive Luxury Season Eyebrow + Crisp Title Wordmark
-	var season_tag := UIPalette.make_label("✦  WINTER CHRISTMAS CONCERT  •  EDITION  ✦", 10, UIPalette.ACCENT_GOLD, &"extrabold")
-	season_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(season_tag)
+	# Dynamic Eyebrow + Crisp Title Wordmark
+	_season_tag = UIPalette.make_label("PRO BADMINTON ARENA", 10, UIPalette.ACCENT_CYAN, &"extrabold")
+	_season_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vbox.add_child(_season_tag)
 
 	var title := UIPalette.make_label("BADMINTON PRO", 36, UIPalette.TEXT_PRIMARY, &"extrabold")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -182,16 +168,16 @@ func _build_layout() -> void:
 	title.add_theme_constant_override("shadow_offset_y", 4)
 	vbox.add_child(title)
 
-	var gold_rule_wrap := CenterContainer.new()
-	vbox.add_child(gold_rule_wrap)
-	var gold_rule := ColorRect.new()
-	gold_rule.custom_minimum_size = Vector2(96.0, 2.0)
-	gold_rule.color = Color(1.0, 0.82, 0.36, 0.72)
-	gold_rule_wrap.add_child(gold_rule)
+	var rule_wrap := CenterContainer.new()
+	vbox.add_child(rule_wrap)
+	var accent_rule := ColorRect.new()
+	accent_rule.custom_minimum_size = Vector2(72.0, 2.0)
+	accent_rule.color = Color(0.22, 0.88, 1.0, 0.65)
+	rule_wrap.add_child(accent_rule)
 
-	# Clean Hero + Portrait + Ultimate Skill Selector right on the Title Card!
+	# Clean Hero Selector (Portrait + Name + Skill Badge only — zero noisy brackets/numbers!)
 	var hero_bar := PanelContainer.new()
-	hero_bar.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.12, 0.22, 0.88), Color(1.0, 0.82, 0.36, 0.45), 14))
+	hero_bar.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.115, 0.21, 0.88), Color(1.0, 1.0, 1.0, 0.16), 14))
 	vbox.add_child(hero_bar)
 	var hb_pad := MarginContainer.new()
 	hb_pad.add_theme_constant_override("margin_left", 8)
@@ -200,7 +186,7 @@ func _build_layout() -> void:
 	hb_pad.add_theme_constant_override("margin_bottom", 7)
 	hero_bar.add_child(hb_pad)
 	var hb_row := HBoxContainer.new()
-	hb_row.add_theme_constant_override("separation", 8)
+	hb_row.add_theme_constant_override("separation", 10)
 	hb_pad.add_child(hb_row)
 
 	var prev_h := UIPalette.make_button("◀", &"glass", Vector2(34.0, 42.0), 13)
@@ -218,8 +204,8 @@ func _build_layout() -> void:
 	h_info.alignment = BoxContainer.ALIGNMENT_CENTER
 	h_info.add_theme_constant_override("separation", 2)
 	hb_row.add_child(h_info)
-	_hero_name_lbl = UIPalette.make_label("Sunny Yuna", 14, UIPalette.TEXT_PRIMARY, &"extrabold")
-	_hero_skill_lbl = UIPalette.make_label("⚡ SOLAR METEOR", 11, UIPalette.ACCENT_GOLD, &"extrabold")
+	_hero_name_lbl = UIPalette.make_label("Sunny Yuna", 15, UIPalette.TEXT_PRIMARY, &"extrabold")
+	_hero_skill_lbl = UIPalette.make_label("🔥 SOLAR METEOR", 11, UIPalette.ACCENT_GOLD, &"extrabold")
 	h_info.add_child(_hero_name_lbl)
 	h_info.add_child(_hero_skill_lbl)
 
@@ -227,13 +213,13 @@ func _build_layout() -> void:
 	next_h.pressed.connect(func() -> void: _cycle_hero(1))
 	hb_row.add_child(next_h)
 
-	# Compact Match Config Pills (AI Difficulty & BWF Match Points)
+	# Crisp Active-Highlight Match Config Pills (AI Difficulty & Match Points)
 	var diff_row := HBoxContainer.new()
 	diff_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(diff_row)
 	for d_cfg in [["easy", "AI DỄ"], ["normal", "AI CHUẨN"], ["pro", "CAO THỦ"]]:
 		var did: String = d_cfg[0]
-		var db := UIPalette.make_button(str(d_cfg[1]), &"glass", Vector2(0.0, 31.0), 11)
+		var db := UIPalette.make_button(str(d_cfg[1]), &"glass", Vector2(0.0, 32.0), 11)
 		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		db.pressed.connect(func() -> void:
 			GameBus.ui_clicked.emit()
@@ -247,9 +233,9 @@ func _build_layout() -> void:
 	var pts_row := HBoxContainer.new()
 	pts_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(pts_row)
-	for p_cfg in [[7, "7 ĐIỂM"], [11, "11 ĐIỂM"], [21, "21Đ BWF"]]:
+	for p_cfg in [[7, "7 ĐIỂM"], [11, "11 ĐIỂM"], [21, "21 ĐIỂM"]]:
 		var pval: int = int(p_cfg[0])
-		var pb := UIPalette.make_button(str(p_cfg[1]), &"glass", Vector2(0.0, 29.0), 11)
+		var pb := UIPalette.make_button(str(p_cfg[1]), &"glass", Vector2(0.0, 30.0), 11)
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pb.pressed.connect(func() -> void:
 			GameBus.ui_clicked.emit()
@@ -260,7 +246,7 @@ func _build_layout() -> void:
 		pts_row.add_child(pb)
 		_pts_buttons[pval] = pb
 
-	# High-Impact Primary Mode CTAs (1v1 Sapphire + 2v2 Festive Crimson-Gold!)
+	# Clear Visual Hierarchy: ONLY the 2 Primary Play CTAs carry bold solid accent fills!
 	var mode_row := HBoxContainer.new()
 	mode_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(mode_row)
@@ -270,16 +256,17 @@ func _build_layout() -> void:
 	btn_1v1.pressed.connect(func() -> void: _launch_mode(&"1v1"))
 	mode_row.add_child(btn_1v1)
 
-	var btn_2v2 := UIPalette.make_button("2v2 ĐÔI", &"festive", Vector2(140.0, 54.0), 19)
+	var btn_2v2 := UIPalette.make_button("2v2 ĐÔI", &"mint", Vector2(140.0, 54.0), 19)
 	btn_2v2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_2v2.pressed.connect(func() -> void: _launch_mode(&"2v2"))
 	mode_row.add_child(btn_2v2)
 
+	# Secondary Actions: Harmonious Dark Glass (no competing rainbow button clash!)
 	var mid_row := HBoxContainer.new()
 	mid_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(mid_row)
 
-	var practice_btn := UIPalette.make_button("TẬP LUYỆN", &"mint", Vector2(0.0, 44.0), 14)
+	var practice_btn := UIPalette.make_button("🎯 TẬP LUYỆN", &"glass", Vector2(0.0, 42.0), 13)
 	practice_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	practice_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
@@ -287,7 +274,7 @@ func _build_layout() -> void:
 	)
 	mid_row.add_child(practice_btn)
 
-	var locker_btn := UIPalette.make_button("TỦ ĐỒ (6 SÂN)", &"gold", Vector2(0.0, 44.0), 14)
+	var locker_btn := UIPalette.make_button("👕 TỦ ĐỒ", &"glass", Vector2(0.0, 42.0), 13)
 	locker_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	locker_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
@@ -298,7 +285,7 @@ func _build_layout() -> void:
 	# Sleek divider line
 	var sep := ColorRect.new()
 	sep.custom_minimum_size = Vector2(0.0, 1.0)
-	sep.color = Color(1.0, 0.88, 0.56, 0.18)
+	sep.color = Color(1.0, 1.0, 1.0, 0.12)
 	vbox.add_child(sep)
 
 	# --- 3. Compact Feature Dock ---
@@ -306,18 +293,18 @@ func _build_layout() -> void:
 	dock.add_theme_constant_override("separation", 8)
 	vbox.add_child(dock)
 
-	var lb_btn := _make_dock_tile("XẾP HẠNG", "LIVE • THÀNH TÍCH", UIPalette.ACCENT_MINT, false)
+	var lb_btn := _make_dock_tile("XẾP HẠNG", "Thành tích", UIPalette.ACCENT_MINT, false)
 	lb_btn.pressed.connect(_open_leaderboard)
 	dock.add_child(lb_btn)
 
-	var cup_btn := _make_dock_tile("GIẢI ĐẤU", "CÚP 8 ĐẤU THỦ", UIPalette.ACCENT_GOLD, false)
+	var cup_btn := _make_dock_tile("GIẢI ĐẤU", "Cúp 8 đội", UIPalette.ACCENT_GOLD, false)
 	cup_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_open_tournament.emit()
 	)
 	dock.add_child(cup_btn)
 
-	var pvp_btn := _make_dock_tile("ONLINE", "TOÀN CẦU · PvP", UIPalette.ACCENT_CYAN, false)
+	var pvp_btn := _make_dock_tile("ONLINE", "Đấu PvP", UIPalette.ACCENT_CYAN, false)
 	pvp_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_open_online_lobby.emit()
@@ -341,44 +328,11 @@ func _build_layout() -> void:
 	_notice_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	n_pad.add_child(_notice_lbl)
 
-	# Wide-Open Right Side: Minimalist Floating Stage Caption at bottom-right (lets 3D Christmas Concert Stage shine!)
-	var right_col := VBoxContainer.new()
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.alignment = BoxContainer.ALIGNMENT_END
-	right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	body.add_child(right_col)
-
-	var stage_row := HBoxContainer.new()
-	stage_row.alignment = BoxContainer.ALIGNMENT_END
-	stage_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	right_col.add_child(stage_row)
-
-	var stage_pill := PanelContainer.new()
-	stage_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage_pill.add_theme_stylebox_override("panel", UIPalette.make_pill_box(Color(0.045, 0.075, 0.155, 0.72), Color(1.0, 0.84, 0.42, 0.38), 16))
-	stage_row.add_child(stage_pill)
-
-	var sp_pad := MarginContainer.new()
-	sp_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sp_pad.add_theme_constant_override("margin_left", 16)
-	sp_pad.add_theme_constant_override("margin_right", 16)
-	sp_pad.add_theme_constant_override("margin_top", 9)
-	sp_pad.add_theme_constant_override("margin_bottom", 9)
-	stage_pill.add_child(sp_pad)
-
-	var sp_v := VBoxContainer.new()
-	sp_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sp_v.add_theme_constant_override("separation", 2)
-	sp_pad.add_child(sp_v)
-
-	_stage_title_lbl = UIPalette.make_label("🎄 CHRISTMAS CONCERT DOME  •  LIVE", 13, UIPalette.ACCENT_GOLD, &"extrabold")
-	_stage_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_stage_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stage_sub_lbl = UIPalette.make_label("Sân khấu Giáng Sinh 3D · Đèn rọi & Tuyết rơi 60 FPS", 11, UIPalette.TEXT_MUTED, &"medium")
-	_stage_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_stage_sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sp_v.add_child(_stage_title_lbl)
-	sp_v.add_child(_stage_sub_lbl)
+	# Right Side stays 100% open & clean so the 3D Hero, Racket, and Arena shine unobstructed!
+	var right_spacer := Control.new()
+	right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(right_spacer)
 
 	# --- 4. Live Leaderboard Overlay Modal (Hidden until clicked) ---
 	_build_leaderboard_modal()
@@ -513,10 +467,10 @@ func _open_leaderboard() -> void:
 func _switch_lb_mode(mode_id: String) -> void:
 	GameBus.ui_clicked.emit()
 	_lb_mode = mode_id
-	_lb_tab_1v1.modulate = Color(1.0, 1.0, 1.0) if mode_id == "1v1" else Color(0.70, 0.76, 0.85)
-	_lb_tab_2v2.modulate = Color(1.0, 1.0, 1.0) if mode_id == "2v2" else Color(0.70, 0.76, 0.85)
+	UIPalette.apply_toggle_style(_lb_tab_1v1, mode_id == "1v1", UIPalette.ACCENT_CYAN)
+	UIPalette.apply_toggle_style(_lb_tab_2v2, mode_id == "2v2", UIPalette.ACCENT_MINT)
 	if _lb_tab_ach != null:
-		_lb_tab_ach.modulate = Color(1.0, 1.0, 1.0) if mode_id == "achievements" else Color(0.70, 0.76, 0.85)
+		UIPalette.apply_toggle_style(_lb_tab_ach, mode_id == "achievements", UIPalette.ACCENT_GOLD)
 	if mode_id == "achievements":
 		_render_achievements_tab()
 	else:
@@ -715,7 +669,6 @@ func _refresh_header() -> void:
 		_coins_lbl.text = "%d XU" % int(ProfileStore.data.get("coins", 600))
 	var eq_oid := ProfileStore.get_equipped_outfit_id()
 	var sk := HeroSkillDB.get_skill_for_outfit(eq_oid)
-	var h_idx := HeroSkillDB.HERO_ORDER.find(eq_oid) + 1
 	var p_path := str(sk.get("portrait", ""))
 	if p_path != "" and ResourceLoader.exists(p_path):
 		var ptex := load(p_path) as Texture2D
@@ -724,32 +677,31 @@ func _refresh_header() -> void:
 		if _avatar_tex != null:
 			_avatar_tex.texture = ptex
 	if _hero_name_lbl != null:
-		_hero_name_lbl.text = "[%d/%d] %s %s" % [h_idx, HeroSkillDB.HERO_ORDER.size(), str(sk["hero_name"]), str(sk.get("number", ""))]
+		_hero_name_lbl.text = str(sk["hero_name"])
 	if _hero_skill_lbl != null:
-		_hero_skill_lbl.text = "%s  •  %s" % [str(sk.get("role_tag", "")), str(sk["badge"])]
+		_hero_skill_lbl.text = str(sk["badge"])
 		_hero_skill_lbl.add_theme_color_override("font_color", sk["accent_color"] as Color)
 	var cid := ProfileStore.get_equipped_court_id()
 	var is_xmas := cid == "christmas_concert"
 	var c_cfg := CatalogDB.get_court(cid)
-	var c_name := str(c_cfg.get("display_name", "Christmas Concert Dome"))
+	var c_name := str(c_cfg.get("display_name", "BWF Maple Arena"))
 	if _snow_overlay != null:
 		_snow_overlay.set_festive_enabled(is_xmas)
+	if _season_tag != null:
+		_season_tag.text = "✦ WINTER CHRISTMAS CONCERT ✦" if is_xmas else "PRO BADMINTON ARENA"
+		_season_tag.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD if is_xmas else UIPalette.ACCENT_CYAN)
 	if _arena_pill_btn != null:
-		_arena_pill_btn.text = "🎄 CHRISTMAS CONCERT ↻" if is_xmas else ("🏟️ " + c_name.to_upper() + " ↻")
-	if _stage_title_lbl != null:
-		_stage_title_lbl.text = ("🎄 %s  •  LIVE CONCERT" % c_name.to_upper()) if is_xmas else ("🏟️ %s  •  LIVE" % c_name.to_upper())
-		_stage_title_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD if is_xmas else UIPalette.ACCENT_CYAN)
-	if _stage_sub_lbl != null:
-		_stage_sub_lbl.text = "Sân khấu Giáng Sinh 3D · Equalizer & Tuyết rơi 60 FPS" if is_xmas else ("Tuyệt kỹ đang trang bị: %s" % str(sk.get("short_desc", "")))
+		_arena_pill_btn.text = ("🎄 " if is_xmas else "🏟️ ") + c_name.to_upper() + " ↻"
+		UIPalette.apply_toggle_style(_arena_pill_btn, is_xmas, UIPalette.ACCENT_GOLD if is_xmas else UIPalette.ACCENT_CYAN)
 	if is_xmas and not _chime_played:
 		_chime_played = true
 		AudioManager.play_christmas_chime()
 	for did: String in _diff_buttons.keys():
 		var db: Button = _diff_buttons[did]
-		db.modulate = UIPalette.ACCENT_MINT if did == UserSettings.ai_difficulty else Color(0.72, 0.78, 0.86, 0.82)
+		UIPalette.apply_toggle_style(db, did == UserSettings.ai_difficulty, UIPalette.ACCENT_MINT)
 	for pval: int in _pts_buttons.keys():
 		var pb: Button = _pts_buttons[pval]
-		pb.modulate = UIPalette.ACCENT_CYAN if pval == UserSettings.match_points else Color(0.72, 0.78, 0.86, 0.82)
+		UIPalette.apply_toggle_style(pb, pval == UserSettings.match_points, UIPalette.ACCENT_CYAN)
 
 
 func _on_data_updated() -> void:

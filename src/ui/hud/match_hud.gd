@@ -11,6 +11,7 @@ signal skill_shot(aim_x: float, manual_aim: bool)
 signal dash_pressed
 signal emote_requested(idx: int)
 signal drill_cycle_requested
+signal camera_cycle_requested
 
 const SPEEDLINES_SHADER: Shader = preload("res://assets/shaders/anime_speedlines.gdshader")
 
@@ -447,20 +448,36 @@ func _build_ui() -> void:
 	_emote_bubble_lbl = UIPalette.make_label("Yuna: 🔥 ĐỈNH CAO!", 14, Color(1.0, 0.94, 0.60), &"extrabold")
 	ep.add_child(_emote_bubble_lbl)
 
-	# Compact Quick Emote Strip (F1-F4 clickable buttons!)
-	var emote_bar := HBoxContainer.new()
-	emote_bar.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	emote_bar.position = Vector2(70.0, 16.0)
-	emote_bar.add_theme_constant_override("separation", 4)
+	# Sleek Collapsible Quick-Emote Toggle (keeps top-left corner ultra-clean; F1-F4 hotkeys always work!)
+	var emote_wrap := HBoxContainer.new()
+	emote_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	emote_wrap.position = Vector2(70.0, 16.0)
+	emote_wrap.add_theme_constant_override("separation", 6)
 	if PlatformProfile.is_mobile():
-		emote_bar.position = Vector2(320.0, 16.0)
-	root.add_child(emote_bar)
+		emote_wrap.position = Vector2(320.0, 16.0)
+	root.add_child(emote_wrap)
+
+	var emote_drawer := HBoxContainer.new()
+	emote_drawer.add_theme_constant_override("separation", 4)
+	emote_drawer.visible = false
+
+	var emote_toggle := UIPalette.make_button("😊", &"glass", Vector2(40.0, 38.0), 15)
+	emote_toggle.tooltip_text = "Biểu cảm [F1-F4]"
+	emote_toggle.pressed.connect(func() -> void:
+		emote_drawer.visible = not emote_drawer.visible
+	)
+	emote_wrap.add_child(emote_toggle)
+	emote_wrap.add_child(emote_drawer)
+
 	var icons := ["🔥", "👏", "⚡", "🤝"]
 	for ei: int in range(icons.size()):
-		var eb := UIPalette.make_button(icons[ei], &"glass", Vector2(36.0, 34.0), 14)
+		var eb := UIPalette.make_button(icons[ei], &"glass", Vector2(36.0, 36.0), 14)
 		var captured_i := ei
-		eb.pressed.connect(func() -> void: emote_requested.emit(captured_i))
-		emote_bar.add_child(eb)
+		eb.pressed.connect(func() -> void:
+			emote_drawer.visible = false
+			emote_requested.emit(captured_i)
+		)
+		emote_drawer.add_child(eb)
 
 	# Rally Combo Streak Pill (top-right under buttons)
 	_rally_pill = PanelContainer.new()
@@ -484,16 +501,21 @@ func _build_ui() -> void:
 	pause_btn.pressed.connect(func() -> void: toggle_pause())
 	root.add_child(pause_btn)
 
-	# Top-right Settings + Reset buttons
+	# Top-right Camera View + Settings + Reset buttons
 	var util := HBoxContainer.new()
 	util.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	util.offset_left = -112.0
+	util.offset_left = -168.0
 	util.offset_right = -16.0
 	util.offset_top = 16.0
 	util.offset_bottom = 54.0
 	util.alignment = BoxContainer.ALIGNMENT_END
 	util.add_theme_constant_override("separation", 8)
 	root.add_child(util)
+
+	var cam_btn := UIPalette.make_button("📷", &"glass", Vector2(44.0, 38.0), 16)
+	cam_btn.tooltip_text = "Đổi góc nhìn [V]"
+	cam_btn.pressed.connect(func() -> void: camera_cycle_requested.emit())
+	util.add_child(cam_btn)
 
 	var gear_btn := UIPalette.make_button("⚙", &"glass", Vector2(44.0, 38.0), 17)
 	gear_btn.pressed.connect(func() -> void:
@@ -659,7 +681,7 @@ func _build_skill_gauge(root: Control) -> void:
 	dash_row.add_theme_constant_override("separation", 8)
 	v.add_child(dash_row)
 
-	_dash_lbl = UIPalette.make_label("[SHIFT] LƯỚT", 10, UIPalette.ACCENT_CYAN, &"extrabold")
+	_dash_lbl = UIPalette.make_label("LƯỚT (2x)", 10, UIPalette.ACCENT_CYAN, &"extrabold")
 	dash_row.add_child(_dash_lbl)
 
 	var d_track := ColorRect.new()
@@ -694,7 +716,7 @@ func _build_pc_controls_hint(root: Control) -> void:
 	pill.add_theme_stylebox_override("panel", st)
 	root.add_child(pill)
 
-	var lbl := UIPalette.make_label("WASD Chạy • SHIFT Lướt • SPACE Nhảy • F Tập Trung • LMB/RMB Đánh • Q Tuyệt Kỹ • F1-F4 Emote", 11, Color(0.86, 0.92, 0.98, 0.88), &"bold")
+	var lbl := UIPalette.make_label("WASD (2x Lướt) · SPACE Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ · V Góc Nhìn", 10, Color(0.84, 0.90, 0.96, 0.72), &"medium")
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	pill.add_child(lbl)
 

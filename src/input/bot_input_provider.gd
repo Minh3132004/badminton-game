@@ -17,18 +17,18 @@ func _init(p_difficulty: String = "normal") -> void:
 func _speed_cap() -> float:
 	match difficulty:
 		"easy":
-			return 0.78
+			return 0.74
 		"pro":
-			return 1.00
+			return 0.96
 		_:
-			return 0.91
+			return 0.86
 
 
 func _react_delay_for(shuttle: Shuttlecock) -> float:
-	var base := 0.20 if difficulty == "easy" else (0.04 if difficulty == "pro" else 0.10)
-	# Realistic human-like shock delay against Hero Ultimate Skills so well-aimed Ultimates feel rewarding!
+	var base := 0.30 if difficulty == "easy" else (0.09 if difficulty == "pro" else 0.18)
+	# Realistic human-like reaction delay against Hero Ultimate Skills so well-aimed Ultimates feel rewarding!
 	if shuttle != null and shuttle.active_skill_id != &"":
-		base += 0.24 if difficulty == "easy" else (0.08 if difficulty == "pro" else 0.16)
+		base += 0.28 if difficulty == "easy" else (0.12 if difficulty == "pro" else 0.20)
 	return base
 
 
@@ -50,7 +50,7 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		_last_seen_hitter = -1
 		if is_server:
 			_serve_delay += dt
-			var wait_s := 0.85 if difficulty == "easy" else (0.58 if difficulty == "pro" else 0.72)
+			var wait_s := 1.05 if difficulty == "easy" else (0.75 if difficulty == "pro" else 0.90)
 			if _serve_delay >= wait_s:
 				_serve_delay = 0.0
 				frame.action_bits |= InputFrame.ACTION_DROP if _rng.randf() < 0.45 else InputFrame.ACTION_CLEAR
@@ -103,7 +103,7 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 
 	# Pro AI can quick-dash to rescue sharp wide drops!
 	var dist_to_land := Vector2(target.x - me.global_position.x, target.z - me.global_position.z).length()
-	if difficulty == "pro" and dist_to_land > 2.8 and shuttle.time_to_land < 0.42 and shuttle.time_to_land > 0.12 and me.dash_cooldown <= 0.0:
+	if difficulty == "pro" and dist_to_land > 3.1 and shuttle.time_to_land < 0.48 and shuttle.time_to_land > 0.14 and me.dash_cooldown <= 0.0:
 		frame.action_bits |= InputFrame.ACTION_DASH
 
 	# Aim away from primary opponent on normal/pro for fun tactical rallies!
@@ -141,8 +141,8 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 
 	if d_flat <= 1.56 and dy <= 1.88 and me.hit_cooldown <= 0.0:
 		var roll := _rng.randf()
-		var smash_p := 0.16 if difficulty == "easy" else (0.62 if difficulty == "pro" else 0.38)
-		var drop_p := 0.30 if difficulty == "easy" else (0.72 if difficulty == "pro" else 0.56)
+		var smash_p := 0.14 if difficulty == "easy" else (0.48 if difficulty == "pro" else 0.30)
+		var drop_p := 0.26 if difficulty == "easy" else (0.60 if difficulty == "pro" else 0.46)
 		if shuttle.global_position.y >= 1.78 and roll < smash_p:
 			frame.action_bits |= InputFrame.ACTION_SMASH
 			frame.aim_world.y = fwd_z * _rng.randf_range(2.8, 5.1)

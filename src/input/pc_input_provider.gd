@@ -2,18 +2,25 @@ class_name PCInputProvider
 extends InputProvider
 
 # Pure Desktop PC input provider (zero mobile/touch logic):
-#   WASD / Arrows -> 8-way court movement
-#   Left Shift    -> Athletic Quick-Step Dash / Diving Save Lunge!
-#   Mouse         -> 1:1 unshaken court raycast (zero shake jitter!)
-#   Space         -> Athletic Jump (click LMB/RMB in mid-air for Jump Smash / Jump Drop!)
-#   LMB / J       -> Clear / Net Kill on ground · JUMP SMASH when clicked in mid-air!
-#   RMB / K       -> Drop on ground · Jump Drop Slice when clicked in mid-air!
-#   Q / E / MMB   -> HERO ULTIMATE SKILL (Cinematic Slow-Mo Cut-in!)
+#   WASD / Arrows        -> 8-way court movement (Double-Tap direction = instant Athletic Dash!)
+#   Shift / Mouse4-5     -> Athletic Quick-Step Dash / Diving Save Lunge!
+#   Mouse                -> 1:1 unshaken court raycast (zero shake jitter!)
+#   Space                -> Athletic Jump (click LMB/RMB in mid-air for Jump Smash / Jump Drop!)
+#   LMB / J              -> Clear / Net Kill on ground (auto Rescue-Dash if stretching far!) · Jump Smash in mid-air!
+#   RMB / K              -> Drop on ground (auto Rescue-Dash if stretching far!) · Jump Drop in mid-air!
+#   Q / E / MMB          -> HERO ULTIMATE SKILL!
+
+const DOUBLE_TAP_WINDOW_MS: int = 240
+const DOUBLE_TAP_COOLDOWN_MS: int = 260
 
 var viewer_team: int = 0
 var _frame: InputFrame = InputFrame.new()
 var _aim_world: Vector2 = Vector2(0.0, -4.0)
 var _aim_target: Vector2 = Vector2(0.0, -4.0)
+var _last_dir_key: StringName = &""
+var _last_dir_tap_ms: int = 0
+var _last_dt_dash_ms: int = 0
+var _pending_dash_dir: Vector2 = Vector2.ZERO
 
 
 func set_viewer_team(team_idx: int) -> void:
@@ -25,6 +32,22 @@ func set_viewer_team(team_idx: int) -> void:
 
 func clear_pending_inputs() -> void:
 	_frame.clear_edges()
+	_pending_dash_dir = Vector2.ZERO
+	_last_dir_key = &""
+	_last_dir_tap_ms = 0
+
+
+func _register_dir_tap(dir_key: StringName, screen_dir: Vector2) -> void:
+	var now := Time.get_ticks_msec()
+	if dir_key == _last_dir_key and _last_dir_tap_ms > 0 and (now - _last_dir_tap_ms) <= DOUBLE_TAP_WINDOW_MS and (now - _last_dt_dash_ms) >= DOUBLE_TAP_COOLDOWN_MS:
+		_last_dir_key = &""
+		_last_dir_tap_ms = 0
+		_last_dt_dash_ms = now
+		_frame.action_bits |= InputFrame.ACTION_DASH
+		_pending_dash_dir = (-screen_dir) if viewer_team == 1 else screen_dir
+	else:
+		_last_dir_key = dir_key
+		_last_dir_tap_ms = now
 
 
 func handle_desktop_event(event: InputEvent) -> void:
@@ -32,6 +55,14 @@ func handle_desktop_event(event: InputEvent) -> void:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
 			match ke.keycode:
+				KEY_W, KEY_UP:
+					_register_dir_tap(&"up", Vector2(0.0, -1.0))
+				KEY_S, KEY_DOWN:
+					_register_dir_tap(&"down", Vector2(0.0, 1.0))
+				KEY_A, KEY_LEFT:
+					_register_dir_tap(&"left", Vector2(-1.0, 0.0))
+				KEY_D, KEY_RIGHT:
+					_register_dir_tap(&"right", Vector2(1.0, 0.0))
 				KEY_SPACE:
 					_frame.action_bits |= InputFrame.ACTION_JUMP
 				KEY_SHIFT:
@@ -51,6 +82,8 @@ func handle_desktop_event(event: InputEvent) -> void:
 				_frame.action_bits |= InputFrame.ACTION_DROP
 			elif mb.button_index == MOUSE_BUTTON_MIDDLE:
 				_frame.action_bits |= InputFrame.ACTION_SKILL
+			elif mb.button_index == MOUSE_BUTTON_XBUTTON1 or mb.button_index == MOUSE_BUTTON_XBUTTON2:
+				_frame.action_bits |= InputFrame.ACTION_DASH
 
 
 func compute_mouse_aim_target(viewport: Viewport, camera_rig: MatchCameraRig, mode: MatchModeData, rules: MatchRules = null) -> Vector2:
@@ -97,6 +130,9 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		# Team 1 looks toward +Z from -Z behind-court camera: mirror X and Z screen inputs to world coords!
 		kb = -kb
 	var mv := kb.normalized() if kb.length_squared() > 0.01 else Vector2.ZERO
+	if mv.length_squared() < 0.01 and _pending_dash_dir.length_squared() > 0.01:
+		mv = _pending_dash_dir
+	_pending_dash_dir = Vector2.ZERO
 
 	if viewport != null and mode != null:
 		_aim_target = compute_mouse_aim_target(viewport, camera_rig, mode, rules)

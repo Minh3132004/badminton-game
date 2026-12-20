@@ -1,1 +1,1 @@
-﻿wss://badminton.adora.io.vn/ws
+wss://badminton.adora.io.vn/ws

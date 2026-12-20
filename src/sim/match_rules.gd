@@ -118,18 +118,18 @@ func get_player_serve_position(team: int, role: int) -> Vector3:
 	var is_rec := (team == (1 - serving_team) and role == receiving_role)
 
 	if not mode.is_doubles():
-		# Singles: server stands cleanly in right/left box behind short line (Z=3.20), receiver mid-court (Z=3.95)
-		var sx := x_sign * (MatchModeData.SINGLES_HALF_WIDTH * 0.42)
-		var sz := z_sign * (3.20 if is_srv else 3.95)
+		# Singles: server stands cleanly in right/left box behind short line (Z=3.45), receiver mid-court (Z=4.25)
+		var sx := x_sign * (MatchModeData.SINGLES_HALF_WIDTH * 0.44)
+		var sz := z_sign * (3.45 if is_srv else 4.25)
 		return Vector3(sx, 0.0, sz)
 
-	# Doubles: server stands close to T (Z=2.65), partner covers back (Z=4.55);
-	# diagonal receiver stands aggressive (Z=2.95), partner covers rear (Z=4.55)!
+	# Doubles: server stands close to T (Z=2.85), partner covers back (Z=4.90);
+	# diagonal receiver stands aggressive (Z=3.15), partner covers rear (Z=4.90)!
 	if is_srv:
-		return Vector3(x_sign * (MatchModeData.DOUBLES_HALF_WIDTH * 0.28), 0.0, z_sign * 2.65)
+		return Vector3(x_sign * (MatchModeData.DOUBLES_HALF_WIDTH * 0.30), 0.0, z_sign * 2.85)
 	if is_rec:
-		return Vector3(x_sign * (MatchModeData.DOUBLES_HALF_WIDTH * 0.42), 0.0, z_sign * 2.95)
-	return Vector3(x_sign * (MatchModeData.DOUBLES_HALF_WIDTH * 0.40), 0.0, z_sign * 4.55)
+		return Vector3(x_sign * (MatchModeData.DOUBLES_HALF_WIDTH * 0.44), 0.0, z_sign * 3.15)
+	return Vector3(x_sign * (MatchModeData.DOUBLES_HALF_WIDTH * 0.42), 0.0, z_sign * 4.90)
 
 
 func get_valid_serve_box() -> Dictionary:
@@ -316,7 +316,7 @@ func _award_point(winner_team: int, reason: String) -> void:
 			phase_timer = 2.2
 	else:
 		phase = Phase.POINT_SCORED
-		phase_timer = 1.05
+		phase_timer = 1.45
 
 
 func get_drama_state() -> Dictionary:

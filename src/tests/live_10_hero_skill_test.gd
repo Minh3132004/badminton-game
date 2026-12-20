@@ -47,6 +47,7 @@ func _process(delta: float) -> void:
 		p0.clear_combat_statuses()
 		p1.clear_combat_statuses()
 		_match._abort_cinematic()
+		_match._stop_instant_replay()
 		_match._clear_arena_hazards()
 		Engine.time_scale = 1.0
 		p0.setup(0, 0, 0, true, _match.physics_tuning, CatalogDB.get_outfit(oid), CatalogDB.get_racket("solar_flame"))
