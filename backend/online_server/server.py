@@ -40,6 +40,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 SQLITE_PATH = DATA_DIR / "badminton_global.db"
 WEB_DIST_DIR = Path(os.getenv("BADMINTON_WEB_DIST") or (_REPO_ROOT / "dist" / "web"))
 RELEASES_DIR = Path(os.getenv("BADMINTON_RELEASES_DIR") or (_REPO_ROOT / "releases"))
+PORTAL_STATIC_DIR = _SERVER_DIR / "static"
 RELEASES_BASE_URL = os.getenv("BADMINTON_RELEASES_BASE_URL", "").strip().rstrip("/")
 ALLOWED_DOWNLOADS = {
     "BadmintonPro.exe",
@@ -759,19 +760,33 @@ def nuke_stale_service_worker() -> HTMLResponse:
     return HTMLResponse(content=js, media_type="application/javascript", headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
 
+@app.get("/portal-assets/{filename}")
+def portal_asset(filename: str):
+    if filename != "court_hero.jpg":
+        raise HTTPException(status_code=404, detail="Asset not found")
+    target = PORTAL_STATIC_DIR / filename
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="Asset not found")
+    return FileResponse(
+        path=str(target),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
 @app.get("/download", response_class=HTMLResponse)
 def download_portal() -> HTMLResponse:
     def _mb(name: str, fallback: str) -> str:
         p = RELEASES_DIR / name
         if p.exists():
-            return f"{p.stat().st_size / 1048576:.1f} MB"
-        return fallback if RELEASES_BASE_URL else "Chơi trực tiếp trên Web"
+            return f"{p.stat().st_size / 1048576:.1f}&nbsp;MB"
+        return fallback
 
     ver_tag = ""
     vf = RELEASES_DIR / "version.json"
     if vf.exists():
         try:
-            ver_tag = str(json.loads(vf.read_text(encoding="utf-8")).get("version", ""))
+            ver_tag = str(json.loads(vf.read_text(encoding="utf-8")).get("version", "")).strip()
         except Exception:
             ver_tag = ""
     vq = f"?v={ver_tag}" if ver_tag else ""
@@ -779,110 +794,595 @@ def download_portal() -> HTMLResponse:
     has_exe = (RELEASES_DIR / "BadmintonPro.exe").exists()
     has_zip = (RELEASES_DIR / "BadmintonPro-Windows-PC.zip").exists() or bool(RELEASES_BASE_URL)
     has_apk = (RELEASES_DIR / "BadmintonPro-Android.apk").exists() or bool(RELEASES_BASE_URL)
-    exe_sz = _mb("BadmintonPro.exe", "~108 MB")
-    zip_sz = _mb("BadmintonPro-Windows-PC.zip", "~44 MB")
-    apk_sz = _mb("BadmintonPro-Android.apk", "~58 MB")
-    win_meta = f"{exe_sz} • Chạy trực tiếp · Tự động cập nhật" + (f" · bản {ver_tag}" if ver_tag else "") if has_exe else f"{zip_sz} • Có sẵn BadmintonPro.exe (Portable)"
+    has_hero = (PORTAL_STATIC_DIR / "court_hero.jpg").exists()
+
+    exe_sz = _mb("BadmintonPro.exe", "108&nbsp;MB")
+    zip_sz = _mb("BadmintonPro-Windows-PC.zip", "44&nbsp;MB")
+    apk_sz = _mb("BadmintonPro-Android.apk", "58&nbsp;MB")
+
+    online_now = len(hub.peers)
+    rooms_now = len(hub.rooms)
+    ver_pill = f'<span class="ver-pill">v{ver_tag}</span>' if ver_tag else ""
+
+    # Primary & secondary CTAs: clean single-focus hierarchy (Windows .exe direct vs instant Web play)
     if has_exe:
-        win_btn = f'<a class="btn btn-win" href="/download/BadmintonPro.exe{vq}">⬇ TẢI TRỰC TIẾP BadmintonPro.exe</a>'
-        if has_zip:
-            win_btn += f'<a class="btn" style="background:rgba(255,255,255,.08);color:#b7d6ff;font-size:12px;padding:8px 12px;" href="/download/BadmintonPro-Windows-PC.zip{vq}">📦 Bản nén .ZIP nhẹ hơn ({zip_sz})</a>'
+        win_href = f"/download/BadmintonPro.exe{vq}"
+        win_label = "Tải BadmintonPro.exe"
+        win_sub = f"Windows PC · {exe_sz} · Tự cập nhật"
     elif has_zip:
-        win_btn = f'<a class="btn btn-win" href="/download/BadmintonPro-Windows-PC.zip{vq}">⬇ TẢI WINDOWS PC (.ZIP)</a>'
+        win_href = f"/download/BadmintonPro-Windows-PC.zip{vq}"
+        win_label = "Tải bản Windows"
+        win_sub = f"File nén .ZIP · {zip_sz}"
     else:
-        win_btn = '<a class="btn btn-web" href="/">⚡ CHƠI NGAY TRÊN WEB PC</a>'
-    apk_btn = '<a class="btn btn-apk" href="/download/BadmintonPro-Android.apk">⬇ TẢI ANDROID (.APK)</a>' if has_apk else '<a class="btn btn-web" href="/">⚡ CHƠI NGAY TRÊN WEB MOBILE</a>'
+        win_href = "/"
+        win_label = "Chơi ngay trên Web"
+        win_sub = "Không cần cài đặt · 60&nbsp;FPS"
+
+    alt_links: list[str] = []
+    if has_exe and has_zip:
+        alt_links.append(f'<a class="text-link" href="/download/BadmintonPro-Windows-PC.zip{vq}">Bản nén .ZIP nhẹ hơn ({zip_sz})</a>')
+    if has_apk:
+        alt_links.append(f'<a class="text-link" href="/download/BadmintonPro-Android.apk">Tải Android .APK ({apk_sz})</a>')
+    alt_row = f'<div class="alt-links">{"<span class=dot-sep aria-hidden=true>·</span>".join(alt_links)}</div>' if alt_links else ""
+
+    hero_media = (
+        f'<img src="/portal-assets/court_hero.jpg{vq}" alt="Trận đấu đôi 2v2 trong sân cầu lông 3D Badminton Pro" width="1280" height="720" loading="eager" decoding="async" />'
+        if has_hero
+        else '<div class="stage-fallback" aria-hidden="true"></div>'
+    )
+
     html = f"""<!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Badminton Pro — Tải Game & Hướng Dẫn Cài Đặt</title>
+  <meta name="theme-color" content="#070c12" />
+  <title>Badminton Pro — Chơi &amp; Tải Game</title>
   <style>
-    * {{ box-sizing: border-box; }}
+    :root {{
+      --bg: #070c12;
+      --surface: rgba(13, 21, 31, 0.78);
+      --border: rgba(255, 255, 255, 0.10);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text: #f3f7fa;
+      --muted: #93a7b8;
+      --emerald: #26e09f;
+      --emerald-deep: #0b6e4f;
+      --gold: #f5b942;
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    }}
+    *, *::before, *::after {{ box-sizing: border-box; }}
+    html, body {{ margin: 0; padding: 0; background: var(--bg); color: var(--text); }}
     body {{
-      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at top, #12284a 0%, #070d19 65%);
-      color: #f4f8ff; min-height: 100vh; padding: 24px 16px 48px;
+      font-family: "Segoe UI Variable Display", "SF Pro Display", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      background-image:
+        radial-gradient(60% 45% at 74% 18%, rgba(38, 224, 159, 0.13), transparent 70%),
+        radial-gradient(50% 40% at 15% 85%, rgba(245, 185, 66, 0.07), transparent 72%);
     }}
-    .wrap {{ max-width: 920px; margin: 0 auto; }}
-    .hero {{ text-align: center; margin-bottom: 28px; }}
-    .badge {{
-      display: inline-block; padding: 6px 14px; border-radius: 999px;
-      background: rgba(36, 224, 176, .16); border: 1px solid rgba(36, 224, 176, .45);
-      color: #36f0bf; font-weight: 800; font-size: 12px; letter-spacing: .5px;
+
+    /* Subtle architectural badminton court lines in background */
+    .court-grid {{
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.055;
+      background-image:
+        linear-gradient(to right, #ffffff 1px, transparent 1px),
+        linear-gradient(to bottom, #ffffff 1px, transparent 1px);
+      background-size: 96px 96px;
+      mask-image: radial-gradient(ellipse 80% 65% at 50% 30%, #000 10%, transparent 80%);
+      -webkit-mask-image: radial-gradient(ellipse 80% 65% at 50% 30%, #000 10%, transparent 80%);
     }}
-    h1 {{ margin: 12px 0 8px; font-size: clamp(26px, 5vw, 40px); }}
-    .sub {{ color: #a7bdd9; margin: 0; font-size: 15px; }}
-    .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 24px; }}
-    .card {{
-      background: rgba(14, 24, 42, .86); border: 1px solid rgba(255,255,255,.14);
-      border-radius: 18px; padding: 20px; display: flex; flex-direction: column; gap: 10px;
-      box-shadow: 0 12px 32px rgba(0,0,0,.35);
+
+    .shell {{
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 24px clamp(20px, 4vw, 44px) 32px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
     }}
-    .card h2 {{ margin: 0; font-size: 19px; }}
-    .meta {{ color: #67d7ff; font-size: 13px; font-weight: 700; }}
-    .card p {{ margin: 0; color: #b7c8df; font-size: 13.5px; line-height: 1.5; flex: 1; }}
+
+    /* Minimal Top Bar */
+    header {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+    }}
+    .brand {{
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }}
+    .brand-mark {{
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, rgba(38, 224, 159, 0.22), rgba(11, 110, 79, 0.42));
+      border: 1px solid rgba(38, 224, 159, 0.40);
+      display: grid;
+      place-items: center;
+      color: var(--emerald);
+    }}
+    .status-bar {{
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #cfe0ec;
+      font-variant-numeric: tabular-nums;
+      backdrop-filter: blur(12px);
+    }}
+    .live-dot {{
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+      animation: pulse 2.2s ease-in-out infinite;
+    }}
+    .ver-pill {{
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+    }}
+
+    /* Asymmetric Split Hero — 3-Second Rule */
+    main {{
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.08fr);
+      gap: clamp(28px, 4.5vw, 60px);
+      align-items: center;
+      padding: clamp(16px, 4vh, 42px) 0;
+    }}
+
+    .copy {{
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 18px;
+    }}
+    .reveal {{
+      opacity: 0;
+      transform: translateY(14px);
+      animation: rise 0.65s var(--ease-spring) forwards;
+    }}
+    .d1 {{ animation-delay: 0.04s; }}
+    .d2 {{ animation-delay: 0.11s; }}
+    .d3 {{ animation-delay: 0.18s; }}
+    .d4 {{ animation-delay: 0.25s; }}
+
+    h1 {{
+      margin: 0;
+      font-size: clamp(34px, 4.6vw, 56px);
+      line-height: 1.05;
+      letter-spacing: -0.035em;
+      font-weight: 800;
+      text-wrap: balance;
+    }}
+    h1 span {{
+      color: var(--emerald);
+      white-space: nowrap;
+    }}
+    .lead {{
+      margin: 0;
+      max-width: 44ch;
+      font-size: clamp(15px, 1.35vw, 17.5px);
+      line-height: 1.55;
+      color: var(--muted);
+      text-wrap: pretty;
+    }}
+
+    /* Action Cluster */
+    .cta-group {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      gap: 12px;
+      width: 100%;
+      margin-top: 6px;
+    }}
     .btn {{
-      display: block; text-align: center; text-decoration: none; font-weight: 800;
-      padding: 13px 16px; border-radius: 12px; font-size: 14px; margin-top: 6px;
-      transition: transform .12s ease, filter .12s ease;
+      position: relative;
+      overflow: hidden;
+      display: inline-flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 2px;
+      min-height: 58px;
+      padding: 12px 22px;
+      border-radius: 14px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.22s var(--ease-spring), border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.22s ease;
     }}
-    .btn:hover {{ transform: translateY(-1px); filter: brightness(1.08); }}
-    .btn-web {{ background: linear-gradient(135deg, #24e09e, #12b8e0); color: #05161a; }}
-    .btn-win {{ background: linear-gradient(135deg, #2896ff, #1464e8); color: #fff; }}
-    .btn-apk {{ background: linear-gradient(135deg, #ffb428, #f27814); color: #161006; }}
-    .guide {{
-      margin-top: 26px; background: rgba(12, 20, 36, .84);
-      border: 1px solid rgba(103, 215, 255, .28); border-radius: 18px; padding: 20px 22px;
+    .btn:active {{ transform: scale(0.98); }}
+    .btn-primary {{
+      background: var(--emerald);
+      color: #051812;
+      box-shadow: 0 10px 28px -8px rgba(38, 224, 159, 0.55);
+      min-width: 230px;
     }}
-    .guide h3 {{ margin: 0 0 12px; color: #ffcf56; font-size: 17px; }}
-    .guide ol {{ margin: 0; padding-left: 20px; color: #d5e2f4; line-height: 1.7; font-size: 14px; }}
-    .guide li {{ margin-bottom: 6px; }}
-    code {{ background: rgba(255,255,255,.1); padding: 2px 6px; border-radius: 6px; color: #67f0d2; }}
+    .btn-primary::after {{
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.42) 50%, transparent 75%);
+      transform: translateX(-120%);
+      transition: transform 0.65s var(--ease-spring);
+      pointer-events: none;
+    }}
+    .btn-primary:hover {{
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px -8px rgba(38, 224, 159, 0.68);
+    }}
+    .btn-primary:hover::after {{ transform: translateX(120%); }}
+    .btn-secondary {{
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(12px);
+      min-width: 190px;
+    }}
+    .btn-secondary:hover {{
+      transform: translateY(-2px);
+      border-color: rgba(38, 224, 159, 0.55);
+      background: rgba(20, 33, 47, 0.92);
+    }}
+    .btn-title {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }}
+    .btn-meta {{
+      font-size: 11.5px;
+      font-weight: 600;
+      opacity: 0.78;
+      font-variant-numeric: tabular-nums;
+    }}
+
+    .alt-links {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }}
+    .text-link {{
+      color: #b7cad9;
+      text-decoration: none;
+      border-bottom: 1px solid rgba(183, 202, 217, 0.28);
+      padding-bottom: 1px;
+      transition: color 0.16s ease, border-color 0.16s ease;
+    }}
+    .text-link:hover {{ color: var(--emerald); border-color: var(--emerald); }}
+    .dot-sep {{ opacity: 0.4; }}
+
+    /* Clean Hairline Specs Strip */
+    .specs {{
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px 20px;
+      padding-top: 14px;
+      margin-top: 4px;
+      border-top: 1px solid var(--border);
+      width: 100%;
+      font-size: 13px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }}
+    .specs strong {{ color: var(--text); font-weight: 700; }}
+
+    /* Interactive Phation Stage Card */
+    .stage-wrap {{
+      perspective: 1100px;
+      min-width: 0;
+      width: 100%;
+    }}
+    .stage-card {{
+      position: relative;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: #0b141e;
+      box-shadow: 0 28px 64px -20px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+      transform-style: preserve-3d;
+      will-change: transform;
+      transition: transform 0.35s var(--ease-spring), border-color 0.25s ease;
+    }}
+    .stage-card:hover {{
+      border-color: rgba(38, 224, 159, 0.42);
+    }}
+    .stage-card img {{
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+    }}
+    .stage-fallback {{
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: radial-gradient(circle at 50% 40%, #155e4c, #09131d);
+    }}
+    .stage-sheen {{
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.16), transparent 62%);
+      transition: opacity 0.28s ease;
+    }}
+    .stage-card:hover .stage-sheen {{ opacity: 1; }}
+    .stage-footer {{
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 13px;
+      background: rgba(7, 12, 18, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(12px);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #e6f0f6;
+    }}
+    .stage-tag {{
+      color: var(--gold);
+      font-size: 11.5px;
+      letter-spacing: 0.02em;
+    }}
+
+    /* Quiet Hairline Footer + Collapsible SmartScreen Help */
+    footer {{
+      margin-top: auto;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px 24px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }}
+    footer strong {{ color: #d6e4ef; font-weight: 600; }}
+    details {{
+      display: inline-block;
+    }}
+    summary {{
+      cursor: pointer;
+      color: #b7cad9;
+      font-weight: 600;
+      list-style: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 0;
+    }}
+    summary::-webkit-details-marker {{ display: none; }}
+    summary::before {{
+      content: "▸";
+      display: inline-block;
+      transition: transform 0.2s var(--ease-spring);
+      color: var(--emerald);
+    }}
+    details[open] summary::before {{ transform: rotate(90deg); }}
+    .tip-body {{
+      margin-top: 6px;
+      color: var(--muted);
+      max-width: 56ch;
+      line-height: 1.5;
+    }}
+
+    /* Accessible Focus Rings */
+    a:focus-visible, summary:focus-visible {{
+      outline: 2px solid var(--emerald);
+      outline-offset: 3px;
+      border-radius: 8px;
+    }}
+
+    @keyframes rise {{
+      to {{ opacity: 1; transform: translateY(0); }}
+    }}
+    @keyframes pulse {{
+      0%, 100% {{ opacity: 1; transform: scale(1); }}
+      50% {{ opacity: 0.45; transform: scale(0.82); }}
+    }}
+
+    @media (max-width: 880px) {{
+      .shell {{ padding: 16px 18px 24px; }}
+      header {{ flex-wrap: wrap; gap: 10px; padding-bottom: 14px; }}
+      .status-bar {{ font-size: 11.5px; padding: 6px 11px; gap: 8px; max-width: 100%; }}
+      main {{
+        grid-template-columns: minmax(0, 1fr);
+        gap: 22px;
+        padding: 8px 0 22px;
+      }}
+      .copy {{ min-width: 0; width: 100%; }}
+      h1 {{ font-size: clamp(28px, 7.8vw, 40px); }}
+      .stage-wrap {{ order: -1; }}
+      .stage-footer {{ left: 10px; right: 10px; bottom: 10px; padding: 8px 11px; font-size: 11.5px; }}
+      .stage-tag {{ font-size: 10.5px; white-space: nowrap; }}
+      .cta-group {{ flex-direction: column; }}
+      .btn, .btn-primary, .btn-secondary {{ min-width: 0; width: 100%; }}
+      .specs {{ gap: 10px 14px; font-size: 12.5px; }}
+      footer {{ font-size: 12px; gap: 10px; }}
+    }}
+
+    @media (prefers-reduced-motion: reduce) {{
+      .reveal {{ opacity: 1; transform: none; animation: none; }}
+      .live-dot {{ animation: none; }}
+      .btn, .btn-primary::after, .stage-card, .stage-sheen {{ transition: none; }}
+    }}
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="hero">
-      <span class="badge">BADMINTON PRO ONLINE • 10 TƯỚNG • CHÉO PC · MOBILE · WEB</span>
-      <h1>Tải Game &amp; Tham Gia Đấu Trường</h1>
-      <p class="sub">Chơi mượt trên mọi mạng 4G/5G/Wi-Fi — không cần cài phức tạp, hỗ trợ 1v1, 2v2 &amp; Mã Phòng 6 ký tự!</p>
-    </div>
-
-    <div class="grid">
-      <div class="card">
-        <h2>🌐 Chơi Ngay Trên Web</h2>
-        <div class="meta">0 MB cài đặt • iPhone / Android / Mac / PC</div>
-        <p>Nhanh nhất! Mở trực tiếp trên Chrome hoặc Safari là vào trận ngay. Trên iPhone có thể chọn <b>Chia sẻ → Thêm vào Màn hình chính</b> như app thật.</p>
-        <a class="btn btn-web" href="/">⚡ CHƠI NGAY TRÊN TRÌNH DUYỆT</a>
+  <div class="court-grid" aria-hidden="true"></div>
+  <div class="shell">
+    <header>
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 19L19 5"/><path d="M12 5h7v7"/><circle cx="7.5" cy="16.5" r="2.5"/>
+          </svg>
+        </span>
+        <span>Badminton Pro</span>
+      </a>
+      <div class="status-bar" aria-live="polite">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="live-status">Trực tuyến · {online_now} người · {rooms_now} phòng</span>
+        {ver_pill}
       </div>
+    </header>
 
-      <div class="card">
-        <h2>🖥️ Tải Bản Windows PC</h2>
-        <div class="meta">{win_meta}</div>
-        <p>Đồ họa cao nhất (MSAA + 60 FPS). Chỉ cần tải 1 file <code>BadmintonPro.exe</code> duy nhất về nhấp đúp chơi ngay — <b>mở game sẽ tự động cập nhật</b> mỗi khi có bản mới!</p>
-        {win_btn}
+    <main>
+      <section class="copy">
+        <h1 class="reveal d1">Đánh cầu lông <span>trực tuyến</span> mượt ngay lập tức</h1>
+        <p class="lead reveal d2">Đấu đơn 1v1, đôi 2v2 hoặc lập đội 2&nbsp;Người vs 2&nbsp;Máy. Chơi chéo mượt mà giữa Windows PC và trình duyệt.</p>
+
+        <div class="cta-group reveal d3" id="cta-group">
+          <a class="btn btn-primary" id="cta-win" href="{win_href}">
+            <span class="btn-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>
+              </svg>
+              {win_label}
+            </span>
+            <span class="btn-meta">{win_sub}</span>
+          </a>
+
+          <a class="btn btn-secondary" id="cta-web" href="/">
+            <span class="btn-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="6 4 20 12 6 20 6 4"/>
+              </svg>
+              Chơi trên Web
+            </span>
+            <span class="btn-meta">0&nbsp;MB · Mac / iOS / Android / PC</span>
+          </a>
+        </div>
+
+        {alt_row}
+
+        <div class="specs reveal d4">
+          <span><strong>60&nbsp;FPS</strong> mượt mà</span>
+          <span><strong>10</strong> nhân vật &amp; tuyệt kỹ</span>
+          <span><strong>2P vs 2 AI</strong> lập đội bạn bè</span>
+        </div>
+      </section>
+
+      <div class="stage-wrap reveal d2">
+        <div class="stage-card" id="stage-card">
+          {hero_media}
+          <div class="stage-sheen" aria-hidden="true"></div>
+          <div class="stage-footer">
+            <span>Sân chuẩn BWF · 3 góc nhìn</span>
+            <span class="stage-tag">PC · WEB · LAN</span>
+          </div>
+        </div>
       </div>
+    </main>
 
-      <div class="card">
-        <h2>📱 Tải Bản Android</h2>
-        <div class="meta">{apk_sz} • File APK đã ký (arm64 + armv7)</div>
-        <p>Cài thẳng lên điện thoại Android, tối ưu sẵn điều khiển cảm ứng 2 ngón tay (Joystick + 4 nút đánh/tuyệt kỹ) và chế độ đồ họa Mượt.</p>
-        {apk_btn}
-      </div>
-    </div>
-
-    <div class="guide">
-      <h3>📋 Hướng Dẫn Cài Đặt &amp; Vào Phòng Chơi Chung (30 giây)</h3>
-      <ol>
-        <li><b>Windows PC:</b> Tải trực tiếp <code>BadmintonPro.exe</code> về nhấp đúp để chơi ngay (không cần giải nén). Nếu Windows SmartScreen hiện bảng xanh, bấm <b>More info (Thông tin thêm) → Run anyway (Vẫn chạy)</b>. Các bản mới sau này game sẽ <b>tự động cập nhật khi mở</b>!</li>
-        <li><b>Android:</b> Tải <code>BadmintonPro-Android.apk</code> → bấm mở file → cho phép <b>Cài đặt ứng dụng không rõ nguồn gốc</b> (nếu máy hỏi) → bấm <b>Cài đặt</b>.</li>
-        <li><b>iPhone / iPad / Mac:</b> Không cần tải file, bấm nút <b>⚡ CHƠI NGAY TRÊN TRÌNH DUYỆT</b> ở trên.</li>
-        <li><b>Vào chơi chung Online:</b> Mở game → bấm <b>ONLINE</b> → chọn <b>⚡ GHÉP NHANH 1v1/2v2</b> hoặc nhập <b>Mã phòng 6 ký tự</b> chủ phòng gửi là vào trận!</li>
-      </ol>
-    </div>
+    <footer>
+      <div>Vào chơi chung: mở game → <strong>ONLINE</strong> → <strong>Ghép nhanh</strong> hoặc nhập <strong>Mã phòng 6 ký tự</strong>.</div>
+      <details>
+        <summary>Windows hiện bảng SmartScreen?</summary>
+        <div class="tip-body">Bấm <strong>More info</strong> (Thông tin thêm) → <strong>Run anyway</strong> (Vẫn chạy). Bản Windows sẽ tự động cập nhật ở các lần mở sau.</div>
+      </details>
+    </footer>
   </div>
+
+  <script>
+    (function () {{
+      // Smart OS priority: elevate Web CTA on Mac / iOS / Android, keep Windows .exe primary on Windows PC
+      var ua = navigator.userAgent || "";
+      var isWin = /Windows/i.test(ua);
+      var group = document.getElementById("cta-group");
+      var btnWin = document.getElementById("cta-win");
+      var btnWeb = document.getElementById("cta-web");
+      if (!isWin && group && btnWin && btnWeb && btnWin.getAttribute("href") !== "/") {{
+        btnWeb.className = "btn btn-primary";
+        btnWin.className = "btn btn-secondary";
+        group.insertBefore(btnWeb, btnWin);
+      }}
+
+      // Phation-style subtle compositor-only 3D tilt + cursor spotlight
+      var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      var card = document.getElementById("stage-card");
+      if (card && !reduce) {{
+        var raf = 0;
+        card.addEventListener("pointermove", function (e) {{
+          if (e.pointerType !== "mouse") return;
+          var r = card.getBoundingClientRect();
+          var px = (e.clientX - r.left) / r.width;
+          var py = (e.clientY - r.top) / r.height;
+          if (raf) cancelAnimationFrame(raf);
+          raf = requestAnimationFrame(function () {{
+            var rx = (0.5 - py) * 5.5;
+            var ry = (px - 0.5) * 6.5;
+            card.style.transform = "rotateX(" + rx.toFixed(2) + "deg) rotateY(" + ry.toFixed(2) + "deg)";
+            card.style.setProperty("--mx", (px * 100).toFixed(1) + "%");
+            card.style.setProperty("--my", (py * 100).toFixed(1) + "%");
+          }});
+        }});
+        card.addEventListener("pointerleave", function () {{
+          if (raf) cancelAnimationFrame(raf);
+          card.style.transform = "rotateX(0deg) rotateY(0deg)";
+        }});
+      }}
+
+      // Quiet live server status refresh every 15s
+      var statusEl = document.getElementById("live-status");
+      function pollStatus() {{
+        fetch("/health", {{ cache: "no-store" }})
+          .then(function (r) {{ return r.ok ? r.json() : null; }})
+          .then(function (d) {{
+            if (d && statusEl) {{
+              statusEl.textContent = "Trực tuyến · " + (d.online_players || 0) + " người · " + (d.active_rooms || 0) + " phòng";
+            }}
+          }})
+          .catch(function () {{}});
+      }}
+      setInterval(pollStatus, 15000);
+    }})();
+  </script>
 </body>
 </html>"""
     return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
