@@ -199,7 +199,26 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
 
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
+          SSH_OPTS="-i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
+          echo "Warming up Tailscale route to ${DEPLOY_HOST}..."
+          tailscale ping --timeout=5s --c=3 "${DEPLOY_HOST}" || true
+          SSH_READY=0
+          for attempt in 1 2 3 4 5; do
+            if ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" "echo SSH_READY_OK"; then
+              SSH_READY=1
+              break
+            fi
+            echo "SSH attempt $attempt failed, re-pinging Tailscale and retrying in 5s..."
+            tailscale ping --timeout=5s --c=2 "${DEPLOY_HOST}" || true
+            sleep 5
+          done
+          if [ "$SSH_READY" -ne 1 ]; then
+            echo "ERROR: Cannot reach ${DEPLOY_HOST}:22 via Tailscale after 5 attempts."
+            tailscale status || true
+            exit 1
+          fi
+
+          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
           set -euo pipefail
           cd /home/sever-public/badminton-game
           git rev-parse HEAD > /tmp/badminton_old_rev
@@ -211,10 +230,10 @@ jobs:
           rm -rf /home/sever-public/badminton-game/dist/web.new/* /home/sever-public/badminton-game/releases.stage/*
           EOF
 
-          tar -C stage_web -cf - . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" "tar --no-same-owner -C /home/sever-public/badminton-game/dist/web.new -xf -"
-          tar -C stage_release -cf - . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" "tar --no-same-owner -C /home/sever-public/badminton-game/releases.stage -xf -"
+          tar -C stage_web -cf - . | ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" "tar --no-same-owner -C /home/sever-public/badminton-game/dist/web.new -xf -"
+          tar -C stage_release -cf - . | ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" "tar --no-same-owner -C /home/sever-public/badminton-game/releases.stage -xf -"
 
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
+          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
           set -euo pipefail
           cd /home/sever-public/badminton-game
           OLD_REV=$(cat /tmp/badminton_old_rev 2>/dev/null || git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)
