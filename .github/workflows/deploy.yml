@@ -244,48 +244,84 @@ jobs:
           rm -rf dist/web.old
 
           # Atomically publish Windows ZIP + extracted standalone BadmintonPro.exe + version.json (preserves any existing APK!)
-          ~/venv/bin/python -c "import zipfile; z=zipfile.ZipFile('releases.stage/BadmintonPro-Windows-PC.zip'); open('releases.stage/BadmintonPro.exe','wb').write(z.read('BadmintonPro.exe')); z.close()"
+          PY_BIN=$(command -v python3 || echo ~/venv/bin/python)
+          "$PY_BIN" -c "import zipfile; z=zipfile.ZipFile('releases.stage/BadmintonPro-Windows-PC.zip'); open('releases.stage/BadmintonPro.exe','wb').write(z.read('BadmintonPro.exe')); z.close()"
           mv -f releases.stage/BadmintonPro-Windows-PC.zip releases/BadmintonPro-Windows-PC.zip
           mv -f releases.stage/BadmintonPro.exe releases/BadmintonPro.exe
           mv -f releases.stage/version.json releases/version.json
           rm -rf releases.stage
+          mkdir -p backend/online_server/data
 
-          if [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -qx 'backend/online_server/requirements.txt'; then
-            echo "Installing updated Python dependencies..."
-            ~/venv/bin/pip install -r ~/badminton-game/backend/online_server/requirements.txt
+          # Detect Docker CLI & Compose (v2 plugin or v1 standalone)
+          DOCKER_CMD="docker"
+          if ! docker info >/dev/null 2>&1; then
+            if sudo -n docker info >/dev/null 2>&1; then
+              DOCKER_CMD="sudo docker"
+            else
+              echo "ERROR: user $USER cannot run docker. Run on VPS: sudo usermod -aG docker $USER && newgrp docker"
+              exit 1
+            fi
+          fi
+          if $DOCKER_CMD compose version >/dev/null 2>&1; then
+            COMPOSE_CMD="$DOCKER_CMD compose"
+          elif command -v docker-compose >/dev/null 2>&1; then
+            COMPOSE_CMD=$([ "$DOCKER_CMD" = "sudo docker" ] && echo "sudo docker-compose" || echo "docker-compose")
+          else
+            echo "ERROR: neither 'docker compose' nor 'docker-compose' found on VPS. Run: sudo apt-get install -y docker-compose-plugin"
+            exit 1
           fi
 
-          NEED_RESTART=0
-          if ! pgrep -f 'uvicorn server:app' >/dev/null 2>&1; then
-            NEED_RESTART=1
-          elif [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -q '^backend/online_server/'; then
-            NEED_RESTART=1
-          fi
-
-          if [ "$NEED_RESTART" -eq 1 ]; then
-            echo "Restarting uvicorn..."
-            pkill -f 'uvicorn server:app' 2>/dev/null || true
+          # Retire legacy bare host venv uvicorn process cleanly so Docker badminton-server owns :8765
+          if pgrep -f 'venv/bin/uvicorn server:app' >/dev/null 2>&1; then
+            echo "Stopping legacy bare uvicorn process..."
+            pkill -f 'venv/bin/uvicorn server:app' 2>/dev/null || true
             sleep 1
-            mkdir -p ~/logs
-            cd ~/badminton-game/backend/online_server
-            nohup ~/venv/bin/uvicorn server:app \
-              --host 0.0.0.0 --port 8765 \
-              --ws-ping-interval 20 --ws-ping-timeout 20 \
-              --proxy-headers --forwarded-allow-ips='*' \
-              </dev/null > ~/logs/badminton-server.log 2>&1 &
-            for i in $(seq 1 15); do
-              if curl -fsS http://127.0.0.1:8765/health >/dev/null 2>&1; then
-                break
-              fi
-              sleep 1
-            done
           fi
 
-          if ! pgrep -f 'cloudflared tunnel.*run badminton' >/dev/null 2>&1; then
-            echo "Starting cloudflared badminton tunnel..."
-            nohup ~/.local/bin/cloudflared tunnel --no-autoupdate --protocol http2 --edge-ip-version 4 run badminton \
-              </dev/null > ~/logs/cloudflared.log 2>&1 &
-            sleep 3
+          NEED_BUILD=0
+          if ! $DOCKER_CMD image inspect badminton-pro-server:latest >/dev/null 2>&1; then
+            NEED_BUILD=1
+          elif [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -q '^backend/online_server/'; then
+            NEED_BUILD=1
+          fi
+
+          if [ "$NEED_BUILD" -eq 1 ]; then
+            echo "Building and starting Docker production stack (badminton-server + caddy)..."
+            $COMPOSE_CMD -f docker-compose.prod.yml up -d --build --remove-orphans
+          else
+            echo "Starting/updating Docker production stack (badminton-server + caddy)..."
+            $COMPOSE_CMD -f docker-compose.prod.yml up -d --remove-orphans
+          fi
+
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8765/health >/dev/null 2>&1; then
+              echo "Docker badminton-server healthy on :8765!"
+              break
+            fi
+            sleep 1
+          done
+
+          $COMPOSE_CMD -f docker-compose.prod.yml ps
+
+          # Smart Zero-Downtime Cutover: retire cloudflared automatically once DNS points directly to VPS IPv4!
+          PUBLIC_IP=$(curl -4 -fsS -m 5 https://api.ipify.org 2>/dev/null || curl -4 -fsS -m 5 https://ifconfig.me 2>/dev/null || echo "")
+          DNS_IPS=$(getent ahostsv4 badminton.adora.io.vn 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || echo "")
+          echo "VPS_PUBLIC_IPV4=${PUBLIC_IP}"
+          echo "DOMAIN_DNS_IPV4=${DNS_IPS}"
+
+          if [ -n "$PUBLIC_IP" ] && echo " $DNS_IPS " | grep -q " $PUBLIC_IP "; then
+            echo "Direct DNS verified ($PUBLIC_IP)! Retiring legacy cloudflared tunnel..."
+            pkill -f 'cloudflared tunnel.*run badminton' 2>/dev/null || true
+          else
+            echo "NOTICE: DNS for badminton.adora.io.vn ($DNS_IPS) still routes via Cloudflare."
+            echo "NOTICE: Caddy is ALREADY listening on :80/:443. Point Cloudflare A record -> ${PUBLIC_IP} (DNS Only / grey cloud) to go 100% direct!"
+            if ! pgrep -f 'cloudflared tunnel.*run badminton' >/dev/null 2>&1 && [ -x ~/.local/bin/cloudflared ]; then
+              echo "Keeping temporary cloudflared bridge to Docker :8765 until DNS switches..."
+              mkdir -p ~/logs
+              nohup ~/.local/bin/cloudflared tunnel --no-autoupdate --protocol http2 --edge-ip-version 4 run badminton \
+                </dev/null >> ~/logs/cloudflared.log 2>&1 &
+              sleep 3
+            fi
           fi
           EOF
 

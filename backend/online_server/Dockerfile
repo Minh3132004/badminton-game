@@ -4,7 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8080 \
     BADMINTON_DATA_DIR=/app/data \
-    BADMINTON_WEB_DIST=/app/dist/web
+    BADMINTON_WEB_DIST=/app/dist/web \
+    BADMINTON_RELEASES_DIR=/app/releases
 
 WORKDIR /app
 
@@ -12,7 +13,9 @@ COPY backend/online_server/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/online_server/server.py .
+COPY backend/online_server/static ./static
 COPY dist/web /app/dist/web
+RUN mkdir -p /app/data /app/releases
 
 EXPOSE 8080
 

@@ -1,0 +1,46 @@
+services:
+  badminton-server:
+    build:
+      context: .
+      dockerfile: backend/online_server/Dockerfile
+    image: badminton-pro-server:latest
+    container_name: badminton-server
+    restart: unless-stopped
+    environment:
+      PORT: "8080"
+      BADMINTON_DATA_DIR: /app/data
+      BADMINTON_WEB_DIST: /app/dist/web
+      BADMINTON_RELEASES_DIR: /app/releases
+    ports:
+      - "0.0.0.0:8765:8080"
+    volumes:
+      # Mount parent ./dist so atomic `mv dist/web.new dist/web` on host refreshes inside container instantly!
+      - ./dist:/app/dist:ro
+      - ./releases:/app/releases:ro
+      - ./backend/online_server/data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: badminton-caddy
+    restart: unless-stopped
+    depends_on:
+      badminton-server:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - badminton_caddy_data:/data
+      - badminton_caddy_config:/config
+
+volumes:
+  badminton_caddy_data:
+  badminton_caddy_config:

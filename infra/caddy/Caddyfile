@@ -1,0 +1,14 @@
+{
+	admin off
+}
+
+badminton.adora.io.vn {
+	# Direct HTTPS + HTTP/3 + 60Hz WebSocket + streaming BadmintonPro.exe downloads (zero buffering!)
+	reverse_proxy badminton-server:8080 {
+		flush_interval -1
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
