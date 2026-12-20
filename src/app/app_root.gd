@@ -6,6 +6,7 @@ const LOCKER_SCENE: PackedScene = preload("res://src/ui/screens/locker_screen.ts
 const ONLINE_LOBBY_SCENE: PackedScene = preload("res://src/ui/screens/online_lobby_screen.tscn")
 const TOURNAMENT_SCENE: PackedScene = preload("res://src/ui/screens/tournament_screen.tscn")
 const MATCH_SCENE: PackedScene = preload("res://src/gameplay/match/match_scene.tscn")
+const AUTO_UPDATER_SCRIPT: Script = preload("res://src/app/auto_updater.gd")
 
 var _current_scene: Node
 
@@ -21,6 +22,7 @@ func _ready() -> void:
 	GameBus.request_start_tournament_match.connect(_on_start_tournament_match)
 	GameBus.request_return_to_title.connect(_on_return_to_title)
 	_swap_scene(TITLE_SCENE.instantiate())
+	add_child(AUTO_UPDATER_SCRIPT.new())
 
 
 func _on_start_match(mode_id: StringName) -> void:

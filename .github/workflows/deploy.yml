@@ -56,6 +56,9 @@ jobs:
       - name: Generate export_presets.cfg & Import Assets
         run: |
           set -euo pipefail
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          printf '%s' "$SHORT_SHA" > data/build_version.txt
+          echo "Stamped build_version.txt = $SHORT_SHA"
           cat > export_presets.cfg <<'CFG'
           [preset.0]
 
@@ -66,7 +69,7 @@ jobs:
           dedicated_server=false
           custom_features=""
           export_filter="all_resources"
-          include_filter="data/online_server_default.txt"
+          include_filter="data/online_server_default.txt, data/build_version.txt"
           exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, *.bat, *.ps1, *.md, docker-compose.yml, fly.toml, render.yaml"
           export_path="dist/windows/BadmintonPro.exe"
           patches=PackedStringArray()
@@ -102,7 +105,7 @@ jobs:
           dedicated_server=false
           custom_features=""
           export_filter="all_resources"
-          include_filter="data/online_server_default.txt"
+          include_filter="data/online_server_default.txt, data/build_version.txt"
           exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, *.bat, *.ps1, *.md, docker-compose.yml, fly.toml, render.yaml"
           export_path="dist/web/index.html"
           patches=PackedStringArray()
@@ -145,6 +148,33 @@ jobs:
           ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" stage_win/BadmintonPro.exe
           cp data/online_server_default.txt stage_win/online_server.txt
           (cd stage_win && zip -q -r ../stage_release/BadmintonPro-Windows-PC.zip .)
+          python3 - <<'PY'
+          import datetime, hashlib, json, os, subprocess
+          short_sha = subprocess.check_output(["git", "rev-parse", "--short=7", "HEAD"], text=True).strip()
+          full_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          def sha256(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(1048576), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+          exe_p = "stage_win/BadmintonPro.exe"
+          zip_p = "stage_release/BadmintonPro-Windows-PC.zip"
+          manifest = {
+              "version": short_sha,
+              "commit": full_sha,
+              "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "exe_url": "/download/BadmintonPro.exe",
+              "zip_url": "/download/BadmintonPro-Windows-PC.zip",
+              "exe_size": os.path.getsize(exe_p),
+              "zip_size": os.path.getsize(zip_p),
+              "exe_sha256": sha256(exe_p),
+              "zip_sha256": sha256(zip_p),
+          }
+          with open("stage_release/version.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+          print("Generated version.json:", json.dumps(manifest))
+          PY
           ls -lh stage_web/ stage_release/
 
       - name: Upload Windows EXE Artifact
@@ -177,11 +207,12 @@ jobs:
           git reset --hard origin/main
           NEW_REV=$(git rev-parse HEAD)
           echo "Updated: $(cat /tmp/badminton_old_rev) -> $NEW_REV"
-          mkdir -p /home/sever-public/badminton-game/dist/web.new
-          rm -rf /home/sever-public/badminton-game/dist/web.new/*
+          mkdir -p /home/sever-public/badminton-game/dist/web.new /home/sever-public/badminton-game/releases /home/sever-public/badminton-game/releases.stage
+          rm -rf /home/sever-public/badminton-game/dist/web.new/* /home/sever-public/badminton-game/releases.stage/*
           EOF
 
           tar -C stage_web -cf - . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" "tar --no-same-owner -C /home/sever-public/badminton-game/dist/web.new -xf -"
+          tar -C stage_release -cf - . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" "tar --no-same-owner -C /home/sever-public/badminton-game/releases.stage -xf -"
 
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
           set -euo pipefail
@@ -192,6 +223,13 @@ jobs:
           if [ -d dist/web ]; then mv dist/web dist/web.old; fi
           mv dist/web.new dist/web
           rm -rf dist/web.old
+
+          # Atomically publish Windows ZIP + extracted standalone BadmintonPro.exe + version.json (preserves any existing APK!)
+          ~/venv/bin/python -c "import zipfile; z=zipfile.ZipFile('releases.stage/BadmintonPro-Windows-PC.zip'); open('releases.stage/BadmintonPro.exe','wb').write(z.read('BadmintonPro.exe')); z.close()"
+          mv -f releases.stage/BadmintonPro-Windows-PC.zip releases/BadmintonPro-Windows-PC.zip
+          mv -f releases.stage/BadmintonPro.exe releases/BadmintonPro.exe
+          mv -f releases.stage/version.json releases/version.json
+          rm -rf releases.stage
 
           if [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -qx 'backend/online_server/requirements.txt'; then
             echo "Installing updated Python dependencies..."
@@ -235,15 +273,19 @@ jobs:
       - name: Verify Production
         run: |
           set -euo pipefail
+          EXPECTED_VER=$(git rev-parse --short=7 HEAD)
           for i in $(seq 1 12); do
-            health=$(curl -fsS -m 10 "$SITE_URL/health" || true)
-            front=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$SITE_URL/" || true)
-            if echo "$health" | grep -q '"status":"ok"' && [ "$front" = "200" ]; then
+            health=$(curl -fsS -A "BadmintonPro-CI/1.0" -m 10 "$SITE_URL/health" || true)
+            front=$(curl -s -A "BadmintonPro-CI/1.0" -o /dev/null -m 10 -w '%{http_code}' "$SITE_URL/" || true)
+            ver=$(curl -fsS -A "BadmintonPro-CI/1.0" -m 10 "$SITE_URL/v1/version" || true)
+            exe_code=$(curl -sI -A "BadmintonPro-CI/1.0" -o /dev/null -m 10 -w '%{http_code}' "$SITE_URL/download/BadmintonPro.exe" || true)
+            if echo "$health" | grep -q '"status":"ok"' && [ "$front" = "200" ] && echo "$ver" | grep -q "\"$EXPECTED_VER\"" && [ "$exe_code" = "200" ]; then
               echo "Verified: $health"
-              echo "Frontend HTTP $front"
+              echo "Version: $ver"
+              echo "Frontend HTTP $front | BadmintonPro.exe HTTP $exe_code"
               exit 0
             fi
             sleep 5
           done
-          echo "Deploy verification failed"
+          echo "Deploy verification failed (expected version=$EXPECTED_VER)"
           exit 1

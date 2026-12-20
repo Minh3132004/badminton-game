@@ -42,6 +42,7 @@ WEB_DIST_DIR = Path(os.getenv("BADMINTON_WEB_DIST") or (_REPO_ROOT / "dist" / "w
 RELEASES_DIR = Path(os.getenv("BADMINTON_RELEASES_DIR") or (_REPO_ROOT / "releases"))
 RELEASES_BASE_URL = os.getenv("BADMINTON_RELEASES_BASE_URL", "").strip().rstrip("/")
 ALLOWED_DOWNLOADS = {
+    "BadmintonPro.exe",
     "BadmintonPro-Windows-PC.zip",
     "BadmintonPro-Android.apk",
     "BadmintonPro-Web-HTML5.zip",
@@ -722,8 +723,27 @@ def health() -> dict[str, Any]:
         "active_rooms": len(hub.rooms),
         "queue_1v1": len(hub.queues["1v1"]),
         "queue_2v2": len(hub.queues["2v2"]),
+        "queue_2v2_coop": len(hub.queues["2v2_coop"]),
         "web_client_ready": (WEB_DIST_DIR / "index.html").exists(),
+        "windows_exe_ready": (RELEASES_DIR / "BadmintonPro.exe").exists(),
     }
+
+
+@app.get("/v1/version")
+def get_release_version() -> JSONResponse:
+    vf = RELEASES_DIR / "version.json"
+    if vf.exists():
+        try:
+            data = json.loads(vf.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("version"):
+                data["available"] = True
+                return JSONResponse(data, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+        except Exception:
+            pass
+    return JSONResponse(
+        {"available": False, "version": ""},
+        headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+    )
 
 
 @app.get("/index.service.worker.js")
@@ -747,11 +767,31 @@ def download_portal() -> HTMLResponse:
             return f"{p.stat().st_size / 1048576:.1f} MB"
         return fallback if RELEASES_BASE_URL else "Chơi trực tiếp trên Web"
 
-    win_sz = _mb("BadmintonPro-Windows-PC.zip", "~44 MB")
+    ver_tag = ""
+    vf = RELEASES_DIR / "version.json"
+    if vf.exists():
+        try:
+            ver_tag = str(json.loads(vf.read_text(encoding="utf-8")).get("version", ""))
+        except Exception:
+            ver_tag = ""
+    vq = f"?v={ver_tag}" if ver_tag else ""
+
+    has_exe = (RELEASES_DIR / "BadmintonPro.exe").exists()
+    has_zip = (RELEASES_DIR / "BadmintonPro-Windows-PC.zip").exists() or bool(RELEASES_BASE_URL)
+    has_apk = (RELEASES_DIR / "BadmintonPro-Android.apk").exists() or bool(RELEASES_BASE_URL)
+    exe_sz = _mb("BadmintonPro.exe", "~108 MB")
+    zip_sz = _mb("BadmintonPro-Windows-PC.zip", "~44 MB")
     apk_sz = _mb("BadmintonPro-Android.apk", "~58 MB")
-    has_downloads = (RELEASES_DIR / "BadmintonPro-Windows-PC.zip").exists() or bool(RELEASES_BASE_URL)
-    win_btn = '<a class="btn btn-win" href="/download/BadmintonPro-Windows-PC.zip">⬇ TẢI WINDOWS PC (.ZIP)</a>' if has_downloads else '<a class="btn btn-web" href="/">⚡ CHƠI NGAY TRÊN WEB PC</a>'
-    apk_btn = '<a class="btn btn-apk" href="/download/BadmintonPro-Android.apk">⬇ TẢI ANDROID (.APK)</a>' if has_downloads else '<a class="btn btn-web" href="/">⚡ CHƠI NGAY TRÊN WEB MOBILE</a>'
+    win_meta = f"{exe_sz} • Chạy trực tiếp · Tự động cập nhật" + (f" · bản {ver_tag}" if ver_tag else "") if has_exe else f"{zip_sz} • Có sẵn BadmintonPro.exe (Portable)"
+    if has_exe:
+        win_btn = f'<a class="btn btn-win" href="/download/BadmintonPro.exe{vq}">⬇ TẢI TRỰC TIẾP BadmintonPro.exe</a>'
+        if has_zip:
+            win_btn += f'<a class="btn" style="background:rgba(255,255,255,.08);color:#b7d6ff;font-size:12px;padding:8px 12px;" href="/download/BadmintonPro-Windows-PC.zip{vq}">📦 Bản nén .ZIP nhẹ hơn ({zip_sz})</a>'
+    elif has_zip:
+        win_btn = f'<a class="btn btn-win" href="/download/BadmintonPro-Windows-PC.zip{vq}">⬇ TẢI WINDOWS PC (.ZIP)</a>'
+    else:
+        win_btn = '<a class="btn btn-web" href="/">⚡ CHƠI NGAY TRÊN WEB PC</a>'
+    apk_btn = '<a class="btn btn-apk" href="/download/BadmintonPro-Android.apk">⬇ TẢI ANDROID (.APK)</a>' if has_apk else '<a class="btn btn-web" href="/">⚡ CHƠI NGAY TRÊN WEB MOBILE</a>'
     html = f"""<!doctype html>
 <html lang="vi">
 <head>
@@ -820,8 +860,8 @@ def download_portal() -> HTMLResponse:
 
       <div class="card">
         <h2>🖥️ Tải Bản Windows PC</h2>
-        <div class="meta">{win_sz} • Có sẵn BadmintonPro.exe (Portable)</div>
-        <p>Đồ họa cao nhất (MSAA + 60 FPS), tải file ZIP về giải nén và bấm đúp <code>BadmintonPro.exe</code> để chơi ngay, không cần cài đặt.</p>
+        <div class="meta">{win_meta}</div>
+        <p>Đồ họa cao nhất (MSAA + 60 FPS). Chỉ cần tải 1 file <code>BadmintonPro.exe</code> duy nhất về nhấp đúp chơi ngay — <b>mở game sẽ tự động cập nhật</b> mỗi khi có bản mới!</p>
         {win_btn}
       </div>
 
@@ -836,7 +876,7 @@ def download_portal() -> HTMLResponse:
     <div class="guide">
       <h3>📋 Hướng Dẫn Cài Đặt &amp; Vào Phòng Chơi Chung (30 giây)</h3>
       <ol>
-        <li><b>Windows PC:</b> Tải <code>BadmintonPro-Windows-PC.zip</code> → chuột phải chọn <b>Extract All (Giải nén)</b> → mở <code>BadmintonPro.exe</code>. Nếu Windows SmartScreen hiện bảng xanh, bấm <b>More info (Thông tin thêm) → Run anyway (Vẫn chạy)</b>.</li>
+        <li><b>Windows PC:</b> Tải trực tiếp <code>BadmintonPro.exe</code> về nhấp đúp để chơi ngay (không cần giải nén). Nếu Windows SmartScreen hiện bảng xanh, bấm <b>More info (Thông tin thêm) → Run anyway (Vẫn chạy)</b>. Các bản mới sau này game sẽ <b>tự động cập nhật khi mở</b>!</li>
         <li><b>Android:</b> Tải <code>BadmintonPro-Android.apk</code> → bấm mở file → cho phép <b>Cài đặt ứng dụng không rõ nguồn gốc</b> (nếu máy hỏi) → bấm <b>Cài đặt</b>.</li>
         <li><b>iPhone / iPad / Mac:</b> Không cần tải file, bấm nút <b>⚡ CHƠI NGAY TRÊN TRÌNH DUYỆT</b> ở trên.</li>
         <li><b>Vào chơi chung Online:</b> Mở game → bấm <b>ONLINE</b> → chọn <b>⚡ GHÉP NHANH 1v1/2v2</b> hoặc nhập <b>Mã phòng 6 ký tự</b> chủ phòng gửi là vào trận!</li>
@@ -854,8 +894,18 @@ def download_release_file(filename: str):
         raise HTTPException(status_code=404, detail="File not found")
     target = RELEASES_DIR / filename
     if target.exists():
-        media = "application/vnd.android.package-archive" if filename.endswith(".apk") else "application/zip"
-        return FileResponse(path=str(target), filename=filename, media_type=media)
+        if filename.endswith(".exe"):
+            media = "application/octet-stream"
+        elif filename.endswith(".apk"):
+            media = "application/vnd.android.package-archive"
+        else:
+            media = "application/zip"
+        return FileResponse(
+            path=str(target),
+            filename=filename,
+            media_type=media,
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
     if RELEASES_BASE_URL:
         return RedirectResponse(url=f"{RELEASES_BASE_URL}/{filename}", status_code=302)
     raise HTTPException(status_code=404, detail="Release not built yet")
