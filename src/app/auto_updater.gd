@@ -53,23 +53,27 @@ func _ready() -> void:
 
 	_local_ver = _read_local_version()
 	if _local_ver == "" or _local_ver == "dev":
+		print("[AutoUpdater] Skipping dev/unversioned build (ver='%s')" % _local_ver)
 		queue_free()
 		return
 
 	var relay := UserSettings.get_default_relay_url()
 	_base_url = OnlineManager.derive_http_base(relay)
 	if not _base_url.begins_with("http://") and not _base_url.begins_with("https://"):
+		print("[AutoUpdater] Invalid base URL: %s" % _base_url)
 		queue_free()
 		return
 
+	print("[AutoUpdater] Checking updates: local=%s server=%s" % [_local_ver, _base_url])
 	_check_http = HTTPRequest.new()
-	_check_http.timeout = 6.0
+	_check_http.timeout = 8.0
 	_check_http.use_threads = true
 	add_child(_check_http)
 	_check_http.request_completed.connect(_on_version_checked)
 	var url := "%s/v1/version?t=%d" % [_base_url, Time.get_unix_time_from_system()]
 	var err := _check_http.request(url, ["User-Agent: " + USER_AGENT, "Cache-Control: no-cache"])
 	if err != OK:
+		print("[AutoUpdater] Version request failed err=%d" % err)
 		queue_free()
 
 
@@ -78,7 +82,8 @@ func _should_run_updater() -> bool:
 		return false
 	if OS.get_name() != "Windows":
 		return false
-	if not OS.has_feature("standalone"):
+	# Godot 4 exported builds carry "template" (and not "editor"); Godot 3's "standalone" tag does not exist in Godot 4!
+	if OS.has_feature("editor") or not OS.has_feature("template"):
 		return false
 	return true
 
@@ -114,6 +119,7 @@ func _on_version_checked(result: int, response_code: int, _headers: PackedString
 		_check_http.queue_free()
 		_check_http = null
 	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		print("[AutoUpdater] Version check failed result=%d http=%d" % [result, response_code])
 		queue_free()
 		return
 
@@ -128,8 +134,10 @@ func _on_version_checked(result: int, response_code: int, _headers: PackedString
 
 	_remote_ver = str(d.get("version", "")).strip_edges()
 	if _remote_ver == "" or _remote_ver == _local_ver:
+		print("[AutoUpdater] Up to date (ver=%s)" % _local_ver)
 		queue_free()
 		return
+	print("[AutoUpdater] New version available: %s -> %s" % [_local_ver, _remote_ver])
 
 	var zip_path_url := str(d.get("zip_url", "/download/BadmintonPro-Windows-PC.zip"))
 	_expected_zip_sha = str(d.get("zip_sha256", "")).strip_edges().to_lower()
@@ -255,10 +263,12 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 			return
 
 	_status_lbl.text = "Cập nhật xong! Đang khởi động lại game..."
+	print("[AutoUpdater] Verified & extracted OK -> launching swapper to restart into %s" % _remote_ver)
 	await get_tree().process_frame
 	if _launch_swap_and_restart():
 		get_tree().quit(0)
 	else:
+		print("[AutoUpdater] ERROR: Failed to launch PowerShell swapper!")
 		_cleanup_temp_files()
 		_show_manual_fallback("Không thể tự khởi động lại game. Hãy tải trực tiếp bản mới.")
 

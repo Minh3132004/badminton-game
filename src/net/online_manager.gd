@@ -666,9 +666,11 @@ func _handle_ws_binary(raw: PackedByteArray) -> void:
 				roster[sender_id]["ping_ms"] = clampi(int(data), 1, 999)
 		NetPkt.EVENT_STRUCK:
 			if is_client() and data is Dictionary:
+				_ws_pending_snapshot = {}
 				net_event_struck.emit(data as Dictionary)
 		NetPkt.EVENT_SKILL:
 			if is_client() and data is Array and (data as Array).size() >= 4:
+				_ws_pending_snapshot = {}
 				var a := data as Array
 				net_event_skill_triggered.emit(int(a[0]), StringName(str(a[1])), a[2] as Vector2, bool(a[3]))
 		NetPkt.EVENT_PLAYER_FX:
@@ -681,9 +683,11 @@ func _handle_ws_binary(raw: PackedByteArray) -> void:
 				net_event_net_clipped.emit(a[0] as Vector3, float(a[1]), StringName(str(a[2])))
 		NetPkt.EVENT_POINT:
 			if is_client() and data is Dictionary:
+				_ws_pending_snapshot = {}
 				net_event_point_scored.emit(data as Dictionary)
 		NetPkt.EVENT_SERVE_RESET:
 			if is_client() and data is Dictionary:
+				_ws_pending_snapshot = {}
 				net_event_serve_reset.emit(data as Dictionary)
 		NetPkt.EVENT_CHILL:
 			if is_client() and data is Array and (data as Array).size() >= 2:

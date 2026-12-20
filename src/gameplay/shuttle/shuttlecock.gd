@@ -22,6 +22,9 @@ var prev_position: Vector3 = Vector3.ZERO
 var active_in_flight: bool = false
 var is_serve_toss: bool = false
 var online_client_mode: bool = false
+var is_floor_grace: bool = false
+var shot_seq: int = 0
+var _client_floor_parked: bool = false
 var drag_scale: float = 1.0
 var last_shot_kind: StringName = &"clear"
 var active_skill_id: StringName = &""
@@ -187,6 +190,8 @@ func _apply_toon_outline(node: Node) -> void:
 func hold_at(pos: Vector3) -> void:
 	active_in_flight = false
 	is_serve_toss = false
+	is_floor_grace = false
+	_client_floor_parked = false
 	velocity = Vector3.ZERO
 	drag_scale = 1.0
 	last_shot_kind = &"clear"
@@ -261,6 +266,9 @@ func launch(
 	prev_position = global_position
 	active_in_flight = true
 	is_serve_toss = false
+	is_floor_grace = false
+	_client_floor_parked = false
+	shot_seq += 1
 	last_shot_kind = shot_kind
 	drag_scale = p_drag_scale
 	active_skill_id = skill_id
@@ -411,7 +419,7 @@ func _process(delta: float) -> void:
 
 func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> void:
 	prev_position = global_position
-	if not active_in_flight:
+	if not active_in_flight or _client_floor_parked:
 		_update_helpers()
 		return
 
@@ -488,6 +496,7 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 				var inten: float = float(nc["intensity"])
 				_net_hit_cooldown = 0.24
 				hit_net_this_shot = true
+				shot_seq += 1
 				_prediction_dirty = true
 
 				if ev == &"under":
@@ -521,12 +530,17 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 			var hit_floor := step_prev.lerp(next_pos, frac)
 			hit_floor.y = r
 			global_position = hit_floor
-			active_in_flight = false
 			velocity = Vector3.ZERO
 			_clear_trail()
+			if online_client_mode:
+				# Park silently on floor on Online Client until Host confirms EVENT_STRUCK or EVENT_POINT
+				# so lagging snapshots NEVER teleport a landed shuttle back up into the air!
+				_client_floor_parked = true
+				_update_helpers()
+				return
+			active_in_flight = false
 			_update_helpers()
-			if not online_client_mode:
-				grounded.emit(Vector3(hit_floor.x, 0.0, hit_floor.z), hit_net_this_shot)
+			grounded.emit(Vector3(hit_floor.x, 0.0, hit_floor.z), hit_net_this_shot)
 			return
 
 		global_position = next_pos
@@ -534,7 +548,7 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 	# Append smooth knot for the connected vector ribbon & lag-compensation ring buffer!
 	if not is_serve_toss:
 		_pos_history.append(global_position)
-		while _pos_history.size() > 20:
+		while _pos_history.size() > 26:
 			_pos_history.pop_front()
 		if _trail_knots.is_empty() or _trail_knots[_trail_knots.size() - 1].distance_squared_to(global_position) > 0.0025:
 			_trail_knots.append(global_position)
@@ -602,39 +616,56 @@ func advance_visual_lead(lead_sec: float, mode: MatchModeData, rules: MatchRules
 		step_physics(step, mode, rules)
 
 
-func apply_remote_snapshot(pos: Vector3, vel: Vector3, in_flight: bool, is_toss: bool, p_flight_age: float) -> void:
+func apply_remote_snapshot(pos: Vector3, vel: Vector3, in_flight: bool, is_toss: bool, p_flight_age: float, p_shot_seq: int = -1) -> void:
+	# Drop stale snapshots belonging to an older shot than Client's latest reliable EVENT_STRUCK!
+	if p_shot_seq >= 0 and p_shot_seq < shot_seq:
+		return
 	if not in_flight:
-		if active_in_flight:
+		if active_in_flight or _client_floor_parked:
 			hold_at(pos)
 		else:
 			global_position = global_position.lerp(pos, 0.55)
 			_update_helpers()
 		return
 	var was_flying := active_in_flight
+	var seq_advanced := p_shot_seq > 0 and p_shot_seq > shot_seq
+	if seq_advanced:
+		shot_seq = p_shot_seq
 	is_serve_toss = is_toss
 	active_in_flight = true
-	if not was_flying or is_toss:
+	if not was_flying or is_toss or seq_advanced:
+		_client_floor_parked = false
 		global_position = pos
 		prev_position = pos
 		velocity = vel
 		flight_age = p_flight_age
 		_prediction_dirty = true
 		return
-	# Time-aligned drift check: compare Client's live aerodynamic shuttle against Host's snapshot projected forward!
-	# Prevents lagging TCP snapshots from yanking Client's smooth 60 FPS shuttle backward every frame!
-	var dt_lead := clampf(flight_age - p_flight_age, 0.0, 0.24)
-	var expected_pos := pos + vel * dt_lead
-	var err := global_position.distance_to(expected_pos)
-	if err > 2.25:
-		global_position = pos
-		prev_position = pos
-		velocity = vel
-		flight_age = p_flight_age
-		_prediction_dirty = true
-	elif err > 0.58:
-		global_position = global_position.lerp(expected_pos, 0.20)
-		velocity = velocity.lerp(vel, 0.24)
-		_prediction_dirty = true
+	# Same deterministic shot (launched from identical EVENT_STRUCK physics):
+	# NEVER pull Client's smooth 60 FPS shuttle backward toward a 140ms-old snapshot!
+	if _client_floor_parked:
+		return
+	if p_shot_seq > 0 and p_shot_seq == shot_seq:
+		# Only fast-forward gently if Client fell significantly BEHIND Host (e.g. local frame hitch)
+		if p_flight_age > flight_age + 0.12:
+			global_position = global_position.lerp(pos, 0.35)
+			velocity = velocity.lerp(vel, 0.35)
+			flight_age = lerpf(flight_age, p_flight_age, 0.35)
+			_prediction_dirty = true
+		return
+	# Legacy fallback when no shot_seq present: only correct large forward discrepancies
+	if p_flight_age > flight_age + 0.08:
+		var err := global_position.distance_to(pos)
+		if err > 2.25:
+			global_position = pos
+			prev_position = pos
+			velocity = vel
+			flight_age = p_flight_age
+			_prediction_dirty = true
+		elif err > 0.65:
+			global_position = global_position.lerp(pos, 0.22)
+			velocity = velocity.lerp(vel, 0.25)
+			_prediction_dirty = true
 
 
 func begin_replay_playback() -> void:

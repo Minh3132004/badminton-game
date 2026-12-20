@@ -1436,12 +1436,14 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 			var spd := clampf(step_dist / 0.10, 3.0, MAX_LUNGE_SPEED)
 			_lunge_timer = clampf(step_dist / spd, 0.04, 0.09)
 			_lunge_vel = d_vec.normalized() * spd
+		_apply_remote_swing_compensation()
 		return
 
 	# Manual mid-air Jump Drop Slice (Space -> RMB)
 	if manual_air_strike and shot_kind == &"drop":
 		_swing_windup_dur = 0.068
 		_swing_active_dur = SWING_ACTIVE_AIR
+		_apply_remote_swing_compensation()
 		return
 
 	# SMART RESCUE-DASH: If swinging on ground to save an incoming shuttle beyond normal reach while Dash is ready,
@@ -1463,6 +1465,7 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 		_swing_windup_dur = SWING_WINDUP_NORMAL
 		_swing_active_dur = 0.165
 		dashed.emit(self, global_position, Vector3(r_dir.x, 0.0, r_dir.y))
+		_apply_remote_swing_compensation()
 		return
 
 	# Subtle grounded step-in lunge (bounded speed <= MAX_LUNGE_SPEED so player stays planted, never glides!)
@@ -1490,6 +1493,19 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 	else:
 		_swing_windup_dur = SWING_WINDUP_NORMAL
 		_swing_active_dur = SWING_ACTIVE_NORMAL
+	_apply_remote_swing_compensation()
+
+
+func _apply_remote_swing_compensation() -> void:
+	# Remote Client already started their local racket windup `remote_lag_comp_sec` ago!
+	# Eliminate the redundant second windup on Host so high-RTT hits register on frame 0 and return ~80ms faster!
+	if remote_lag_comp_sec <= 0.025:
+		return
+	_swing_windup_dur = maxf(0.0, _swing_windup_dur - remote_lag_comp_sec)
+	_swing_active_dur += minf(remote_lag_comp_sec * 0.45, 0.065)
+	if _swing_windup_dur <= 0.001:
+		_swing_state = SwingState.ACTIVE_SWEEP
+		_swing_elapsed = 0.0
 
 
 func _step_swing_machine(dt: float, shuttle: Shuttlecock, mode: MatchModeData, rules: MatchRules) -> void:
@@ -1568,7 +1584,8 @@ func _closest_point_on_segment(a: Vector3, b: Vector3, p: Vector3) -> Vector3:
 
 
 func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchRules) -> bool:
-	if rules.phase != MatchRules.Phase.RALLY or shuttle == null or not shuttle.active_in_flight:
+	var can_hit_sh := shuttle != null and (shuttle.active_in_flight or (shuttle.is_floor_grace and remote_lag_comp_sec > 0.025))
+	if rules.phase != MatchRules.Phase.RALLY or not can_hit_sh:
 		return false
 	if rules.last_hitter_team == team:
 		return false
@@ -1591,7 +1608,7 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 	var ult_bonus_y := 0.40 if ult_def else 0.0
 	var max_xz := PHYSICAL_REACH_XZ + air_bonus_xz + dash_bonus + ult_bonus_xz
 	var max_y := PHYSICAL_REACH_Y + air_bonus_y + ult_bonus_y
-	if d_flat <= max_xz and dy <= max_y:
+	if shuttle.active_in_flight and d_flat <= max_xz and dy <= max_y:
 		_last_contact_d_flat = d_flat
 		_last_contact_dy = dy
 		_use_lag_comp_pos = false
@@ -1600,7 +1617,8 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 	# Host-Side Lag Compensation (Rewind): for remote human Clients on Cloud/high-RTT links,
 	# check whether the shuttle passed cleanly through their racket arc during their network transit window!
 	if remote_lag_comp_sec > 0.015:
-		var recent := shuttle.get_recent_positions(remote_lag_comp_sec)
+		var rewind_win := remote_lag_comp_sec + (0.08 if shuttle.is_floor_grace else 0.045)
+		var recent := shuttle.get_recent_positions(rewind_win)
 		if recent.size() >= 2:
 			var best_pt := closest
 			var best_score := 9999.0
@@ -1608,7 +1626,7 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 				var pt := _closest_point_on_segment(recent[i], recent[i + 1], strike_center)
 				var pt_df := Vector2(pt.x - global_position.x, pt.z - global_position.z).length()
 				var pt_dy := absf(pt.y - racket_center_y)
-				if pt_df <= (max_xz + 0.18) and pt_dy <= (max_y + 0.16):
+				if pt_df <= (max_xz + 0.22) and pt_dy <= (max_y + 0.20):
 					var sc := pt_df + pt_dy * 0.65
 					if sc < best_score:
 						best_score = sc
@@ -1617,7 +1635,7 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 				_last_contact_d_flat = Vector2(best_pt.x - global_position.x, best_pt.z - global_position.z).length()
 				_last_contact_dy = absf(best_pt.y - racket_center_y)
 				_use_lag_comp_pos = true
-				_lag_comp_contact_pos = Vector3(best_pt.x, maxf(best_pt.y, 0.24), best_pt.z)
+				_lag_comp_contact_pos = Vector3(best_pt.x, maxf(best_pt.y, 0.26), best_pt.z)
 				return true
 	return false
 

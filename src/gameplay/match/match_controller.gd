@@ -58,6 +58,10 @@ var _is_dedicated_host: bool = false
 var _net_snap_accum: float = 0.0
 var _remote_player_targets: Dictionary = {} # player_id -> {pos, vel_xz, grounded, dash_cd, ack_tick}
 var _client_idle_time: float = 0.0
+var _floor_grace_timer: float = 0.0
+var _floor_grace_pos: Vector3 = Vector3.ZERO
+var _floor_grace_hit_net: bool = false
+var _serve_reset_pos_grace: float = 0.0
 
 # Practice Training Drill Mode (0=Free, 1=Smash Feed, 2=Drop Feed, 3=Defense Drive)
 var _practice_drill: int = 0
@@ -292,6 +296,10 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	_net_snap_accum = 0.0
 	_remote_player_targets.clear()
 	_client_idle_time = 0.0
+	_floor_grace_timer = 0.0
+	_serve_reset_pos_grace = 0.0
+	shuttle.is_floor_grace = false
+	shuttle.shot_seq = 0
 	practice_mode = is_practice
 
 	# Determine Online / Tournament / Offline mode config
@@ -738,6 +746,10 @@ func _setup_serve_positions() -> void:
 	if _mobile_provider != null:
 		_mobile_provider.clear_pending_inputs()
 	_client_idle_time = 0.0
+	_remote_player_targets.clear()
+	_floor_grace_timer = 0.0
+	_serve_reset_pos_grace = 0.28
+	shuttle.is_floor_grace = false
 	for p: PlayerUnit in _players:
 		p.reset_to(rules.get_player_serve_position(p.team, p.role_index))
 		if online_match:
@@ -1257,6 +1269,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var tick := session.advance_tick()
+	_serve_reset_pos_grace = maxf(0.0, _serve_reset_pos_grace - delta)
 	_step_arena_hazards(delta)
 	var srv := _get_server()
 
@@ -1289,12 +1302,22 @@ func _physics_process(delta: float) -> void:
 			var peer_id := int(_player_to_peer[p.player_id])
 			p.remote_lag_comp_sec = OnlineManager.get_peer_one_way_sec(peer_id)
 			inp = OnlineManager.consume_remote_input(peer_id)
+			# Ignore stale pre-reset rally position right after SERVE reset!
+			if _serve_reset_pos_grace > 0.0 and inp.has_client_pos:
+				if inp.client_pos_xz.distance_to(Vector2(p.global_position.x, p.global_position.z)) > 1.35:
+					inp.has_client_pos = false
 		else:
 			p.remote_lag_comp_sec = 0.0
 			inp = InputFrame.new()
 		p.step_simulation(delta, inp, shuttle, mode, rules, (not practice_mode) and p == srv)
 
-	shuttle.step_physics(delta, mode, rules)
+	if _floor_grace_timer > 0.0:
+		_floor_grace_timer -= delta
+		if _floor_grace_timer <= 0.0:
+			shuttle.is_floor_grace = false
+			_finalize_shuttle_grounded(_floor_grace_pos, _floor_grace_hit_net)
+	else:
+		shuttle.step_physics(delta, mode, rules)
 
 	if not online_match and not practice_mode and rules.phase == MatchRules.Phase.RALLY:
 		_record_replay_frame()
@@ -1387,9 +1410,10 @@ func _maybe_broadcast_snapshot(delta: float) -> void:
 	var snap := {
 		"s_pos": shuttle.global_position,
 		"s_vel": shuttle.velocity,
-		"s_act": shuttle.active_in_flight,
+		"s_act": shuttle.active_in_flight or shuttle.is_floor_grace,
 		"s_toss": shuttle.is_serve_toss,
 		"s_age": shuttle.flight_age,
+		"s_seq": shuttle.shot_seq,
 		"pl": pl_list,
 		"chg": [_skill_charge[0], _skill_charge[1]],
 		"rally": _rally_hits,
@@ -1452,6 +1476,7 @@ func _on_player_struck_shuttle(
 			"gbm": gravity_boost_m,
 			"ctr": was_returning_enemy_skill,
 			"is_srv": rules.phase == MatchRules.Phase.SERVE,
+			"s_seq": shuttle.shot_seq + 1,
 		})
 
 	_apply_struck_fx_and_rules(
@@ -1483,6 +1508,8 @@ func _apply_struck_fx_and_rules(
 ) -> void:
 	var is_skill := skill_id != &""
 	var is_local_actor := player == _human_player
+	_floor_grace_timer = 0.0
+	shuttle.is_floor_grace = false
 
 	if not is_skill:
 		if _cin_stage != CinStage.NONE:
@@ -1674,6 +1701,29 @@ func _apply_struck_fx_and_rules(
 
 
 func _on_shuttle_grounded(ground_pos: Vector3, hit_net: bool) -> void:
+	# Bounded Host-side Floor-Grace Lag Compensation: when a shuttle lands on a high-RTT remote human's half,
+	# give their already-clicked rescue swing up to ~110ms to arrive before locking the point!
+	if _is_online_host and not practice_mode and rules.phase == MatchRules.Phase.RALLY:
+		var land_team := 0 if ground_pos.z >= 0.0 else 1
+		if land_team != rules.last_hitter_team:
+			var max_ow := 0.0
+			for p: PlayerUnit in _typed_team(land_team):
+				if _player_to_peer.has(p.player_id) and p != _human_player:
+					var d_g := Vector2(p.global_position.x - ground_pos.x, p.global_position.z - ground_pos.z).length()
+					if d_g <= 4.4:
+						max_ow = maxf(max_ow, OnlineManager.get_peer_one_way_sec(int(_player_to_peer[p.player_id])))
+			if max_ow > 0.04:
+				_floor_grace_timer = clampf(max_ow * 0.80, 0.04, 0.12)
+				_floor_grace_pos = ground_pos
+				_floor_grace_hit_net = hit_net
+				shuttle.is_floor_grace = true
+				return
+	_finalize_shuttle_grounded(ground_pos, hit_net)
+
+
+func _finalize_shuttle_grounded(ground_pos: Vector3, hit_net: bool) -> void:
+	_floor_grace_timer = 0.0
+	shuttle.is_floor_grace = false
 	court.set_serve_box_highlight(false)
 	var was_skill := shuttle.active_skill_id != &""
 	var prev_skill_id := shuttle.active_skill_id
@@ -2058,7 +2108,8 @@ func _on_net_world_snapshot(snap: Dictionary) -> void:
 		snap["s_vel"] as Vector3,
 		bool(snap["s_act"]),
 		bool(snap["s_toss"]),
-		float(snap["s_age"])
+		float(snap["s_age"]),
+		int(snap.get("s_seq", -1))
 	)
 	var pl_list: Array = snap.get("pl", [])
 	for item in pl_list:
@@ -2161,9 +2212,12 @@ func _on_net_event_struck(data: Dictionary) -> void:
 		bool(data.get("ctr", false)),
 		true
 	)
+	if data.has("s_seq"):
+		shuttle.shot_seq = maxi(shuttle.shot_seq, int(data["s_seq"]))
 	# Fast-forward newly launched shuttle slightly on Client to compensate Host->Client transit lag!
-	if sk == &"" and not bool(data.get("is_srv", false)):
-		var lead := OnlineManager.get_client_lead_sec() * 0.72
+	if sk == &"":
+		var mult := 0.62 if bool(data.get("is_srv", false)) else 0.75
+		var lead := OnlineManager.get_client_lead_sec() * mult
 		if lead > 0.02:
 			shuttle.advance_visual_lead(lead, mode, rules)
 

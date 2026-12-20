@@ -341,6 +341,22 @@ func _build_layout() -> void:
 	_settings_modal = SettingsModal.new()
 	add_child(_settings_modal)
 
+	# Quiet bottom-right build tag (lets players confirm both PCs are on the same latest build)
+	if FileAccess.file_exists("res://data/build_version.txt"):
+		var vf := FileAccess.open("res://data/build_version.txt", FileAccess.READ)
+		if vf != null:
+			var vtxt := vf.get_as_text().strip_edges()
+			if vtxt != "" and vtxt != "dev":
+				var ver_lbl := UIPalette.make_label("v" + vtxt, 10, Color(0.82, 0.90, 0.98, 0.45), &"medium")
+				ver_lbl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+				ver_lbl.offset_left = -96.0
+				ver_lbl.offset_right = -16.0
+				ver_lbl.offset_top = -24.0
+				ver_lbl.offset_bottom = -8.0
+				ver_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				ver_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				add_child(ver_lbl)
+
 
 func _make_dock_tile(title_text: String, badge_text: String, badge_col: Color, dimmed: bool) -> Button:
 	var btn := Button.new()
