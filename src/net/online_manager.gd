@@ -71,6 +71,7 @@ var _ws_reconnect_timer: float = 0.0
 var _ws_want_reconnect: bool = false
 var _ws_input_accum: float = 0.0
 var _ws_last_sent_move: Vector2 = Vector2.ZERO
+var _ws_last_sent_pos: Vector2 = Vector2.ZERO
 var _ws_pending_snapshot: Dictionary = {}
 var cloud_online_count: int = 0
 var cloud_room_code: String = ""
@@ -114,6 +115,7 @@ var _remote_inputs: Dictionary = {}
 var _remote_pending_bits: Dictionary = {}
 var _remote_last_action_tick: Dictionary = {}
 var _remote_applied_tick: Dictionary = {}
+var _remote_input_recv_msec: Dictionary = {}
 
 
 func _ready() -> void:
@@ -1207,14 +1209,17 @@ func send_local_input(inp: InputFrame, dt: float = 0.016) -> void:
 		return
 	if transport == Transport.CLOUD_WS:
 		# Cloud TCP sweet-spot: 0ms immediate send on any button click or direction change,
-		# 30Hz while holding steady movement, 12Hz idle heartbeat (prevents HTTP/2 tunnel congestion!).
+		# 30Hz while holding steady movement or position change, 12Hz idle heartbeat!
 		_ws_input_accum += dt
 		var is_moving := inp.move_xz.length_squared() > 0.0025
 		var move_changed := inp.move_xz.distance_squared_to(_ws_last_sent_move) > 0.0025
-		var interval := (1.0 / 30.0) if is_moving else (1.0 / 12.0)
+		var pos_changed := inp.has_client_pos and inp.client_pos_xz.distance_squared_to(_ws_last_sent_pos) > 0.0036
+		var interval := (1.0 / 30.0) if (is_moving or pos_changed) else (1.0 / 12.0)
 		if inp.action_bits != 0 or move_changed or _ws_input_accum >= interval:
 			_ws_input_accum = 0.0
 			_ws_last_sent_move = inp.move_xz
+			if inp.has_client_pos:
+				_ws_last_sent_pos = inp.client_pos_xz
 			_ws_send_binary(0, NetPkt.CLIENT_INPUT, inp.to_bytes())
 		return
 	rpc_id(1, "_rpc_client_input", inp.to_bytes())
@@ -1223,11 +1228,12 @@ func send_local_input(inp: InputFrame, dt: float = 0.016) -> void:
 
 
 func flush_remote_actions() -> void:
-	# Discard any stale click/serve bits buffered during POINT_SCORED / SET_OVER so Clients NEVER accidentally auto-serve on reset!
+	# Discard any stale click/serve bits & pre-reset client positions during POINT_SCORED / SERVE reset!
 	for pid in _remote_inputs.keys():
 		var f: InputFrame = _remote_inputs[pid]
 		if f != null:
 			f.clear_edges()
+			f.has_client_pos = false
 	_remote_pending_bits.clear()
 
 
@@ -1236,10 +1242,13 @@ func consume_remote_input(peer_id: int) -> InputFrame:
 	var out := InputFrame.new()
 	if base != null:
 		out.tick = base.tick
-		out.move_xz = base.move_xz
+		var age_ms := Time.get_ticks_msec() - int(_remote_input_recv_msec.get(peer_id, 0))
+		out.move_xz = base.move_xz if age_ms <= 350 else Vector2.ZERO
 		out.aim_world = base.aim_world
 		out.has_aim = base.has_aim
 		out.action_bits = base.action_bits
+		out.client_pos_xz = base.client_pos_xz
+		out.has_client_pos = base.has_client_pos
 		_remote_applied_tick[peer_id] = base.tick
 		base.clear_edges()
 	var pending := int(_remote_pending_bits.get(peer_id, 0))
@@ -1355,6 +1364,7 @@ func send_quick_emote(emote_text: String) -> void:
 
 func _ingest_client_input(sid: int, raw_bytes: PackedByteArray) -> void:
 	var f := InputFrame.from_bytes(raw_bytes)
+	_remote_input_recv_msec[sid] = Time.get_ticks_msec()
 	if f.action_bits != 0:
 		var last_t := int(_remote_last_action_tick.get(sid, -1))
 		if f.tick <= last_t and f.tick > 0:

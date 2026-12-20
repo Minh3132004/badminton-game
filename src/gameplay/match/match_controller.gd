@@ -57,9 +57,7 @@ var _is_online_client: bool = false
 var _is_dedicated_host: bool = false
 var _net_snap_accum: float = 0.0
 var _remote_player_targets: Dictionary = {} # player_id -> {pos, vel_xz, grounded, dash_cd, ack_tick}
-var _client_pred_history: Array[Dictionary] = [] # [{tick, pos}] for zero-rubberband tick reconciliation!
-var _client_reconcile_xz: Vector2 = Vector2.ZERO
-var _client_pred_dash_tick: int = -999
+var _client_idle_time: float = 0.0
 
 # Practice Training Drill Mode (0=Free, 1=Smash Feed, 2=Drop Feed, 3=Defense Drive)
 var _practice_drill: int = 0
@@ -293,9 +291,7 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	AudioManager.stop_voices()
 	_net_snap_accum = 0.0
 	_remote_player_targets.clear()
-	_client_pred_history.clear()
-	_client_reconcile_xz = Vector2.ZERO
-	_client_pred_dash_tick = -999
+	_client_idle_time = 0.0
 	practice_mode = is_practice
 
 	# Determine Online / Tournament / Offline mode config
@@ -741,9 +737,7 @@ func _setup_serve_positions() -> void:
 		_pc_provider.clear_pending_inputs()
 	if _mobile_provider != null:
 		_mobile_provider.clear_pending_inputs()
-	_client_pred_history.clear()
-	_client_reconcile_xz = Vector2.ZERO
-	_client_pred_dash_tick = -999
+	_client_idle_time = 0.0
 	for p: PlayerUnit in _players:
 		p.reset_to(rules.get_player_serve_position(p.team, p.role_index))
 		if online_match:
@@ -1312,7 +1306,10 @@ func _physics_process(delta: float) -> void:
 func _step_online_client(delta: float) -> void:
 	var tick := session.advance_tick()
 	var local_inp: InputFrame = null
-	# 1. Sample local player's input & stream at 60Hz to Authoritative Host!
+	var freeze_for_point := rules != null and (rules.phase == MatchRules.Phase.POINT_SCORED or rules.phase == MatchRules.Phase.SET_OVER or rules.phase == MatchRules.Phase.MATCH_OVER)
+	var cin_frozen := _cin_stage == CinStage.CUTIN or _cin_stage == CinStage.WINDUP or _hitstop_timer > 0.0
+
+	# 1. Sample local player's input
 	if _human_player != null:
 		var prov: InputProvider = _providers.get(_human_player.player_id, null)
 		if prov != null:
@@ -1332,91 +1329,48 @@ func _step_online_client(delta: float) -> void:
 			}
 			local_inp = prov.sample(delta, ctx)
 			_human_player.update_local_aim_reticle(local_inp.aim_world, local_inp.has_aim)
-			# Keep sending inputs during IMPACT/CHASE so Online defenders can move, dash, return & Counter-Clash!
-			if _cin_stage != CinStage.CUTIN and _cin_stage != CinStage.WINDUP:
-				OnlineManager.send_local_input(local_inp, delta)
 
-	if _cin_stage == CinStage.CUTIN or _cin_stage == CinStage.WINDUP or _hitstop_timer > 0.0:
-		return
+	# 2. Step 0ms Local Movement/Jump/Dash/Swing FIRST (ZERO feedback loop, ZERO self-movement!)
+	if not cin_frozen:
+		for p: PlayerUnit in _players:
+			if p == _human_player and local_inp != null:
+				if freeze_for_point:
+					_client_idle_time = 0.0
+					if _remote_player_targets.has(p.player_id):
+						var st := _remote_player_targets[p.player_id] as Dictionary
+						p.apply_remote_snapshot(delta, st["pos"] as Vector3, st["vel_xz"] as Vector2, bool(st["grounded"]), shuttle)
+				else:
+					var did_dash := p.step_local_client_prediction(delta, local_inp, mode, rules, shuttle)
+					if local_inp.move_xz.length_squared() < 0.01 and not did_dash and p.is_grounded:
+						_client_idle_time += delta
+					else:
+						_client_idle_time = 0.0
+					# Only gently sync back if Host forcefully relocated us (e.g., Blink Ultimate / Serve Reset / Tornado > 2.2m)
+					if _remote_player_targets.has(p.player_id):
+						var st := _remote_player_targets[p.player_id] as Dictionary
+						var hpos := st["pos"] as Vector3
+						var hvel := st["vel_xz"] as Vector2
+						var err_d := Vector2(hpos.x - p.global_position.x, hpos.z - p.global_position.z).length()
+						if rules != null and rules.phase == MatchRules.Phase.SERVE and err_d > 1.85:
+							p.global_position = hpos
+						elif _client_idle_time > 0.45 and hvel.length_squared() < 0.09 and err_d > 2.2:
+							p.global_position.x = lerpf(p.global_position.x, hpos.x, 1.0 - exp(-8.0 * delta))
+							p.global_position.z = lerpf(p.global_position.z, hpos.z, 1.0 - exp(-8.0 * delta))
+							p.clamp_to_court_bounds(mode, rules)
+			elif _remote_player_targets.has(p.player_id):
+				var st := _remote_player_targets[p.player_id] as Dictionary
+				p.dash_cooldown = float(st.get("dash_cd", 0.0))
+				p.apply_remote_snapshot(delta, st["pos"] as Vector3, st["vel_xz"] as Vector2, bool(st["grounded"]), shuttle)
 
-	# 2. Local Client-Side Prediction (0ms instant response!) for _human_player + smooth interpolation for all other peers!
-	for p: PlayerUnit in _players:
-		if p == _human_player and local_inp != null:
-			var freeze_for_point := rules != null and (rules.phase == MatchRules.Phase.POINT_SCORED or rules.phase == MatchRules.Phase.SET_OVER or rules.phase == MatchRules.Phase.MATCH_OVER)
-			if freeze_for_point:
-				if _remote_player_targets.has(p.player_id):
-					var st := _remote_player_targets[p.player_id] as Dictionary
-					p.apply_remote_snapshot(delta, st["pos"] as Vector3, st["vel_xz"] as Vector2, bool(st["grounded"]), shuttle)
-			else:
-				var did_dash := p.step_local_client_prediction(delta, local_inp, mode, rules, shuttle)
-				if did_dash:
-					_client_pred_dash_tick = tick
-				# Gently bleed any authoritative server reconciliation offset without rubber-banding!
-				if _client_reconcile_xz.length_squared() > 0.0001:
-					var bleed := _client_reconcile_xz * (1.0 - exp(-10.0 * delta))
-					p.global_position.x += bleed.x
-					p.global_position.z += bleed.y
-					_client_reconcile_xz -= bleed
-					p.clamp_to_court_bounds(mode, rules)
-				_client_pred_history.append({"tick": tick, "pos": p.global_position})
-				while _client_pred_history.size() > 90:
-					_client_pred_history.pop_front()
-		elif _remote_player_targets.has(p.player_id):
-			var st := _remote_player_targets[p.player_id] as Dictionary
-			p.dash_cooldown = float(st.get("dash_cd", 0.0))
-			p.apply_remote_snapshot(delta, st["pos"] as Vector3, st["vel_xz"] as Vector2, bool(st["grounded"]), shuttle)
+		# 3. Predict shuttle smoothly on Client (visual-only, zero local scoring faults)
+		shuttle.step_physics(delta, mode, rules)
 
-	# 3. Predict shuttle smoothly on Client (visual-only, zero local scoring faults)
-	shuttle.step_physics(delta, mode, rules)
-
-
-func _reconcile_local_client_snapshot(host_pos: Vector3, host_vel_xz: Vector2, _host_grounded: bool, host_dash_cd: float, ack_tick: int) -> void:
-	if _human_player == null:
-		return
-	if rules != null and (rules.phase == MatchRules.Phase.POINT_SCORED or rules.phase == MatchRules.Phase.SET_OVER or rules.phase == MatchRules.Phase.MATCH_OVER):
-		_client_pred_history.clear()
-		_client_reconcile_xz = Vector2.ZERO
-		return
-	# Snap cleanly if Host reset/teleported us (e.g. start of serve or blink)
-	var raw_err := Vector2(host_pos.x - _human_player.global_position.x, host_pos.z - _human_player.global_position.z)
-	if rules != null and rules.phase == MatchRules.Phase.SERVE and raw_err.length() > 1.85:
-		_human_player.global_position = host_pos
-		_client_pred_history.clear()
-		_client_reconcile_xz = Vector2.ZERO
-		return
-
-	if ack_tick > 0 and not _client_pred_history.is_empty():
-		var matched_idx := -1
-		for i: int in range(_client_pred_history.size() - 1, -1, -1):
-			var ht := int(_client_pred_history[i]["tick"])
-			if ht <= ack_tick:
-				matched_idx = i
-				break
-		if matched_idx >= 0:
-			var hist_pos: Vector3 = _client_pred_history[matched_idx]["pos"]
-			var err_xz := Vector2(host_pos.x - hist_pos.x, host_pos.z - hist_pos.z)
-			if matched_idx > 2:
-				_client_pred_history = _client_pred_history.slice(matched_idx - 2)
-			if err_xz.length() > 2.6:
-				_human_player.global_position.x = host_pos.x
-				_human_player.global_position.z = host_pos.z
-				_client_reconcile_xz = Vector2.ZERO
-				_client_pred_history.clear()
-			elif err_xz.length() > 0.24:
-				_client_reconcile_xz = err_xz
-			else:
-				_client_reconcile_xz = Vector2.ZERO
-			if ack_tick >= _client_pred_dash_tick:
-				_human_player.dash_cooldown = host_dash_cd
-			return
-
-	# Fallback reconciliation when connecting to an older host without ack_tick
-	if raw_err.length() > 2.8:
-		_human_player.global_position.x = host_pos.x
-		_human_player.global_position.z = host_pos.z
-		_client_reconcile_xz = Vector2.ZERO
-	elif _human_player.vel_xz.length_squared() < 0.08 and host_vel_xz.length_squared() < 0.12 and raw_err.length() > 0.14:
-		_client_reconcile_xz = raw_err
+	# 4. Send local input + authoritative local XZ position to Host!
+	if _human_player != null and local_inp != null and _cin_stage != CinStage.CUTIN and _cin_stage != CinStage.WINDUP:
+		if not freeze_for_point:
+			local_inp.client_pos_xz = Vector2(_human_player.global_position.x, _human_player.global_position.z)
+			local_inp.has_client_pos = true
+		OnlineManager.send_local_input(local_inp, delta)
 
 
 func _maybe_broadcast_snapshot(delta: float) -> void:
@@ -2119,8 +2073,6 @@ func _on_net_world_snapshot(snap: Dictionary) -> void:
 				"dash_cd": float(arr[4]),
 				"ack_tick": ack_t,
 			}
-			if _human_player != null and pid == _human_player.player_id:
-				_reconcile_local_client_snapshot(arr[1] as Vector3, arr[2] as Vector2, bool(arr[3]), float(arr[4]), ack_t)
 	var chg: Array = snap.get("chg", [0.0, 0.0])
 	if chg.size() >= 2:
 		var prev_my := _skill_charge[_local_team]

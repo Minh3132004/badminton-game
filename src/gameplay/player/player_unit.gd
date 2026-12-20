@@ -1236,8 +1236,26 @@ func step_simulation(
 			dashed.emit(self, global_position, Vector3(dash_dir.x, 0.0, dash_dir.y))
 
 	# Movement (BWF Law 9.1.3: server keeps feet planted during serve toss motion!)
+	var used_remote_pos := false
 	if rules.phase == MatchRules.Phase.SERVE and is_server and _swing_state == SwingState.SERVE_TOSS:
 		vel_xz = Vector2.ZERO
+	elif (not is_local_viewer) and is_human and input.has_client_pos and _external_push_xz.length_squared() < 0.04 and _lunge_timer <= 0.0:
+		# Authoritatively track Online Client's exact local position (clamped to court & legal speed)
+		# so TCP jitter NEVER causes ghost sliding or position desync!
+		used_remote_pos = true
+		if _dash_timer > 0.0:
+			_dash_timer = maxf(0.0, _dash_timer - dt)
+		var cur_xz := Vector2(global_position.x, global_position.z)
+		var diff_xz := input.client_pos_xz - cur_xz
+		var dist := diff_xz.length()
+		if dist > 0.004:
+			var max_spd := 16.5 if (_dash_timer > 0.0 or dist > 0.75) else (_physics.move_speed * 1.45)
+			var step_xz := diff_xz if dist <= max_spd * dt else (diff_xz / dist) * (max_spd * dt)
+			global_position.x += step_xz.x
+			global_position.z += step_xz.y
+			vel_xz = step_xz / maxf(dt, 0.001)
+		else:
+			vel_xz = Vector2.ZERO
 	elif _dash_timer > 0.0:
 		_dash_timer = maxf(0.0, _dash_timer - dt)
 		vel_xz = _dash_vel
@@ -1281,8 +1299,9 @@ func step_simulation(
 		var grav_mult := 0.64 if absf(vel_y) < 2.2 else 1.0
 		vel_y -= _physics.player_gravity * grav_mult * dt
 
-	global_position.x += vel_xz.x * dt
-	global_position.z += vel_xz.y * dt
+	if not used_remote_pos:
+		global_position.x += vel_xz.x * dt
+		global_position.z += vel_xz.y * dt
 	global_position.y += vel_y * dt
 
 	if global_position.y <= 0.0:

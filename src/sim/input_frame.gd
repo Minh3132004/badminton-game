@@ -15,6 +15,8 @@ var move_xz: Vector2 = Vector2.ZERO
 var aim_world: Vector2 = Vector2(0.0, -4.0)
 var has_aim: bool = false
 var action_bits: int = 0
+var client_pos_xz: Vector2 = Vector2.ZERO
+var has_client_pos: bool = false
 
 
 func has_action(flag: int) -> bool:
@@ -34,6 +36,10 @@ func to_bytes() -> PackedByteArray:
 	buf.put_float(aim_world.y)
 	buf.put_u8(1 if has_aim else 0)
 	buf.put_u16(action_bits)
+	if has_client_pos:
+		buf.put_u8(1)
+		buf.put_float(client_pos_xz.x)
+		buf.put_float(client_pos_xz.y)
 	return buf.data_array
 
 
@@ -46,4 +52,7 @@ static func from_bytes(raw: PackedByteArray) -> InputFrame:
 	f.aim_world = Vector2(buf.get_float(), buf.get_float())
 	f.has_aim = buf.get_u8() != 0
 	f.action_bits = buf.get_u16()
+	if raw.size() >= 32:
+		f.has_client_pos = buf.get_u8() != 0
+		f.client_pos_xz = Vector2(buf.get_float(), buf.get_float())
 	return f
