@@ -14,15 +14,146 @@ permissions:
   contents: read
 
 env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_TEMPLATE_DIR: 4.8.stable
   DEPLOY_HOST: 100.65.95.32
   DEPLOY_USER: sever-public
   DEPLOY_PATH: /home/sever-public/badminton-game
+  SITE_URL: https://badminton.adora.io.vn
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot Engine & Export Templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/bin/godot
+            ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-${{ env.GODOT_VERSION }}-linux-x86_64-v1
+
+      - name: Install Godot Engine & Export Templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.local/bin" "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot_bin
+          mv "/tmp/godot_bin/Godot_v${GODOT_VERSION}_linux.x86_64" "$HOME/.local/bin/godot"
+          chmod +x "$HOME/.local/bin/godot"
+          rm -rf /tmp/godot.zip /tmp/godot_bin
+
+          curl -fsSL "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz" -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/godot_tpl
+          mv /tmp/godot_tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          rm -rf /tmp/templates.tpz /tmp/godot_tpl
+
+      - name: Generate export_presets.cfg & Import Assets
+        run: |
+          set -euo pipefail
+          cat > export_presets.cfg <<'CFG'
+          [preset.0]
+
+          name="Windows Desktop"
+          platform="Windows Desktop"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter="data/online_server_default.txt"
+          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, *.bat, *.ps1, *.md, docker-compose.yml, fly.toml, render.yaml"
+          export_path="dist/windows/BadmintonPro.exe"
+          patches=PackedStringArray()
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          seed=0
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.0.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          debug/export_console_wrapper=1
+          binary_format/embed_pck=true
+          texture_format/s3tc_bptc=true
+          texture_format/etc2_astc=false
+          shader_baker/enabled=false
+          binary_format/architecture="x86_64"
+          codesign/enable=false
+          application/modify_resources=true
+          application/product_name="Badminton Pro"
+          application/file_description="Badminton Pro 3D (1v1 / 2v2 / Online)"
+          ssh_remote_deploy/enabled=false
+
+          [preset.1]
+
+          name="Web (All Browsers - PC & Mobile)"
+          platform="Web"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter="data/online_server_default.txt"
+          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, *.bat, *.ps1, *.md, docker-compose.yml, fly.toml, render.yaml"
+          export_path="dist/web/index.html"
+          patches=PackedStringArray()
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          seed=0
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.1.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          variant/extensions_support=false
+          variant/thread_support=false
+          vram_texture_compression/for_desktop=true
+          vram_texture_compression/for_mobile=true
+          html/export_icon=true
+          html/custom_html_shell=""
+          html/head_include=""
+          html/canvas_resize_policy=2
+          html/focus_canvas_on_start=true
+          html/experimental_virtual_keyboard=true
+          progressive_web_app/enabled=false
+          progressive_web_app/ensure_cross_origin_isolation_headers=true
+          progressive_web_app/offline_page=""
+          progressive_web_app/display=1
+          progressive_web_app/orientation=0
+          progressive_web_app/background_color=Color(0, 0, 0, 1)
+          CFG
+
+          ~/.local/bin/godot --headless --path . --import || true
+
+      - name: Build Web HTML5 & Windows EXE
+        run: |
+          set -euo pipefail
+          mkdir -p stage_web stage_win stage_release
+          ~/.local/bin/godot --headless --path . --export-release "Web (All Browsers - PC & Mobile)" stage_web/index.html
+          ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" stage_win/BadmintonPro.exe
+          cp data/online_server_default.txt stage_win/online_server.txt
+          (cd stage_win && zip -q -r ../stage_release/BadmintonPro-Windows-PC.zip .)
+          ls -lh stage_web/ stage_release/
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BadmintonPro-Windows-PC
+          path: stage_release/BadmintonPro-Windows-PC.zip
+          retention-days: 14
+
       - name: Connect Tailscale
         uses: tailscale/github-action@v3
         with:
@@ -41,12 +172,26 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
           set -euo pipefail
           cd /home/sever-public/badminton-game
-          OLD_REV=$(git rev-parse HEAD)
+          git rev-parse HEAD > /tmp/badminton_old_rev
           git fetch origin main
-          git pull --ff-only origin main
+          git reset --hard origin/main
           NEW_REV=$(git rev-parse HEAD)
+          echo "Updated: $(cat /tmp/badminton_old_rev) -> $NEW_REV"
+          mkdir -p /home/sever-public/badminton-game/dist/web.new
+          rm -rf /home/sever-public/badminton-game/dist/web.new/*
+          EOF
 
-          echo "Updated: $OLD_REV -> $NEW_REV"
+          tar -C stage_web -cf - . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "${DEPLOY_USER}@${DEPLOY_HOST}" "tar --no-same-owner -C /home/sever-public/badminton-game/dist/web.new -xf -"
+
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
+          set -euo pipefail
+          cd /home/sever-public/badminton-game
+          OLD_REV=$(cat /tmp/badminton_old_rev 2>/dev/null || git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)
+          NEW_REV=$(git rev-parse HEAD)
+          rm -rf dist/web.old
+          if [ -d dist/web ]; then mv dist/web dist/web.old; fi
+          mv dist/web.new dist/web
+          rm -rf dist/web.old
 
           if [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -qx 'backend/online_server/requirements.txt'; then
             echo "Installing updated Python dependencies..."
@@ -85,7 +230,20 @@ jobs:
               </dev/null > ~/logs/cloudflared.log 2>&1 &
             sleep 3
           fi
-
-          curl -fsS http://127.0.0.1:8765/health
-          echo ""
           EOF
+
+      - name: Verify Production
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 12); do
+            health=$(curl -fsS -m 10 "$SITE_URL/health" || true)
+            front=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$SITE_URL/" || true)
+            if echo "$health" | grep -q '"status":"ok"' && [ "$front" = "200" ]; then
+              echo "Verified: $health"
+              echo "Frontend HTTP $front"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Deploy verification failed"
+          exit 1
