@@ -11,6 +11,8 @@ extends Control
 var _backdrop: MenuBackdrop3D
 var _status_lbl: Label
 var _ping_lbl: Label
+var _auth_btn: Button
+var _auth_modal: AuthModal
 
 var _nav_bar: HBoxContainer
 var _tab_cloud_btn: Button
@@ -263,6 +265,15 @@ func _build_layout() -> void:
 	)
 	top.add_child(srv_toggle)
 
+	_auth_btn = UIPalette.make_button("🔐 ĐĂNG NHẬP", &"glass", Vector2(130.0, 38.0), 12)
+	_auth_btn.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		if _auth_modal != null:
+			_auth_modal.open_modal("login")
+	)
+	top.add_child(_auth_btn)
+	_refresh_auth_btn()
+
 	# --- Clean Transport Switch Tabs ---
 	_nav_bar = HBoxContainer.new()
 	_nav_bar.add_theme_constant_override("separation", 10)
@@ -305,6 +316,22 @@ func _build_layout() -> void:
 	root_v.add_child(_room_view)
 	_build_room_left_panel()
 	_build_room_chat_panel()
+
+	_auth_modal = AuthModal.new()
+	_auth_modal.auth_succeeded.connect(_refresh_auth_btn)
+	_auth_modal.closed.connect(_refresh_auth_btn)
+	add_child(_auth_modal)
+
+
+func _refresh_auth_btn() -> void:
+	if _auth_btn == null:
+		return
+	if ProfileStore.is_logged_in:
+		_auth_btn.text = "✓ @" + ProfileStore.username
+		UIPalette.apply_toggle_style(_auth_btn, true, UIPalette.ACCENT_MINT)
+	else:
+		_auth_btn.text = "🔐 ĐĂNG NHẬP"
+		UIPalette.apply_toggle_style(_auth_btn, false, UIPalette.ACCENT_CYAN)
 
 
 func _build_cloud_view() -> void:
@@ -1321,6 +1348,8 @@ func _make_roster_slot(pinfo: Dictionary, team_col: Color, is_coop: bool = false
 	var plat := str(pinfo.get("platform", "pc"))
 	var plat_icon := "📱" if plat.contains("mobile") else ("🌐" if plat.contains("web") else "🖥️")
 	var pname := "%s %s" % [plat_icon, str(pinfo.get("name", "Player"))]
+	if bool(pinfo.get("verified", false)):
+		pname += " ✓"
 	if bool(pinfo.get("is_host", false)):
 		pname += " 👑"
 	if int(pinfo.get("peer_id", -1)) == OnlineManager.local_peer_id:

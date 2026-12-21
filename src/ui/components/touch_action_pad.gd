@@ -5,12 +5,16 @@ extends Control
 # and quick horizontal swipe-aim (drag left/right >= 14px to steer cross-court).
 
 signal shot_triggered(aim_x: float, manual_aim: bool)
+signal pad_pressed
+signal pad_released
 
 const SWIPE_DEADZONE_PX: float = 14.0
 const SWIPE_MAX_PX: float = 46.0
 
 @export var label_text: String = "HIT"
 @export var accent_color: Color = Color(0.16, 0.84, 0.98, 1.0)
+@export var instant_fire: bool = false
+@export var hold_mode: bool = false
 
 var _active_touch_id: int = -1
 var _is_down: bool = false
@@ -42,6 +46,10 @@ func _input(event: InputEvent) -> void:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT and not mb.pressed:
 			_finish_press()
+	elif not _used_touch and event is InputEventMouseMotion and not instant_fire and not hold_mode:
+		var local_m := get_global_transform_with_canvas().affine_inverse() * (event as InputEventMouseMotion).position
+		_drag_dx = clampf(local_m.x - _start_pos.x, -SWIPE_MAX_PX, SWIPE_MAX_PX)
+		queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -81,17 +89,20 @@ func _begin_press(pos: Vector2) -> void:
 	_start_pos = pos
 	_drag_dx = 0.0
 	queue_redraw()
+	pad_pressed.emit()
 
 
 func _finish_press() -> void:
 	if not _is_down:
 		return
-	var manual := absf(_drag_dx) >= SWIPE_DEADZONE_PX
+	var manual := (not instant_fire) and (not hold_mode) and absf(_drag_dx) >= SWIPE_DEADZONE_PX
 	var aim_x := clampf(_drag_dx / SWIPE_MAX_PX, -1.0, 1.0) if manual else 0.0
 	_is_down = false
 	_drag_dx = 0.0
 	queue_redraw()
-	shot_triggered.emit(aim_x, manual)
+	pad_released.emit()
+	if not instant_fire and not hold_mode:
+		shot_triggered.emit(aim_x, manual)
 
 
 func _draw() -> void:
@@ -102,7 +113,7 @@ func _draw() -> void:
 	draw_circle(center, r, bg)
 
 	# Visual directional nudge indicator when swiping left/right on pad
-	if _is_down and absf(_drag_dx) >= SWIPE_DEADZONE_PX:
+	if _is_down and not instant_fire and not hold_mode and absf(_drag_dx) >= SWIPE_DEADZONE_PX:
 		var dir_x := signf(_drag_dx)
 		var tip := center + Vector2(dir_x * (r + 12.0), 0.0)
 		var pts := PackedVector2Array([

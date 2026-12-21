@@ -40,8 +40,55 @@ var _decoy_done: bool = false
 var _last_usec: int = 0
 
 
-func _ready() -> void:
-	_disable_shadows_recursive.call_deferred(self)
+static var _mesh_cache: Dictionary = {}
+
+
+static func _make_mi(mesh: Mesh, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+static func _get_cyl(rt: float, rb: float, h: float) -> CylinderMesh:
+	var k := "c_%d_%d_%d" % [int(round(rt * 100.0)), int(round(rb * 100.0)), int(round(h * 100.0))]
+	if _mesh_cache.has(k):
+		return _mesh_cache[k] as CylinderMesh
+	var m := CylinderMesh.new()
+	m.top_radius = rt; m.bottom_radius = rb; m.height = h
+	_mesh_cache[k] = m
+	return m
+
+
+static func _get_tor(rin: float, rout: float) -> TorusMesh:
+	var k := "t_%d_%d" % [int(round(rin * 100.0)), int(round(rout * 100.0))]
+	if _mesh_cache.has(k):
+		return _mesh_cache[k] as TorusMesh
+	var m := TorusMesh.new()
+	m.inner_radius = rin; m.outer_radius = rout
+	_mesh_cache[k] = m
+	return m
+
+
+static func _get_sph(rad: float) -> SphereMesh:
+	var k := "s_%d" % int(round(rad * 100.0))
+	if _mesh_cache.has(k):
+		return _mesh_cache[k] as SphereMesh
+	var m := SphereMesh.new()
+	m.radius = rad; m.height = rad * 2.0
+	_mesh_cache[k] = m
+	return m
+
+
+static func _get_box(sz: Vector3) -> BoxMesh:
+	var k := "b_%d_%d_%d" % [int(round(sz.x * 100.0)), int(round(sz.y * 100.0)), int(round(sz.z * 100.0))]
+	if _mesh_cache.has(k):
+		return _mesh_cache[k] as BoxMesh
+	var m := BoxMesh.new()
+	m.size = sz
+	_mesh_cache[k] = m
+	return m
 
 
 static func _disable_shadows_recursive(node: Node) -> void:
@@ -82,32 +129,24 @@ static func spawn_lava_crater(parent: Node3D, ground_pos: Vector3, team: int, du
 	_set_pos(fx, Vector3(ground_pos.x, 0.03, ground_pos.z))
 
 	# Glowing molten core disc + outer jagged fire ring + rising embers
-	var disc := CylinderMesh.new()
-	disc.top_radius = 1.55; disc.bottom_radius = 1.65; disc.height = 0.04
 	var dm := _make_glow_mat(Color(1.0, 0.30, 0.06), 0.72, 2.2)
 	fx._mats.append(dm)
-	var dmi := MeshInstance3D.new()
-	dmi.mesh = disc; dmi.material_override = dm
-	fx.add_child(dmi)
+	fx.add_child(_make_mi(_get_cyl(1.55, 1.65, 0.04), dm))
 
-	var ring := TorusMesh.new()
-	ring.inner_radius = 1.38; ring.outer_radius = 1.72
 	var rm := _make_glow_mat(Color(1.0, 0.84, 0.18), 0.90, 2.8)
 	fx._mats.append(rm)
-	var rmi := MeshInstance3D.new()
-	rmi.mesh = ring; rmi.material_override = rm; rmi.position.y = 0.05
+	var rmi := _make_mi(_get_tor(1.38, 1.72), rm)
+	rmi.position.y = 0.05
 	fx.add_child(rmi)
 	fx._spin_nodes.append(rmi)
 
-	var ember := SphereMesh.new()
-	ember.radius = 0.09; ember.height = 0.18
+	var ember := _get_sph(0.09)
 	var em := _make_glow_mat(Color(1.0, 0.72, 0.16), 0.92, 3.0)
 	fx._mats.append(em)
 	for i: int in range(10):
 		var ang := float(i) * TAU / 10.0
 		var r := randf_range(0.35, 1.45)
-		var mi := MeshInstance3D.new()
-		mi.mesh = ember; mi.material_override = em
+		var mi := _make_mi(ember, em)
 		mi.position = Vector3(cos(ang) * r, randf_range(0.15, 0.85), sin(ang) * r)
 		fx.add_child(mi)
 		fx._float_nodes.append(mi)
@@ -126,24 +165,20 @@ static func spawn_tornado_vortex(parent: Node3D, ground_pos: Vector3, team: int,
 	_set_pos(fx, Vector3(ground_pos.x, 0.02, ground_pos.z))
 
 	# Stacked widening 3D spinning wind funnel rings + glowing wind core!
-	var core := CylinderMesh.new()
-	core.top_radius = 1.15; core.bottom_radius = 0.35; core.height = 3.1
 	var cm := _make_glow_mat(Color(0.24, 0.88, 1.0), 0.24, 1.6)
 	fx._mats.append(cm)
-	var cmi := MeshInstance3D.new()
-	cmi.mesh = core; cmi.material_override = cm; cmi.position.y = 1.55
+	var cmi := _make_mi(_get_cyl(1.15, 0.35, 3.1), cm)
+	cmi.position.y = 1.55
 	fx.add_child(cmi)
 
+	var tm_a := _make_glow_mat(Color(0.75, 0.98, 1.0), 0.72, 2.2)
+	var tm_b := _make_glow_mat(Color(0.14, 0.78, 1.0), 0.72, 2.2)
+	fx._mats.append(tm_a)
+	fx._mats.append(tm_b)
 	for i: int in range(6):
 		var frac := float(i) / 5.0
 		var r_in := lerpf(0.32, 1.32, frac)
-		var tor := TorusMesh.new()
-		tor.inner_radius = r_in; tor.outer_radius = r_in + 0.14
-		var col := Color(0.75, 0.98, 1.0) if i % 2 == 0 else Color(0.14, 0.78, 1.0)
-		var tm := _make_glow_mat(col, 0.72, 2.2)
-		fx._mats.append(tm)
-		var tmi := MeshInstance3D.new()
-		tmi.mesh = tor; tmi.material_override = tm
+		var tmi := _make_mi(_get_tor(r_in, r_in + 0.14), tm_a if i % 2 == 0 else tm_b)
 		tmi.position = Vector3(sin(frac * 4.0) * 0.14, 0.24 + frac * 2.75, cos(frac * 4.0) * 0.14)
 		tmi.rotation = Vector3(0.18 * (1.0 if i % 2 == 0 else -1.0), frac * 2.4, 0.12)
 		fx.add_child(tmi)
@@ -164,14 +199,11 @@ static func spawn_decoy_shuttle(parent: Node3D, start_pos: Vector3, target_pos: 
 	# Glowing translucent purple-teal holographic decoy shuttle!
 	var model := SHUTTLE_MODEL.instantiate() as Node3D
 	model.scale = Vector3.ONE * 1.05
+	_disable_shadows_recursive(model)
 	fx.add_child(model)
 	var dm := _make_glow_mat(Color(0.74, 0.30, 1.0), 0.78, 2.4)
 	fx._mats.append(dm)
-	var orb := SphereMesh.new()
-	orb.radius = 0.20; orb.height = 0.40
-	var omi := MeshInstance3D.new()
-	omi.mesh = orb; omi.material_override = dm
-	fx.add_child(omi)
+	fx.add_child(_make_mi(_get_sph(0.20), dm))
 
 	# Compute smooth ballistic arc from start -> target!
 	var g := 16.5
@@ -196,18 +228,14 @@ static func spawn_shadow_clone(parent: Node3D, world_pos: Vector3, col: Color, d
 	fx._mats.append(gm)
 	var body := CapsuleMesh.new()
 	body.radius = 0.28; body.height = 1.05
-	var bmi := MeshInstance3D.new()
-	bmi.mesh = body; bmi.material_override = gm; bmi.position.y = 0.68
+	var bmi := _make_mi(body, gm)
+	bmi.position.y = 0.68
 	fx.add_child(bmi)
-	var head := SphereMesh.new()
-	head.radius = 0.26; head.height = 0.50
-	var hmi := MeshInstance3D.new()
-	hmi.mesh = head; hmi.material_override = gm; hmi.position.y = 1.38
+	var hmi := _make_mi(_get_sph(0.26), gm)
+	hmi.position.y = 1.38
 	fx.add_child(hmi)
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.42; ring.outer_radius = 0.56
-	var rmi := MeshInstance3D.new()
-	rmi.mesh = ring; rmi.material_override = gm; rmi.position.y = 0.08
+	var rmi := _make_mi(_get_tor(0.42, 0.56), gm)
+	rmi.position.y = 0.08
 	fx.add_child(rmi)
 	fx._spin_nodes.append(rmi)
 	return fx
@@ -225,26 +253,21 @@ static func attach_overdrive_aura(player: Node3D, duration: float = 8.5) -> Skil
 	player.add_child(fx)
 
 	# 3 orbiting Golden-Lightning Dragon Rings + Super-Saiyan Vertical Energy Flame!
+	var tm_gold := _make_glow_mat(Color(1.0, 0.86, 0.18), 0.86, 3.0)
+	var tm_bright := _make_glow_mat(Color(1.0, 0.98, 0.75), 0.86, 3.0)
+	fx._mats.append(tm_gold)
+	fx._mats.append(tm_bright)
 	for i: int in range(3):
-		var tor := TorusMesh.new()
-		tor.inner_radius = 0.62 + float(i) * 0.14
-		tor.outer_radius = 0.72 + float(i) * 0.14
-		var col := Color(1.0, 0.86, 0.18) if i != 1 else Color(1.0, 0.98, 0.75)
-		var tm := _make_glow_mat(col, 0.86, 3.0)
-		fx._mats.append(tm)
-		var tmi := MeshInstance3D.new()
-		tmi.mesh = tor; tmi.material_override = tm
+		var tmi := _make_mi(_get_tor(0.62 + float(i) * 0.14, 0.72 + float(i) * 0.14), tm_gold if i != 1 else tm_bright)
 		tmi.position.y = 0.48 + float(i) * 0.42
 		tmi.rotation = Vector3(0.45 * (1.0 if i % 2 == 0 else -1.0), float(i) * 1.1, 0.30)
 		fx.add_child(tmi)
 		fx._spin_nodes.append(tmi)
 
-	var flame := CylinderMesh.new()
-	flame.top_radius = 0.68; flame.bottom_radius = 0.48; flame.height = 1.95
 	var fm := _make_glow_mat(Color(1.0, 0.76, 0.14), 0.22, 2.2)
 	fx._mats.append(fm)
-	var fmi := MeshInstance3D.new()
-	fmi.mesh = flame; fmi.material_override = fm; fmi.position.y = 1.0
+	var fmi := _make_mi(_get_cyl(0.68, 0.48, 1.95), fm)
+	fmi.position.y = 1.0
 	fx.add_child(fmi)
 	return fx
 
@@ -260,35 +283,27 @@ static func spawn_glacier_domain(parent: Node3D, target_team: int, owner_t: int,
 	_set_pos(fx, Vector3(0.0, 0.025, cz))
 
 	# Shimmering Frosted Ice Sheet covering the entire opponent half-court!
-	var sheet := BoxMesh.new()
-	sheet.size = Vector3(6.6, 0.03, 7.0)
 	var sm := _make_glow_mat(Color(0.45, 0.92, 1.0), 0.34, 1.5)
 	fx._mats.append(sm)
-	var smi := MeshInstance3D.new()
-	smi.mesh = sheet; smi.material_override = sm
-	fx.add_child(smi)
+	fx.add_child(_make_mi(_get_box(Vector3(6.6, 0.03, 7.0)), sm))
 
 	# 8 Jagged 3D Crystalline Ice Spikes framing the frozen half-court!
-	var spike := CylinderMesh.new()
-	spike.top_radius = 0.02; spike.bottom_radius = 0.26; spike.height = 1.35
+	var spike := _get_cyl(0.02, 0.26, 1.35)
 	var km := _make_glow_mat(Color(0.74, 0.96, 1.0), 0.85, 2.2)
 	fx._mats.append(km)
 	for sx: float in [-3.25, 3.25]:
 		for sz: float in [-2.8, -0.9, 1.0, 2.9]:
-			var mi := MeshInstance3D.new()
-			mi.mesh = spike; mi.material_override = km
+			var mi := _make_mi(spike, km)
 			mi.position = Vector3(sx, 0.62, sz)
 			mi.rotation = Vector3(randf_range(-0.18, 0.18), randf_range(0.0, TAU), -signf(sx) * 0.22)
 			fx.add_child(mi)
 
 	# Floating 3D Frost Crystals / Snowflakes drifting down!
-	var flake := BoxMesh.new()
-	flake.size = Vector3(0.14, 0.14, 0.14)
+	var flake := _get_box(Vector3(0.14, 0.14, 0.14))
 	var flm := _make_glow_mat(Color(0.95, 0.99, 1.0), 0.88, 2.4)
 	fx._mats.append(flm)
 	for _i: int in range(16):
-		var mi := MeshInstance3D.new()
-		mi.mesh = flake; mi.material_override = flm
+		var mi := _make_mi(flake, flm)
 		mi.position = Vector3(randf_range(-2.8, 2.8), randf_range(0.5, 3.2), randf_range(-2.9, 2.9))
 		fx.add_child(mi)
 		fx._float_nodes.append(mi)
@@ -310,17 +325,13 @@ static func spawn_thunder_blink(parent: Node3D, from_pos: Vector3, to_pos: Vecto
 	fx._mats.append(gm)
 
 	# Twin vertical lightning strikes at Origin & Arrival!
-	var pillar := CylinderMesh.new()
-	pillar.top_radius = 0.14; pillar.bottom_radius = 0.34; pillar.height = 7.5
+	var pillar := _get_cyl(0.14, 0.34, 7.5)
+	var ring := _get_tor(0.55, 0.78)
 	for p: Vector3 in [from_pos, to_pos]:
-		var pmi := MeshInstance3D.new()
-		pmi.mesh = pillar; pmi.material_override = bm
+		var pmi := _make_mi(pillar, bm)
 		pmi.position = Vector3(p.x, 3.75, p.z)
 		fx.add_child(pmi)
-		var ring := TorusMesh.new()
-		ring.inner_radius = 0.55; ring.outer_radius = 0.78
-		var rmi := MeshInstance3D.new()
-		rmi.mesh = ring; rmi.material_override = gm
+		var rmi := _make_mi(ring, gm)
 		rmi.position = Vector3(p.x, 0.08, p.z)
 		fx.add_child(rmi)
 		fx._spin_nodes.append(rmi)
@@ -331,8 +342,7 @@ static func spawn_thunder_blink(parent: Node3D, from_pos: Vector3, to_pos: Vecto
 	if dist > 0.25:
 		var beam := BoxMesh.new()
 		beam.size = Vector3(0.18, 0.18, dist)
-		var bmi := MeshInstance3D.new()
-		bmi.mesh = beam; bmi.material_override = gm
+		var bmi := _make_mi(beam, gm)
 		var mid := (from_pos + to_pos) * 0.5 + Vector3(0.0, 0.85, 0.0)
 		fx.add_child(bmi)
 		bmi.look_at_from_position(mid, to_pos + Vector3(0.0, 0.85, 0.0), Vector3.UP)
@@ -353,12 +363,10 @@ static func spawn_sakura_domain(parent: Node3D, target_team: int, owner_t: int, 
 	_set_pos(fx, Vector3(0.0, 0.04, cz))
 
 	# Glowing pink-gold Chrono Ring on floor + 22 swirling 3D Sakura Petals!
-	var ring := TorusMesh.new()
-	ring.inner_radius = 2.65; ring.outer_radius = 2.95
 	var rm := _make_glow_mat(Color(1.0, 0.45, 0.74), 0.75, 2.4)
 	fx._mats.append(rm)
-	var rmi := MeshInstance3D.new()
-	rmi.mesh = ring; rmi.material_override = rm; rmi.position.y = 0.06
+	var rmi := _make_mi(_get_tor(2.65, 2.95), rm)
+	rmi.position.y = 0.06
 	fx.add_child(rmi)
 	fx._spin_nodes.append(rmi)
 
@@ -366,15 +374,13 @@ static func spawn_sakura_domain(parent: Node3D, target_team: int, owner_t: int, 
 	fx.add_child(orbit)
 	fx._spin_nodes.append(orbit)
 
-	var petal := BoxMesh.new()
-	petal.size = Vector3(0.24, 0.03, 0.14)
+	var petal := _get_box(Vector3(0.24, 0.03, 0.14))
 	var pm := _make_glow_mat(Color(1.0, 0.64, 0.84), 0.90, 2.2)
 	fx._mats.append(pm)
 	for i: int in range(22):
 		var ang := float(i) * TAU / 22.0
 		var r := randf_range(0.9, 3.0)
-		var mi := MeshInstance3D.new()
-		mi.mesh = petal; mi.material_override = pm
+		var mi := _make_mi(petal, pm)
 		mi.position = Vector3(cos(ang) * r, randf_range(0.45, 2.85), sin(ang) * r)
 		mi.rotation = Vector3(randf_range(-0.6, 0.6), ang, randf_range(-0.6, 0.6))
 		orbit.add_child(mi)
@@ -393,32 +399,24 @@ static func spawn_toxic_pool(parent: Node3D, ground_pos: Vector3, team: int, dur
 	parent.add_child(fx)
 	_set_pos(fx, Vector3(ground_pos.x, 0.03, ground_pos.z))
 
-	var disc := CylinderMesh.new()
-	disc.top_radius = 1.72; disc.bottom_radius = 1.78; disc.height = 0.035
 	var dm := _make_glow_mat(Color(0.10, 0.95, 0.44), 0.62, 2.0)
 	fx._mats.append(dm)
-	var dmi := MeshInstance3D.new()
-	dmi.mesh = disc; dmi.material_override = dm
-	fx.add_child(dmi)
+	fx.add_child(_make_mi(_get_cyl(1.72, 1.78, 0.035), dm))
 
-	var ring := TorusMesh.new()
-	ring.inner_radius = 1.54; ring.outer_radius = 1.78
 	var rm := _make_glow_mat(Color(0.84, 1.0, 0.24), 0.88, 2.6)
 	fx._mats.append(rm)
-	var rmi := MeshInstance3D.new()
-	rmi.mesh = ring; rmi.material_override = rm; rmi.position.y = 0.05
+	var rmi := _make_mi(_get_tor(1.54, 1.78), rm)
+	rmi.position.y = 0.05
 	fx.add_child(rmi)
 	fx._spin_nodes.append(rmi)
 
-	var bub := SphereMesh.new()
-	bub.radius = 0.11; bub.height = 0.22
+	var bub := _get_sph(0.11)
 	var bm := _make_glow_mat(Color(0.32, 1.0, 0.56), 0.82, 2.5)
 	fx._mats.append(bm)
 	for i: int in range(8):
 		var ang := float(i) * TAU / 8.0
 		var r := randf_range(0.3, 1.4)
-		var mi := MeshInstance3D.new()
-		mi.mesh = bub; mi.material_override = bm
+		var mi := _make_mi(bub, bm)
 		mi.position = Vector3(cos(ang) * r, randf_range(0.1, 0.7), sin(ang) * r)
 		fx.add_child(mi)
 		fx._float_nodes.append(mi)
@@ -436,20 +434,13 @@ static func spawn_energy_siphon(parent: Node3D, from_pos: Vector3, to_pos: Vecto
 	parent.add_child(fx)
 	_set_pos(fx, fx._start_pos)
 
-	var orb := SphereMesh.new()
-	orb.radius = 0.28; orb.height = 0.56
 	var om := _make_glow_mat(Color(0.20, 1.0, 0.54), 0.94, 3.2)
 	fx._mats.append(om)
-	var omi := MeshInstance3D.new()
-	omi.mesh = orb; omi.material_override = om
-	fx.add_child(omi)
+	fx.add_child(_make_mi(_get_sph(0.28), om))
 
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.38; ring.outer_radius = 0.50
 	var rm := _make_glow_mat(Color(0.86, 1.0, 0.30), 0.90, 3.0)
 	fx._mats.append(rm)
-	var rmi := MeshInstance3D.new()
-	rmi.mesh = ring; rmi.material_override = rm
+	var rmi := _make_mi(_get_tor(0.38, 0.50), rm)
 	fx.add_child(rmi)
 	fx._spin_nodes.append(rmi)
 	return fx
@@ -464,32 +455,23 @@ static func spawn_cosmic_portal(parent: Node3D, world_pos: Vector3, is_exit: boo
 	_set_pos(fx, world_pos)
 
 	# Deep Black-Hole Core + Double Counter-Rotating Violet & Gold Wormhole Rings!
-	var hole := SphereMesh.new()
-	hole.radius = 0.42; hole.height = 0.84
 	var hm := _make_glow_mat(Color(0.12, 0.04, 0.24), 0.95, 0.6)
 	fx._mats.append(hm)
-	var hmi := MeshInstance3D.new()
-	hmi.mesh = hole; hmi.material_override = hm
+	var hmi := _make_mi(_get_sph(0.42), hm)
 	hmi.scale = Vector3(1.1, 0.35 if is_exit else 1.1, 1.1)
 	fx.add_child(hmi)
 
-	var r1 := TorusMesh.new()
-	r1.inner_radius = 0.58; r1.outer_radius = 0.78
 	var m1 := _make_glow_mat(Color(0.62, 0.32, 1.0), 0.92, 3.2)
 	fx._mats.append(m1)
-	var mi1 := MeshInstance3D.new()
-	mi1.mesh = r1; mi1.material_override = m1
+	var mi1 := _make_mi(_get_tor(0.58, 0.78), m1)
 	if not is_exit:
 		mi1.rotation.x = PI * 0.5
 	fx.add_child(mi1)
 	fx._spin_nodes.append(mi1)
 
-	var r2 := TorusMesh.new()
-	r2.inner_radius = 0.84; r2.outer_radius = 0.96
 	var m2 := _make_glow_mat(Color(1.0, 0.84, 0.30), 0.88, 3.0)
 	fx._mats.append(m2)
-	var mi2 := MeshInstance3D.new()
-	mi2.mesh = r2; mi2.material_override = m2
+	var mi2 := _make_mi(_get_tor(0.84, 0.96), m2)
 	mi2.rotation = Vector3(0.35 if is_exit else PI * 0.5, 0.0, 0.35)
 	fx.add_child(mi2)
 	fx._spin_nodes.append(mi2)
@@ -520,12 +502,8 @@ static func attach_phoenix_wings(player: Node3D, duration: float = 3.2) -> Skill
 		fx.add_child(wing_root)
 		fx._spin_nodes.append(wing_root)
 		for f: int in range(5):
-			var feather := BoxMesh.new()
 			var flen := 1.18 - float(f) * 0.14
-			feather.size = Vector3(flen, 0.13, 0.04)
-			var fmi := MeshInstance3D.new()
-			fmi.mesh = feather
-			fmi.material_override = wm_inner if f < 2 else wm_outer
+			var fmi := _make_mi(_get_box(Vector3(flen, 0.13, 0.04)), wm_inner if f < 2 else wm_outer)
 			fmi.position = Vector3(side * (flen * 0.52), 0.34 - float(f) * 0.16, 0.08 + float(f) * 0.03)
 			fmi.rotation = Vector3(0.0, -side * 0.28, side * (0.48 - float(f) * 0.20))
 			wing_root.add_child(fmi)

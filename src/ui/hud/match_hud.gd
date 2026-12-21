@@ -9,6 +9,8 @@ signal drop_shot(aim_x: float, manual_aim: bool)
 signal smash_shot(aim_x: float, manual_aim: bool)
 signal skill_shot(aim_x: float, manual_aim: bool)
 signal dash_pressed
+signal jump_down
+signal jump_up
 signal emote_requested(idx: int)
 signal drill_cycle_requested
 signal camera_cycle_requested
@@ -213,13 +215,17 @@ func _process(_delta: float) -> void:
 		if _speedlines_pulse_timer <= 0.0 and not _cutin_active:
 			_speedlines_target = 0.0
 
-	if _speedlines_mat != null:
+	if _speedlines_mat != null and (absf(_speedlines_intensity - _speedlines_target) > 0.0005 or _speedlines_rect.visible):
 		_speedlines_intensity = lerpf(_speedlines_intensity, _speedlines_target, 1.0 - exp(-12.0 * real_dt))
+		if _speedlines_intensity <= 0.004 and _speedlines_target <= 0.0:
+			_speedlines_intensity = 0.0
 		_speedlines_mat.set_shader_parameter("intensity", _speedlines_intensity)
 		_speedlines_rect.visible = _speedlines_intensity > 0.005
 
-	if _letterbox_top != null and _letterbox_bot != null:
+	if _letterbox_top != null and _letterbox_bot != null and (absf(_letterbox_cur - _letterbox_target) > 0.08 or _letterbox_top.visible):
 		_letterbox_cur = lerpf(_letterbox_cur, _letterbox_target, 1.0 - exp(-11.0 * real_dt))
+		if _letterbox_cur <= 0.5 and _letterbox_target <= 0.0:
+			_letterbox_cur = 0.0
 		_letterbox_top.offset_bottom = _letterbox_cur
 		_letterbox_bot.offset_top = -_letterbox_cur
 		var vis := _letterbox_cur > 1.0
@@ -228,12 +234,15 @@ func _process(_delta: float) -> void:
 
 	if _cutin_panel != null:
 		var want_s := 1.0 if _cutin_active else 0.0
-		_cutin_slide = lerpf(_cutin_slide, want_s, 1.0 - exp(-14.0 * real_dt))
-		_cutin_panel.visible = _cutin_slide > 0.02
-		if _cutin_panel.visible:
-			_cutin_panel.modulate.a = clampf(_cutin_slide * 1.4, 0.0, 1.0)
-			_cutin_panel.offset_left = lerpf(-540.0, 34.0, _cutin_slide)
-			_cutin_panel.offset_right = _cutin_panel.offset_left + 460.0
+		if absf(_cutin_slide - want_s) > 0.001 or _cutin_panel.visible:
+			_cutin_slide = lerpf(_cutin_slide, want_s, 1.0 - exp(-14.0 * real_dt))
+			if _cutin_slide <= 0.015 and not _cutin_active:
+				_cutin_slide = 0.0
+			_cutin_panel.visible = _cutin_slide > 0.02
+			if _cutin_panel.visible:
+				_cutin_panel.modulate.a = clampf(_cutin_slide * 1.4, 0.0, 1.0)
+				_cutin_panel.offset_left = lerpf(-540.0, 34.0, _cutin_slide)
+				_cutin_panel.offset_right = _cutin_panel.offset_left + 460.0
 
 	if _skill_bar_panel != null and _skill_pct >= 100.0:
 		var p := 0.88 + 0.12 * sin(_pulse_time * 10.0)
@@ -768,7 +777,14 @@ func _build_mobile_controls(root: Control) -> void:
 	_mobile_skill_pad.shot_triggered.connect(func(ax: float, man: bool) -> void: skill_shot.emit(ax, man))
 
 	var dash_pad := _add_pad(touch_container, "LƯỚT", UIPalette.ACCENT_CYAN, Vector2(-298.0, -206.0), 74.0)
-	dash_pad.shot_triggered.connect(func(_ax: float, _man: bool) -> void: dash_pressed.emit())
+	dash_pad.instant_fire = true
+	dash_pad.pad_pressed.connect(func() -> void: dash_pressed.emit())
+
+	# Dedicated Hold-and-Release JUMP pad -> full Mobile parity for Fake Jump & Charged Jump Smash!
+	var jump_pad := _add_pad(touch_container, "NHẢY", UIPalette.ACCENT_GOLD, Vector2(-206.0, -264.0), 76.0)
+	jump_pad.hold_mode = true
+	jump_pad.pad_pressed.connect(func() -> void: jump_down.emit())
+	jump_pad.pad_released.connect(func() -> void: jump_up.emit())
 
 
 func _add_pad(parent: Control, lbl: String, col: Color, off: Vector2, dia: float) -> TouchActionPad:
@@ -1106,12 +1122,20 @@ func update_online_ping(ms: int) -> void:
 	_online_ping_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_MINT if ms < 60 else (UIPalette.ACCENT_AMBER if ms < 130 else UIPalette.ACCENT_CORAL))
 
 
+func _tint_panel_border(panel: PanelContainer, col: Color) -> void:
+	if panel == null:
+		return
+	var sb := panel.get_theme_stylebox("panel")
+	if sb is StyleBoxFlat:
+		(sb as StyleBoxFlat).border_color = col
+
+
 func show_emote_bubble(sender_name: String, text: String, is_my_team: bool) -> void:
 	if _emote_bubble == null or _emote_bubble_lbl == null:
 		return
 	_emote_bubble_lbl.text = "%s: %s" % [sender_name, text]
 	var col := UIPalette.ACCENT_MINT if is_my_team else UIPalette.ACCENT_CORAL
-	_emote_bubble.add_theme_stylebox_override("panel", UIPalette.make_glass_card(col, 14))
+	_tint_panel_border(_emote_bubble, col)
 	_emote_bubble.modulate.a = 1.0
 	_emote_bubble.visible = true
 	_emote_timer = 2.6
@@ -1379,7 +1403,7 @@ func show_umpire_call(call_text: String, accent_col: Color = Color(1.0, 0.86, 0.
 		return
 	_umpire_lbl.text = "👨‍⚖️ TRỌNG TÀI: %s" % call_text
 	_umpire_lbl.add_theme_color_override("font_color", accent_col)
-	_umpire_pill.add_theme_stylebox_override("panel", UIPalette.make_glass_card(accent_col, 12))
+	_tint_panel_border(_umpire_pill, accent_col)
 	_umpire_pill.modulate.a = 1.0
 	_umpire_pill.visible = true
 	_umpire_timer = 2.4
@@ -1396,7 +1420,7 @@ func show_commentary(line: String, hype: bool = false, duration: float = 3.8, sp
 	else:
 		col = UIPalette.ACCENT_AMBER if hype else UIPalette.ACCENT_CYAN
 	_blv_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82) if hype else UIPalette.TEXT_PRIMARY)
-	_blv_bar.add_theme_stylebox_override("panel", UIPalette.make_glass_card(col, 14))
+	_tint_panel_border(_blv_bar, col)
 	for b: ColorRect in _blv_eq_bars:
 		b.color = col
 	_blv_bar.modulate.a = 1.0
@@ -1410,7 +1434,7 @@ func show_radar_speed(kmh: int, is_ultimate: bool, accent_col: Color = Color(1.0
 	_radar_tag_lbl.text = "ULTIMATE RADAR" if is_ultimate else ("JUMP SMASH RADAR" if kmh >= 330 else "SMASH RADAR")
 	_radar_val_lbl.text = "%d KM/H ⚡" % kmh
 	_radar_val_lbl.add_theme_color_override("font_color", accent_col if is_ultimate else (Color(1.0, 0.42, 0.16) if kmh >= 360 else UIPalette.ACCENT_AMBER))
-	_radar_pill.add_theme_stylebox_override("panel", UIPalette.make_glass_card(accent_col if is_ultimate else UIPalette.ACCENT_AMBER, 12))
+	_tint_panel_border(_radar_pill, accent_col if is_ultimate else UIPalette.ACCENT_AMBER)
 	_radar_pill.modulate.a = 1.0
 	_radar_pill.visible = true
 	_radar_timer = 2.6
@@ -1424,7 +1448,7 @@ func set_drama_badge(text: String, col: Color = Color(1.0, 0.86, 0.24)) -> void:
 		return
 	_drama_lbl.text = text
 	_drama_lbl.add_theme_color_override("font_color", col)
-	_drama_pill.add_theme_stylebox_override("panel", UIPalette.make_glass_card(col, 12))
+	_tint_panel_border(_drama_pill, col)
 	_drama_pill.visible = true
 
 

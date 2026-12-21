@@ -21,18 +21,32 @@ static func spawn(parent: Node, pos: Vector3, color: Color, heavy: bool = false)
 	fx._build(color, heavy)
 
 
+static var _shared_torus: TorusMesh
+static var _shared_spark_heavy: BoxMesh
+static var _shared_spark_light: BoxMesh
+
+
 func _build(color: Color, heavy: bool) -> void:
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.22
-	torus.outer_radius = 0.30
-	torus.rings = 20
+	if _shared_torus == null:
+		_shared_torus = TorusMesh.new()
+		_shared_torus.inner_radius = 0.22
+		_shared_torus.outer_radius = 0.30
+		_shared_torus.rings = 20
+	if _shared_spark_heavy == null:
+		_shared_spark_heavy = BoxMesh.new()
+		_shared_spark_heavy.size = Vector3(0.055, 0.055, 0.36)
+	if _shared_spark_light == null:
+		_shared_spark_light = BoxMesh.new()
+		_shared_spark_light.size = Vector3(0.04, 0.04, 0.22)
+
 	_ring_mat = StandardMaterial3D.new()
 	_ring_mat.albedo_color = color
 	_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ring = MeshInstance3D.new()
-	_ring.mesh = torus
+	_ring.mesh = _shared_torus
 	_ring.material_override = _ring_mat
+	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_ring.rotation = Vector3(PI * 0.5, 0.0, 0.0)
 	_ring.scale = Vector3.ONE * 0.25
 	add_child(_ring)
@@ -43,8 +57,7 @@ func _build(color: Color, heavy: bool) -> void:
 	_spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
 	var count := 10 if heavy else 6
-	var spark_mesh := BoxMesh.new()
-	spark_mesh.size = Vector3(0.055 if heavy else 0.04, 0.055 if heavy else 0.04, 0.36 if heavy else 0.22)
+	var spark_mesh := _shared_spark_heavy if heavy else _shared_spark_light
 	for i: int in range(count):
 		var ang := (float(i) / float(count)) * TAU + randf_range(-0.2, 0.2)
 		var elev := randf_range(-0.45, 0.65)
@@ -52,6 +65,7 @@ func _build(color: Color, heavy: bool) -> void:
 		var inst := MeshInstance3D.new()
 		inst.mesh = spark_mesh
 		inst.material_override = _spark_mat
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		inst.look_at_from_position(dir * 0.15, dir * 1.5, Vector3.UP)
 		add_child(inst)
 		_sparks.append(inst)

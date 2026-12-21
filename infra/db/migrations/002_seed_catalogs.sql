@@ -1,5 +1,5 @@
 -- 002_seed_catalogs.sql
--- Full 10-Hero Roster, 8 Rackets, 5 Championship Arenas for Badminton Mobile AAA Edition!
+-- Full 10-Hero Roster, 8 Rackets, 6 Championship Arenas, 3 Modes for Badminton Pro Edition!
 
 INSERT INTO catalog_outfits (id, display_name, rarity, price_coins, model_path, preview_texture, sort_order) VALUES
     ('blaze_red', 'Sunny Yuna', 'starter', 0, 'res://assets/models/characters/athlete_yuna.glb', 'res://assets/textures/portrait_sunny_yuna.jpg', 1),
@@ -31,11 +31,12 @@ ON CONFLICT (id) DO UPDATE SET
     frame_color = EXCLUDED.frame_color, accent_color = EXCLUDED.accent_color, trail_color = EXCLUDED.trail_color, sort_order = EXCLUDED.sort_order;
 
 INSERT INTO catalog_courts (id, display_name, rarity, price_coins, floor_material, net_material, preview_texture, surround_color, line_color, ambient_energy, sun_energy, sort_order) VALUES
-    ('indoor_maple', 'BWF Maple Arena', 'starter', 0, 'res://assets/materials/mat_court_badminton.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_badminton_green.png', '#d4a46a', '#ffffff', 0.44, 0.88, 1),
-    ('sunset_beach', 'Sunset Beach Open', 'starter', 0, 'res://assets/materials/mat_court_beach.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_beach_sand_albedo.png', '#c4944e', '#ffffff', 0.42, 0.82, 2),
-    ('tokyo_night', 'Tokyo Neon Hall', 'rare', 300, 'res://assets/materials/mat_court_night.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_tokyo_night_albedo.png', '#13223b', '#42f0ff', 0.36, 0.74, 3),
-    ('kyoto_sakura', 'Kyoto Sakura Shrine', 'epic', 400, 'res://assets/materials/mat_court_sakura.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_kyoto_sakura.png', '#6a3c32', '#fff2f6', 0.42, 0.82, 4),
-    ('cyber_dome', 'Cyber Sky Dome', 'legendary', 550, 'res://assets/materials/mat_court_cyber.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_cyber_dome.png', '#091428', '#52f6ff', 0.38, 0.78, 5)
+    ('christmas_concert', 'Christmas Concert Dome', 'legendary', 0, 'res://assets/materials/mat_court_christmas.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/preview_court_christmas.png', '#0b162c', '#fff5dc', 0.42, 0.86, 1),
+    ('indoor_maple', 'BWF Maple Arena', 'starter', 0, 'res://assets/materials/mat_court_badminton.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_badminton_green.png', '#d4a46a', '#ffffff', 0.44, 0.88, 2),
+    ('sunset_beach', 'Sunset Beach Open', 'starter', 0, 'res://assets/materials/mat_court_beach.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_beach_sand_albedo.png', '#c4944e', '#ffffff', 0.42, 0.82, 3),
+    ('tokyo_night', 'Tokyo Neon Hall', 'rare', 300, 'res://assets/materials/mat_court_night.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_tokyo_night_albedo.png', '#13223b', '#42f0ff', 0.36, 0.74, 4),
+    ('kyoto_sakura', 'Kyoto Sakura Shrine', 'epic', 400, 'res://assets/materials/mat_court_sakura.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_kyoto_sakura.png', '#6a3c32', '#fff2f6', 0.42, 0.82, 5),
+    ('cyber_dome', 'Cyber Sky Dome', 'legendary', 550, 'res://assets/materials/mat_court_cyber.tres', 'res://assets/materials/mat_net_mesh.tres', 'res://assets/textures/court_cyber_dome.png', '#091428', '#52f6ff', 0.38, 0.78, 6)
 ON CONFLICT (id) DO UPDATE SET
     display_name = EXCLUDED.display_name, rarity = EXCLUDED.rarity, price_coins = EXCLUDED.price_coins,
     floor_material = EXCLUDED.floor_material, net_material = EXCLUDED.net_material,
@@ -43,8 +44,8 @@ ON CONFLICT (id) DO UPDATE SET
     line_color = EXCLUDED.line_color, ambient_energy = EXCLUDED.ambient_energy, sun_energy = EXCLUDED.sun_energy, sort_order = EXCLUDED.sort_order;
 
 INSERT INTO catalog_modes (id, display_name, players_per_team, court_half_length, court_half_width, points_to_win, win_by_margin, win_coins, win_xp, sort_order) VALUES
-    ('1v1', '1v1 Đơn', 1, 6.7, 4.35, 21, 2, 75, 95, 1),
-    ('2v2', '2v2 Đôi', 2, 6.7, 4.35, 21, 2, 105, 130, 2)
+    ('1v1', '1v1 Đơn', 1, 7.2, 3.35, 21, 2, 75, 95, 1),
+    ('2v2', '2v2 Đôi', 2, 7.2, 3.35, 21, 2, 105, 130, 2)
 ON CONFLICT (id) DO UPDATE SET
     display_name = EXCLUDED.display_name, players_per_team = EXCLUDED.players_per_team,
     court_half_length = EXCLUDED.court_half_length, court_half_width = EXCLUDED.court_half_width,

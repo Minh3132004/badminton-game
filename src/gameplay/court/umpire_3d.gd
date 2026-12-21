@@ -16,6 +16,7 @@ var _signal_kind: StringName = &"idle"
 var _signal_team: int = 0
 var _signal_timer: float = 0.0
 var _time: float = 0.0
+var _mat_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -23,6 +24,9 @@ func _ready() -> void:
 
 
 func _make_toon(col: Color, outline_w: float = 0.015) -> ShaderMaterial:
+	var key := "%d_%d" % [col.to_rgba32(), int(round(outline_w * 1000.0))]
+	if _mat_cache.has(key):
+		return _mat_cache[key] as ShaderMaterial
 	var outline := ShaderMaterial.new()
 	outline.shader = INK_OUTLINE_SHADER
 	outline.set_shader_parameter("outline_color", Color(0.05, 0.06, 0.10, 1.0))
@@ -34,6 +38,7 @@ func _make_toon(col: Color, outline_w: float = 0.015) -> ShaderMaterial:
 	m.set_shader_parameter("use_texture", false)
 	m.set_shader_parameter("rim_strength", 0.30)
 	m.next_pass = outline
+	_mat_cache[key] = m
 	return m
 
 
@@ -41,6 +46,7 @@ func _add_part(parent: Node3D, mesh: Mesh, pos: Vector3, col: Color, rot: Vector
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = _make_toon(col)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = pos
 	mi.rotation = rot
 	mi.scale = sc

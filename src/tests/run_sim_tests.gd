@@ -468,6 +468,49 @@ func _run_all_tests() -> void:
 	mob_prov.trigger_smash(-0.8, true)
 	var mob_frame := mob_prov.sample(0.016, {"tick": 1, "hud": null, "mode": singles, "viewport": null})
 	_assert(mob_frame.has_action(InputFrame.ACTION_SMASH) and mob_frame.has_aim and mob_frame.aim_world.x < -1.5, "MobileInputProvider swipe-aim smash")
+	mob_prov.set_jump_pressed(true)
+	var mob_j1 := mob_prov.sample(0.016, {"tick": 2, "hud": null, "mode": singles, "viewport": null})
+	var mob_j2 := mob_prov.sample(0.016, {"tick": 3, "hud": null, "mode": singles, "viewport": null})
+	mob_prov.set_jump_pressed(false)
+	var mob_j3 := mob_prov.sample(0.016, {"tick": 4, "hud": null, "mode": singles, "viewport": null})
+	_assert(mob_j1.has_action(InputFrame.ACTION_JUMP) and mob_j1.has_action(InputFrame.ACTION_JUMP_HELD) and (not mob_j2.has_action(InputFrame.ACTION_JUMP)) and mob_j2.has_action(InputFrame.ACTION_JUMP_HELD) and (not mob_j3.has_action(InputFrame.ACTION_JUMP_HELD)), "MobileInputProvider Jump hold-and-release parity")
+
+	# 5b. Binary WORLD_SNAPSHOT compact packing round-trip + Tournament boss racket ID verification!
+	var om_script := load("res://src/net/online_manager.gd")
+	var sample_snap := {
+		"s_pos": Vector3(1.25, 2.40, -3.15),
+		"s_vel": Vector3(-4.50, 6.20, -11.80),
+		"s_act": true,
+		"s_toss": false,
+		"s_age": 0.42,
+		"s_seq": 17,
+		"pl": [
+			[0, Vector3(0.8, 0.0, 3.6), Vector2(1.5, -0.4), true, 0.25, 42, 82.5, false],
+			[1, Vector3(-1.1, 0.65, -3.4), Vector2(-2.1, 0.9), false, 0.0, 39, 12.0, true],
+		],
+		"chg": [64.5, 100.0],
+		"rally": 9,
+		"ph": int(MatchRules.Phase.RALLY),
+		"st": 1,
+		"sr": 0,
+		"sf": false,
+		"lh": 0,
+		"sc": [14, 12],
+		"sets": [1, 0],
+		"cs": 2,
+	}
+	var packed_snap: PackedByteArray = om_script.pack_world_snapshot(sample_snap, 777)
+	var unpacked_snap: Dictionary = om_script.unpack_world_snapshot(packed_snap)
+	_assert(packed_snap.size() > 30 and packed_snap.size() < 160, "Binary WORLD_SNAPSHOT compact size (%d B < 160 B)" % packed_snap.size())
+	_assert(int(unpacked_snap.get("tick", 0)) == 777 and int(unpacked_snap.get("s_seq", 0)) == 17 and int(unpacked_snap.get("rally", 0)) == 9, "Binary WORLD_SNAPSHOT metadata round-trip")
+	_assert((unpacked_snap["s_pos"] as Vector3).distance_to(sample_snap["s_pos"] as Vector3) < 0.01 and (unpacked_snap["pl"] as Array).size() == 2, "Binary WORLD_SNAPSHOT shuttle & players round-trip")
+	var tm_node := root.get_node_or_null("/root/TournamentManager")
+	var cat_node := root.get_node_or_null("/root/CatalogDB")
+	if tm_node != null and cat_node != null:
+		tm_node.call("start_new_cup")
+		var tm_seeds: Array = tm_node.get("seeds")
+		var boss_rk := str((tm_seeds[7] as Dictionary).get("racket_id", "")) if tm_seeds.size() >= 8 else ""
+		_assert(boss_rk == "imperial_phoenix" and (cat_node.get("rackets") as Dictionary).has(boss_rk), "Tournament Final Boss uses valid imperial_phoenix racket ID")
 
 	# 6. DEEP LIVE-PHYSICS 10-HERO ULTIMATE SKILL MATRIX (ALL 10 HEROES × BOTH TEAMS × FRONT/MID/BACK COURT!)
 	var sh_test := Shuttlecock.new()

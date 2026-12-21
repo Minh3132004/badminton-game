@@ -2436,7 +2436,6 @@ func apply_replay_state(st: Dictionary, dt: float, shuttle: Shuttlecock) -> void
 	_in_match_sim = true
 	_emote_state = 0
 	_emote_time = 0.0
-	clear_combat_statuses()
 	_anim_time += dt
 	var pos := st["pos"] as Vector3
 	if is_inside_tree():

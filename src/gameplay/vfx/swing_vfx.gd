@@ -38,16 +38,65 @@ var _particle_mats: Array[StandardMaterial3D] = []
 var _particle_gravity: float = 9.8
 var _last_usec: int = 0
 
-
-func _ready() -> void:
-	_disable_shadows_recursive.call_deferred(self)
+static var _mesh_cache: Dictionary = {}
 
 
-static func _disable_shadows_recursive(node: Node) -> void:
-	if node is GeometryInstance3D:
-		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for c: Node in node.get_children():
-		_disable_shadows_recursive(c)
+static func _get_box(sz: Vector3) -> BoxMesh:
+	var key := "b_%d_%d_%d" % [int(round(sz.x * 1000.0)), int(round(sz.y * 1000.0)), int(round(sz.z * 1000.0))]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as BoxMesh
+	var m := BoxMesh.new()
+	m.size = sz
+	_mesh_cache[key] = m
+	return m
+
+
+static func _get_sphere(rad: float, segs: int = 12, rings: int = 8) -> SphereMesh:
+	var key := "s_%d_%d_%d" % [int(round(rad * 1000.0)), segs, rings]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as SphereMesh
+	var m := SphereMesh.new()
+	m.radius = rad
+	m.height = rad * 2.0
+	m.radial_segments = segs
+	m.rings = rings
+	_mesh_cache[key] = m
+	return m
+
+
+static func _get_torus(r_in: float, r_out: float, rings: int = 28) -> TorusMesh:
+	var key := "t_%d_%d_%d" % [int(round(r_in * 1000.0)), int(round(r_out * 1000.0)), rings]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as TorusMesh
+	var m := TorusMesh.new()
+	m.inner_radius = r_in
+	m.outer_radius = r_out
+	m.rings = rings
+	_mesh_cache[key] = m
+	return m
+
+
+static func _get_cylinder(r_top: float, r_bot: float, h: float, segs: int = 24, caps: bool = false) -> CylinderMesh:
+	var key := "c_%d_%d_%d_%d_%d" % [int(round(r_top * 1000.0)), int(round(r_bot * 1000.0)), int(round(h * 1000.0)), segs, 1 if caps else 0]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as CylinderMesh
+	var m := CylinderMesh.new()
+	m.top_radius = r_top
+	m.bottom_radius = r_bot
+	m.height = h
+	m.radial_segments = segs
+	m.cap_top = caps
+	m.cap_bottom = caps
+	_mesh_cache[key] = m
+	return m
+
+
+static func _make_mi(mesh: Mesh, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 static func spawn_contact(
@@ -162,39 +211,23 @@ func _build_contact(shot_dir: Vector3, color: Color) -> void:
 	var dir := shot_dir.normalized() if shot_dir.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
 	var align_basis := _orient_basis_to_dir(dir)
 
-	var orb := SphereMesh.new()
-	orb.radius = 0.25 if _is_jump_smash else (0.18 if _is_smash else 0.11)
-	orb.height = orb.radius * 2.0
-	orb.radial_segments = 16
-	orb.rings = 10
+	var orb := _get_sphere(0.25 if _is_jump_smash else (0.18 if _is_smash else 0.11), 16, 10)
 	var orb_col := Color(1.0, 0.92, 0.34, 0.96) if _is_smash else Color(1.0, 0.98, 0.92, 0.90)
 	_flash_mat = _make_cel_mat(orb_col, false, 3, 1.75 if _is_smash else 1.15)
-	_flash_orb = MeshInstance3D.new()
-	_flash_orb.mesh = orb
-	_flash_orb.material_override = _flash_mat
+	_flash_orb = _make_mi(orb, _flash_mat)
 	add_child(_flash_orb)
 
-	var tor_a := TorusMesh.new()
-	tor_a.inner_radius = 0.28
-	tor_a.outer_radius = 0.335 if _is_smash else 0.315
-	tor_a.rings = 32
+	var tor_a := _get_torus(0.28, 0.335 if _is_smash else 0.315, 28)
 	var ring_a_col := Color(1.0, 0.26, 0.10, 0.96) if _is_jump_smash else color
 	_ring_a_mat = _make_cel_mat(ring_a_col, false, 2, 1.65 if _is_smash else 1.15)
-	_ring_a = MeshInstance3D.new()
-	_ring_a.mesh = tor_a
-	_ring_a.material_override = _ring_a_mat
+	_ring_a = _make_mi(tor_a, _ring_a_mat)
 	_ring_a.basis = align_basis * Basis(Vector3.RIGHT, PI * 0.5)
 	add_child(_ring_a)
 
 	if _is_smash:
-		var tor_b := TorusMesh.new()
-		tor_b.inner_radius = 0.22
-		tor_b.outer_radius = 0.26
-		tor_b.rings = 28
+		var tor_b := _get_torus(0.22, 0.26, 24)
 		_ring_b_mat = _make_cel_mat(Color(1.0, 0.84, 0.16, 0.96), false, 3, 1.85)
-		_ring_b = MeshInstance3D.new()
-		_ring_b.mesh = tor_b
-		_ring_b.material_override = _ring_b_mat
+		_ring_b = _make_mi(tor_b, _ring_b_mat)
 		_ring_b.basis = align_basis * Basis(Vector3.RIGHT, PI * 0.5)
 		_ring_b.position = dir * 0.22
 		add_child(_ring_b)
@@ -205,18 +238,14 @@ func _build_contact(shot_dir: Vector3, color: Color) -> void:
 		_star_mat = _make_cel_mat(Color(1.0, 0.44, 0.12, 0.96), false, 3, 1.80)
 		var ray_len := 1.45 if _is_jump_smash else 0.95
 		var ray_w := 0.068 if _is_jump_smash else 0.05
+		var bm := _get_box(Vector3(ray_len, ray_w, ray_w))
 		for k: int in range(3):
-			var bm := BoxMesh.new()
-			bm.size = Vector3(ray_len, ray_w, ray_w)
-			var bi := MeshInstance3D.new()
-			bi.mesh = bm
-			bi.material_override = _star_mat
+			var bi := _make_mi(bm, _star_mat)
 			bi.rotation.z = (float(k) / 3.0) * PI + 0.25
 			_star_cross.add_child(bi)
 
 	var count := 16 if _is_jump_smash else (10 if _is_smash else 6)
-	var needle := BoxMesh.new()
-	needle.size = Vector3(0.055, 0.055, 0.52) if _is_jump_smash else (Vector3(0.045, 0.045, 0.34) if _is_smash else Vector3(0.04, 0.018, 0.13))
+	var needle := _get_box(Vector3(0.055, 0.055, 0.52) if _is_jump_smash else (Vector3(0.045, 0.045, 0.34) if _is_smash else Vector3(0.04, 0.018, 0.13)))
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	# Share 3 pooled materials across all spark needles (5x fewer GPU state switches & GC allocs!)
@@ -267,23 +296,17 @@ func _build_arc(color: Color, is_backhand: bool) -> void:
 
 	var ink_col := Color(0.16, 0.04, 0.06, 0.88) if _is_smash else Color(0.08, 0.14, 0.22, 0.50)
 	_arc_ink_mat = _make_cel_mat(ink_col, true, 1, 1.0)
-	var ink_inst := MeshInstance3D.new()
-	ink_inst.mesh = _build_camera_crescent(r_in - 0.025, r_out + 0.045, ang_start, ang_end, z_cup - 0.04, side, 24)
-	ink_inst.material_override = _arc_ink_mat
+	var ink_inst := _make_mi(_build_camera_crescent(r_in - 0.025, r_out + 0.045, ang_start, ang_end, z_cup - 0.04, side, 24), _arc_ink_mat)
 	_arc_pivot.add_child(ink_inst)
 
 	var main_col := Color(color.r, color.g, color.b, 0.96)
 	_arc_outer_mat = _make_cel_mat(main_col, true, 2, 1.65 if _is_smash else 1.18)
-	var outer_inst := MeshInstance3D.new()
-	outer_inst.mesh = _build_camera_crescent(r_in, r_out, ang_start, ang_end, z_cup, side, 22)
-	outer_inst.material_override = _arc_outer_mat
+	var outer_inst := _make_mi(_build_camera_crescent(r_in, r_out, ang_start, ang_end, z_cup, side, 22), _arc_outer_mat)
 	_arc_pivot.add_child(outer_inst)
 
 	var core_col := Color(1.0, 0.96, 0.42, 0.98) if _is_smash else Color(1.0, 1.0, 1.0, 0.96)
 	_arc_core_mat = _make_cel_mat(core_col, true, 3, 1.9 if _is_smash else 1.25)
-	var core_inst := MeshInstance3D.new()
-	core_inst.mesh = _build_camera_crescent(lerpf(r_in, r_out, 0.36), lerpf(r_in, r_out, 0.82), ang_start + 0.12, ang_end - 0.10, z_cup + 0.04, side, 20)
-	core_inst.material_override = _arc_core_mat
+	var core_inst := _make_mi(_build_camera_crescent(lerpf(r_in, r_out, 0.36), lerpf(r_in, r_out, 0.82), ang_start + 0.12, ang_end - 0.10, z_cup + 0.04, side, 20), _arc_core_mat)
 	_arc_pivot.add_child(core_inst)
 
 
@@ -317,42 +340,29 @@ func _build_takeoff(color: Color) -> void:
 	_life = _max_life
 	_particle_gravity = -3.0
 
-	var tor_a := TorusMesh.new()
-	tor_a.inner_radius = 0.34
-	tor_a.outer_radius = 0.42
-	tor_a.rings = 32
 	_ring_a_mat = _make_cel_mat(Color(color.r, color.g, color.b, 0.94), false, 2, 1.55)
-	_ring_a = MeshInstance3D.new()
-	_ring_a.mesh = tor_a
-	_ring_a.material_override = _ring_a_mat
+	_ring_a = _make_mi(_get_torus(0.34, 0.42, 28), _ring_a_mat)
 	_ring_a.scale = Vector3(1.0, 0.18, 1.0)
 	add_child(_ring_a)
 
-	var tor_b := TorusMesh.new()
-	tor_b.inner_radius = 0.24
-	tor_b.outer_radius = 0.30
-	tor_b.rings = 28
 	_ring_b_mat = _make_cel_mat(Color(1.0, 0.94, 0.38, 0.95), false, 3, 1.70)
-	_ring_b = MeshInstance3D.new()
-	_ring_b.mesh = tor_b
-	_ring_b.material_override = _ring_b_mat
+	_ring_b = _make_mi(_get_torus(0.24, 0.30, 24), _ring_b_mat)
 	_ring_b.scale = Vector3(1.0, 0.16, 1.0)
 	_ring_b.position.y = 0.05
 	add_child(_ring_b)
 
-	var streak := BoxMesh.new()
-	streak.size = Vector3(0.05, 0.48, 0.05)
+	var streak := _get_box(Vector3(0.05, 0.48, 0.05))
+	var pm_a := _make_cel_mat(Color(1.0, 0.92, 0.30, 0.94), false, 2, 1.45)
+	var pm_b := _make_cel_mat(color, false, 2, 1.45)
+	_particle_mats.append(pm_a)
+	_particle_mats.append(pm_b)
 	for i: int in range(8):
 		var ang := (float(i) / 8.0) * TAU
-		var pm := _make_cel_mat(Color(1.0, 0.92, 0.30, 0.94) if i % 2 == 0 else color, false, 2, 1.45)
-		var inst := MeshInstance3D.new()
-		inst.mesh = streak
-		inst.material_override = pm
+		var inst := _make_mi(streak, pm_a if i % 2 == 0 else pm_b)
 		inst.position = Vector3(cos(ang) * 0.50, 0.22, sin(ang) * 0.50)
 		add_child(inst)
 		_particles.append(inst)
 		_particle_vels.append(Vector3(cos(ang) * 0.9, randf_range(3.2, 5.2), sin(ang) * 0.9))
-		_particle_mats.append(pm)
 
 
 func _build_floor_slam(color: Color) -> void:
@@ -360,45 +370,32 @@ func _build_floor_slam(color: Color) -> void:
 	_life = _max_life
 	_particle_gravity = 12.0
 
-	var tor_a := TorusMesh.new()
-	tor_a.inner_radius = 0.24
-	tor_a.outer_radius = 0.36
-	tor_a.rings = 32
 	_ring_a_mat = _make_cel_mat(Color(color.r, color.g, color.b, 0.98), false, 2, 1.85)
-	_ring_a = MeshInstance3D.new()
-	_ring_a.mesh = tor_a
-	_ring_a.material_override = _ring_a_mat
+	_ring_a = _make_mi(_get_torus(0.24, 0.36, 28), _ring_a_mat)
 	_ring_a.scale = Vector3(1.0, 0.18, 1.0)
 	add_child(_ring_a)
 
-	var tor_b := TorusMesh.new()
-	tor_b.inner_radius = 0.14
-	tor_b.outer_radius = 0.23
-	tor_b.rings = 24
 	_ring_b_mat = _make_cel_mat(Color(1.0, 0.92, 0.24, 0.98), false, 3, 2.0)
-	_ring_b = MeshInstance3D.new()
-	_ring_b.mesh = tor_b
-	_ring_b.material_override = _ring_b_mat
+	_ring_b = _make_mi(_get_torus(0.14, 0.23, 24), _ring_b_mat)
 	_ring_b.scale = Vector3(1.0, 0.20, 1.0)
 	_ring_b.position.y = 0.03
 	add_child(_ring_b)
 
-	var chip := BoxMesh.new()
-	chip.size = Vector3(0.085, 0.085, 0.36)
+	var chip := _get_box(Vector3(0.085, 0.085, 0.36))
+	var pm_a := _make_cel_mat(Color(1.0, 0.92, 0.26), false, 3, 1.75)
+	var pm_b := _make_cel_mat(color, false, 3, 1.75)
+	_particle_mats.append(pm_a)
+	_particle_mats.append(pm_b)
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	for i: int in range(16):
 		var ang := (float(i) / 16.0) * TAU + rng.randf_range(-0.2, 0.2)
-		var pm := _make_cel_mat(Color(1.0, 0.92, 0.26) if i % 2 == 0 else color, false, 3, 1.75)
-		var inst := MeshInstance3D.new()
-		inst.mesh = chip
-		inst.material_override = pm
+		var inst := _make_mi(chip, pm_a if i % 2 == 0 else pm_b)
 		add_child(inst)
 		var v := Vector3(cos(ang) * rng.randf_range(2.8, 6.2), rng.randf_range(3.8, 7.6), sin(ang) * rng.randf_range(2.8, 6.2))
 		inst.basis = _orient_basis_to_dir(v)
 		_particles.append(inst)
 		_particle_vels.append(v)
-		_particle_mats.append(pm)
 
 
 func _build_dust_puff(move_dir: Vector3) -> void:
@@ -406,25 +403,19 @@ func _build_dust_puff(move_dir: Vector3) -> void:
 	_life = _max_life
 	_particle_gravity = -1.2
 
-	var puff := SphereMesh.new()
-	puff.radius = 0.11
-	puff.height = 0.22
-	puff.radial_segments = 10
-	puff.rings = 6
+	var puff := _get_sphere(0.11, 10, 6)
+	var pm := _make_cel_mat(Color(0.94, 0.96, 1.0, 0.68), false, 1, 1.0)
+	_particle_mats.append(pm)
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	for i: int in range(7):
 		var ang := (float(i) / 7.0) * TAU + rng.randf_range(-0.3, 0.3)
-		var pm := _make_cel_mat(Color(0.94, 0.96, 1.0, 0.68), false, 1, 1.0)
-		var inst := MeshInstance3D.new()
-		inst.mesh = puff
-		inst.material_override = pm
+		var inst := _make_mi(puff, pm)
 		inst.position = Vector3(cos(ang) * 0.20, 0.04, sin(ang) * 0.20)
 		add_child(inst)
 		var base_v := Vector3(cos(ang) * rng.randf_range(1.1, 2.2), rng.randf_range(0.55, 1.35), sin(ang) * rng.randf_range(1.1, 2.2))
 		_particles.append(inst)
 		_particle_vels.append(base_v - move_dir * 0.35)
-		_particle_mats.append(pm)
 
 
 func _build_skill_aura(primary: Color, accent: Color) -> void:
@@ -433,56 +424,34 @@ func _build_skill_aura(primary: Color, accent: Color) -> void:
 	_particle_gravity = -5.5
 
 	# Rising anime energy cylinder column!
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 1.05
-	cyl.bottom_radius = 0.70
-	cyl.height = 4.0
-	cyl.radial_segments = 24
-	cyl.cap_top = false
-	cyl.cap_bottom = false
 	_pillar_mat = _make_cel_mat(Color(primary.r, primary.g, primary.b, 0.24), true, 1, 1.7)
-	_pillar = MeshInstance3D.new()
-	_pillar.mesh = cyl
-	_pillar.material_override = _pillar_mat
+	_pillar = _make_mi(_get_cylinder(1.05, 0.70, 4.0, 24, false), _pillar_mat)
 	_pillar.position.y = 2.2
 	add_child(_pillar)
 
-	var tor_a := TorusMesh.new()
-	tor_a.inner_radius = 0.62
-	tor_a.outer_radius = 0.78
-	tor_a.rings = 32
 	_ring_a_mat = _make_cel_mat(Color(primary.r, primary.g, primary.b, 0.96), false, 2, 2.2)
-	_ring_a = MeshInstance3D.new()
-	_ring_a.mesh = tor_a
-	_ring_a.material_override = _ring_a_mat
+	_ring_a = _make_mi(_get_torus(0.62, 0.78, 28), _ring_a_mat)
 	_ring_a.scale = Vector3(1.0, 0.16, 1.0)
 	add_child(_ring_a)
 
-	var tor_b := TorusMesh.new()
-	tor_b.inner_radius = 0.42
-	tor_b.outer_radius = 0.52
-	tor_b.rings = 28
 	_ring_b_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.98), false, 3, 2.4)
-	_ring_b = MeshInstance3D.new()
-	_ring_b.mesh = tor_b
-	_ring_b.material_override = _ring_b_mat
+	_ring_b = _make_mi(_get_torus(0.42, 0.52, 24), _ring_b_mat)
 	_ring_b.scale = Vector3(1.0, 0.18, 1.0)
 	_ring_b.position.y = 0.12
 	add_child(_ring_b)
 
-	var streak := BoxMesh.new()
-	streak.size = Vector3(0.065, 0.95, 0.065)
+	var streak := _get_box(Vector3(0.065, 0.95, 0.065))
+	var pm_a := _make_cel_mat(accent, false, 3, 2.2)
+	var pm_b := _make_cel_mat(primary, false, 3, 2.2)
+	_particle_mats.append(pm_a)
+	_particle_mats.append(pm_b)
 	for i: int in range(14):
 		var ang := (float(i) / 14.0) * TAU
-		var pm := _make_cel_mat(accent if i % 2 == 0 else primary, false, 3, 2.2)
-		var inst := MeshInstance3D.new()
-		inst.mesh = streak
-		inst.material_override = pm
+		var inst := _make_mi(streak, pm_a if i % 2 == 0 else pm_b)
 		inst.position = Vector3(cos(ang) * 0.85, randf_range(0.1, 0.9), sin(ang) * 0.85)
 		add_child(inst)
 		_particles.append(inst)
 		_particle_vels.append(Vector3(cos(ang) * 0.7, randf_range(5.5, 9.0), sin(ang) * 0.7))
-		_particle_mats.append(pm)
 
 
 func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> void:
@@ -492,34 +461,17 @@ func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> voi
 	var dir := shot_dir.normalized() if shot_dir.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
 	var align_basis := _orient_basis_to_dir(dir)
 
-	var orb := SphereMesh.new()
-	orb.radius = 0.22
-	orb.height = 0.44
 	_flash_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.68), false, 3, 1.7)
-	_flash_orb = MeshInstance3D.new()
-	_flash_orb.mesh = orb
-	_flash_orb.material_override = _flash_mat
+	_flash_orb = _make_mi(_get_sphere(0.22, 14, 8), _flash_mat)
 	add_child(_flash_orb)
 
-	var tor_a := TorusMesh.new()
-	tor_a.inner_radius = 0.26
-	tor_a.outer_radius = 0.34
-	tor_a.rings = 32
 	_ring_a_mat = _make_cel_mat(Color(primary.r, primary.g, primary.b, 0.86), false, 2, 1.85)
-	_ring_a = MeshInstance3D.new()
-	_ring_a.mesh = tor_a
-	_ring_a.material_override = _ring_a_mat
+	_ring_a = _make_mi(_get_torus(0.26, 0.34, 28), _ring_a_mat)
 	_ring_a.basis = align_basis * Basis(Vector3.RIGHT, PI * 0.5)
 	add_child(_ring_a)
 
-	var tor_b := TorusMesh.new()
-	tor_b.inner_radius = 0.18
-	tor_b.outer_radius = 0.24
-	tor_b.rings = 28
 	_ring_b_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.86), false, 3, 1.95)
-	_ring_b = MeshInstance3D.new()
-	_ring_b.mesh = tor_b
-	_ring_b.material_override = _ring_b_mat
+	_ring_b = _make_mi(_get_torus(0.18, 0.24, 24), _ring_b_mat)
 	_ring_b.basis = align_basis * Basis(Vector3.RIGHT, PI * 0.5)
 	_ring_b.position = dir * 0.28
 	add_child(_ring_b)
@@ -528,24 +480,21 @@ func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> voi
 	_star_cross.basis = align_basis
 	add_child(_star_cross)
 	_star_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.84), false, 3, 1.85)
+	var star_box := _get_box(Vector3(1.30, 0.065, 0.065))
 	for k: int in range(4):
-		var bm := BoxMesh.new()
-		bm.size = Vector3(1.30, 0.065, 0.065)
-		var bi := MeshInstance3D.new()
-		bi.mesh = bm
-		bi.material_override = _star_mat
+		var bi := _make_mi(star_box, _star_mat)
 		bi.rotation.z = (float(k) / 4.0) * PI + 0.2
 		_star_cross.add_child(bi)
 
-	var needle := BoxMesh.new()
-	needle.size = Vector3(0.055, 0.055, 0.46)
+	var needle := _get_box(Vector3(0.055, 0.055, 0.46))
+	var pm_a := _make_cel_mat(accent, false, 3, 1.8)
+	var pm_b := _make_cel_mat(primary, false, 3, 1.8)
+	_particle_mats.append(pm_a)
+	_particle_mats.append(pm_b)
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	for i: int in range(12):
-		var pm := _make_cel_mat(accent if i % 2 == 0 else primary, false, 3, 1.8)
-		var inst := MeshInstance3D.new()
-		inst.mesh = needle
-		inst.material_override = pm
+		var inst := _make_mi(needle, pm_a if i % 2 == 0 else pm_b)
 		add_child(inst)
 		var ang := (float(i) / 12.0) * TAU + rng.randf_range(-0.18, 0.18)
 		var radial := align_basis.x * cos(ang) + align_basis.y * sin(ang)
@@ -554,7 +503,6 @@ func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> voi
 		inst.position = v_dir * 0.18
 		_particles.append(inst)
 		_particle_vels.append(v_dir * rng.randf_range(6.5, 12.0))
-		_particle_mats.append(pm)
 
 
 func _build_mirage_ring(primary: Color, accent: Color) -> void:
@@ -562,24 +510,12 @@ func _build_mirage_ring(primary: Color, accent: Color) -> void:
 	_life = _max_life
 	_particle_gravity = 0.0
 
-	var tor_a := TorusMesh.new()
-	tor_a.inner_radius = 0.26
-	tor_a.outer_radius = 0.34
-	tor_a.rings = 32
 	_ring_a_mat = _make_cel_mat(Color(primary.r, primary.g, primary.b, 0.96), false, 2, 2.1)
-	_ring_a = MeshInstance3D.new()
-	_ring_a.mesh = tor_a
-	_ring_a.material_override = _ring_a_mat
+	_ring_a = _make_mi(_get_torus(0.26, 0.34, 28), _ring_a_mat)
 	add_child(_ring_a)
 
-	var tor_b := TorusMesh.new()
-	tor_b.inner_radius = 0.18
-	tor_b.outer_radius = 0.24
-	tor_b.rings = 28
 	_ring_b_mat = _make_cel_mat(Color(accent.r, accent.g, accent.b, 0.96), false, 3, 2.3)
-	_ring_b = MeshInstance3D.new()
-	_ring_b.mesh = tor_b
-	_ring_b.material_override = _ring_b_mat
+	_ring_b = _make_mi(_get_torus(0.18, 0.24, 24), _ring_b_mat)
 	_ring_b.rotation = Vector3(PI * 0.5, 0.0, 0.0)
 	add_child(_ring_b)
 

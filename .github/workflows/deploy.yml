@@ -70,7 +70,7 @@ jobs:
           custom_features=""
           export_filter="all_resources"
           include_filter="data/online_server_default.txt, data/build_version.txt"
-          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, *.bat, *.ps1, *.md, docker-compose.yml, fly.toml, render.yaml"
+          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, src/tests/*, *.bat, *.ps1, *.md, docker-compose*.yml, fly.toml, render.yaml"
           export_path="dist/windows/BadmintonPro.exe"
           patches=PackedStringArray()
           encryption_include_filters=""
@@ -106,7 +106,7 @@ jobs:
           custom_features=""
           export_filter="all_resources"
           include_filter="data/online_server_default.txt, data/build_version.txt"
-          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, *.bat, *.ps1, *.md, docker-compose.yml, fly.toml, render.yaml"
+          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, src/tests/*, *.bat, *.ps1, *.md, docker-compose*.yml, fly.toml, render.yaml"
           export_path="dist/web/index.html"
           patches=PackedStringArray()
           encryption_include_filters=""
@@ -140,11 +140,23 @@ jobs:
 
           ~/.local/bin/godot --headless --path . --import || true
 
+      - name: Run Automated Simulation & BWF Rules Tests
+        run: |
+          set -euo pipefail
+          ~/.local/bin/godot --headless --path . -s res://src/tests/run_sim_tests.gd
+
       - name: Build Web HTML5 & Windows EXE
         run: |
           set -euo pipefail
           mkdir -p stage_web stage_win stage_release
           ~/.local/bin/godot --headless --path . --export-release "Web (All Browsers - PC & Mobile)" stage_web/index.html
+          # Pre-compress heavy Web assets (.wasm, .pck, .js) so Caddy serves them at zero runtime CPU cost!
+          for f in stage_web/index.wasm stage_web/index.pck stage_web/index.js; do
+            if [ -f "$f" ]; then
+              gzip -9 -k -f "$f"
+              if command -v brotli >/dev/null 2>&1; then brotli -f -q 6 "$f" -o "${f}.br"; fi
+            fi
+          done
           ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" stage_win/BadmintonPro.exe
           cp data/online_server_default.txt stage_win/online_server.txt
           (cd stage_win && zip -q -r ../stage_release/BadmintonPro-Windows-PC.zip .)
@@ -292,6 +304,7 @@ jobs:
             echo "Starting/updating Docker production stack (badminton-server + caddy)..."
             $COMPOSE_CMD -f docker-compose.prod.yml up -d --remove-orphans
           fi
+          $DOCKER_CMD exec badminton-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || true
 
           for i in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:8765/health >/dev/null 2>&1; then

@@ -12,6 +12,7 @@ var _frame: InputFrame = InputFrame.new()
 var _pending_manual_aim: bool = false
 var _pending_aim_x: float = 0.0
 var _pending_aim_z: float = -3.8
+var _jump_held: bool = false
 
 
 func set_viewer_team(team_idx: int) -> void:
@@ -21,6 +22,7 @@ func set_viewer_team(team_idx: int) -> void:
 func clear_pending_inputs() -> void:
 	_frame.clear_edges()
 	_pending_manual_aim = false
+	_jump_held = false
 
 
 func trigger_clear(aim_x: float = 0.0, manual_aim: bool = false) -> void:
@@ -41,6 +43,12 @@ func trigger_skill(aim_x: float = 0.0, manual_aim: bool = false) -> void:
 
 func trigger_dash() -> void:
 	_frame.action_bits |= InputFrame.ACTION_DASH
+
+
+func set_jump_pressed(pressed: bool) -> void:
+	if pressed and not _jump_held:
+		_frame.action_bits |= InputFrame.ACTION_JUMP
+	_jump_held = pressed
 
 
 func _queue_shot(bit: int, aim_x: float, default_z: float, manual_aim: bool) -> void:
@@ -73,6 +81,8 @@ func sample(_dt: float, ctx: Dictionary) -> InputFrame:
 	snap.aim_world = _frame.aim_world
 	snap.has_aim = _frame.has_aim
 	snap.action_bits = _frame.action_bits
+	if _jump_held:
+		snap.action_bits |= InputFrame.ACTION_JUMP_HELD
 	_frame.clear_edges()
 	_pending_manual_aim = false
 	return snap

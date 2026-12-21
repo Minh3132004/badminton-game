@@ -12,6 +12,8 @@ var _snow_overlay: FestiveSnowOverlay
 var _avatar_tex: TextureRect
 var _player_lbl: Label
 var _coins_lbl: Label
+var _auth_btn: Button
+var _auth_modal: AuthModal
 var _arena_pill_btn: Button
 var _season_tag: Label
 var _hero_portrait: TextureRect
@@ -39,6 +41,8 @@ func _ready() -> void:
 	_build_layout()
 	_refresh_header()
 	ProfileStore.profile_updated.connect(_on_data_updated)
+	ProfileStore.auth_state_changed.connect(func(_in: bool, _u: String) -> void: _refresh_header())
+	ProfileStore.account_banned_notice.connect(func(reason: String) -> void: _show_notice("🚫 " + reason))
 	CatalogDB.catalog_synced.connect(_on_data_updated)
 
 
@@ -113,6 +117,14 @@ func _build_layout() -> void:
 	p_div.color = Color(1.0, 1.0, 1.0, 0.18)
 	p_row.add_child(p_div)
 	p_row.add_child(_coins_lbl)
+
+	_auth_btn = UIPalette.make_button("🔐 ĐĂNG NHẬP", &"mint", Vector2(138.0, 38.0), 12)
+	_auth_btn.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		if _auth_modal != null:
+			_auth_modal.open_modal("login")
+	)
+	top_bar.add_child(_auth_btn)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -337,9 +349,12 @@ func _build_layout() -> void:
 	# --- 4. Live Leaderboard Overlay Modal (Hidden until clicked) ---
 	_build_leaderboard_modal()
 
-	# --- 5. Volume & Audio Settings Modal ---
+	# --- 5. Volume & Audio Settings Modal + Account Auth Modal ---
 	_settings_modal = SettingsModal.new()
 	add_child(_settings_modal)
+
+	_auth_modal = AuthModal.new()
+	add_child(_auth_modal)
 
 	# Quiet bottom-right build tag (lets players confirm both PCs are on the same latest build)
 	if FileAccess.file_exists("res://data/build_version.txt"):
@@ -683,6 +698,13 @@ func _refresh_header() -> void:
 		_player_lbl.text = "%s  •  %s (%d)  •  LV.%d" % [pname, str(tier["badge"]), mmr, lv]
 	if _coins_lbl != null:
 		_coins_lbl.text = "%d XU" % int(ProfileStore.data.get("coins", 600))
+	if _auth_btn != null:
+		if ProfileStore.is_logged_in:
+			_auth_btn.text = "✓ @" + ProfileStore.username
+			UIPalette.apply_toggle_style(_auth_btn, true, UIPalette.ACCENT_MINT)
+		else:
+			_auth_btn.text = "🔐 ĐĂNG NHẬP"
+			UIPalette.apply_toggle_style(_auth_btn, false, UIPalette.ACCENT_CYAN)
 	var eq_oid := ProfileStore.get_equipped_outfit_id()
 	var sk := HeroSkillDB.get_skill_for_outfit(eq_oid)
 	var p_path := str(sk.get("portrait", ""))

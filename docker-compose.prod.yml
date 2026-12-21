@@ -11,8 +11,13 @@ services:
       BADMINTON_DATA_DIR: /app/data
       BADMINTON_WEB_DIST: /app/dist/web
       BADMINTON_RELEASES_DIR: /app/releases
+      BADMINTON_AUTH_SECRET: ${BADMINTON_AUTH_SECRET:-}
+      BADMINTON_ADMIN_KEY: ${BADMINTON_ADMIN_KEY:-}
+      BADMINTON_ADMIN_USERNAME: ${BADMINTON_ADMIN_USERNAME:-}
+      BADMINTON_REQUIRE_LOGIN: ${BADMINTON_REQUIRE_LOGIN:-0}
     ports:
-      - "0.0.0.0:8765:8080"
+      # Bind localhost-only so public Internet MUST go through Caddy TLS (still supports local healthcheck & cloudflared)
+      - "127.0.0.1:8765:8080"
     volumes:
       # Mount parent ./dist so atomic `mv dist/web.new dist/web` on host refreshes inside container instantly!
       - ./dist:/app/dist:ro
@@ -25,7 +30,10 @@ services:
       retries: 5
       start_period: 10s
 
+  # Optional built-in Caddy HTTPS proxy (enable with `docker compose -f docker-compose.prod.yml --profile caddy up -d`
+  # on dedicated VPS with direct ports 80/443; skipped by default on Rootless Docker VPS where host proxy forwards :8765!)
   caddy:
+    profiles: ["caddy"]
     image: caddy:2-alpine
     container_name: badminton-caddy
     restart: unless-stopped
@@ -38,6 +46,9 @@ services:
       - "443:443/udp"
     volumes:
       - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Mount parent ./dist so atomic `mv dist/web.new dist/web` refreshes inside Caddy instantly (no stale inode)!
+      - ./dist:/srv/dist:ro
+      - ./releases:/srv/releases:ro
       - badminton_caddy_data:/data
       - badminton_caddy_config:/config
 

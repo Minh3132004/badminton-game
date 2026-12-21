@@ -28,6 +28,15 @@ var _dl_http: HTTPRequest = null
 var _downloading: bool = false
 var _cancelled: bool = false
 
+# Background worker thread for non-blocking SHA-256 verification + ZIP extraction (0ms UI freeze!)
+var _worker_thread: Thread = null
+var _worker_mutex: Mutex = Mutex.new()
+var _worker_active: bool = false
+var _worker_done: bool = false
+var _worker_ok: bool = false
+var _worker_err: String = ""
+var _worker_status: String = ""
+
 # UI Overlay Controls
 var _root: Control = null
 var _title_lbl: Label = null
@@ -75,6 +84,12 @@ func _ready() -> void:
 	if err != OK:
 		print("[AutoUpdater] Version request failed err=%d" % err)
 		queue_free()
+
+
+func _exit_tree() -> void:
+	if _worker_thread != null and _worker_thread.is_started():
+		_worker_thread.wait_to_finish()
+		_worker_thread = null
 
 
 func _should_run_updater() -> bool:
@@ -175,6 +190,22 @@ func _start_download(url: String) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _worker_active:
+		_worker_mutex.lock()
+		var done := _worker_done
+		var ok := _worker_ok
+		var err_msg := _worker_err
+		var st_msg := _worker_status
+		_worker_mutex.unlock()
+		if _status_lbl != null and st_msg != "":
+			_status_lbl.text = st_msg
+		if done:
+			_worker_active = false
+			if _worker_thread != null and _worker_thread.is_started():
+				_worker_thread.wait_to_finish()
+				_worker_thread = null
+			_on_worker_finished(ok, err_msg)
+		return
 	if not _downloading or _dl_http == null or _bar_bg == null or _bar_fill == null:
 		return
 	var got := _dl_http.get_downloaded_bytes()
@@ -191,6 +222,12 @@ func _process(_delta: float) -> void:
 		]
 	elif got > 0:
 		_status_lbl.text = "Đang tải bản mới... %.1f MB" % (float(got) / 1048576.0)
+
+
+func _set_worker_status(msg: String) -> void:
+	_worker_mutex.lock()
+	_worker_status = msg
+	_worker_mutex.unlock()
 
 
 func _on_download_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
@@ -212,20 +249,38 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 	if _bar_bg != null and _bar_fill != null:
 		_bar_fill.offset_right = _bar_bg.size.x
 
-	_status_lbl.text = "Đang kiểm tra toàn vẹn & cài đặt bản mới..."
-	await get_tree().process_frame
+	_status_lbl.text = "Đang kiểm tra toàn vẹn & giải nén trên luồng nền..."
+	_worker_done = false
+	_worker_ok = false
+	_worker_err = ""
+	_worker_status = "Đang kiểm tra mã toàn vẹn SHA-256..."
+	_worker_active = true
+	_worker_thread = Thread.new()
+	var start_err := _worker_thread.start(_worker_verify_and_extract)
+	if start_err != OK:
+		_worker_active = false
+		_worker_thread = null
+		# Safe synchronous fallback if OS refuses thread creation
+		_worker_verify_and_extract()
+		_on_worker_finished(_worker_ok, _worker_err)
+
+
+func _worker_verify_and_extract() -> void:
+	var ok := false
+	var err_msg := ""
 
 	if _expected_zip_sha != "":
+		_set_worker_status("Đang kiểm tra toàn vẹn gói ZIP (SHA-256)...")
 		var actual_zip_sha := _compute_sha256(_zip_tmp_path)
 		if actual_zip_sha != _expected_zip_sha:
-			_cleanup_temp_files()
-			_show_manual_fallback("Gói tải về không khớp mã kiểm tra SHA-256.")
+			err_msg = "Gói tải về không khớp mã kiểm tra SHA-256."
+			_finish_worker(false, err_msg)
 			return
 
+	_set_worker_status("Đang giải nén BadmintonPro.exe...")
 	var zr := ZIPReader.new()
 	if zr.open(_zip_tmp_path) != OK:
-		_cleanup_temp_files()
-		_show_manual_fallback("Không thể mở gói cập nhật.")
+		_finish_worker(false, "Không thể mở gói cập nhật.")
 		return
 
 	var exe_entry := ""
@@ -235,33 +290,48 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 			break
 	if exe_entry == "":
 		zr.close()
-		_cleanup_temp_files()
-		_show_manual_fallback("Không tìm thấy BadmintonPro.exe trong gói cập nhật.")
+		_finish_worker(false, "Không tìm thấy BadmintonPro.exe trong gói cập nhật.")
 		return
 
 	var exe_bytes := zr.read_file(exe_entry)
 	zr.close()
 	DirAccess.remove_absolute(_zip_tmp_path)
 	if exe_bytes.is_empty():
-		_cleanup_temp_files()
-		_show_manual_fallback("Dữ liệu bản cập nhật trống.")
+		_finish_worker(false, "Dữ liệu bản cập nhật trống.")
 		return
 
+	_set_worker_status("Đang ghi tệp cập nhật mới...")
 	var out_f := FileAccess.open(_new_exe_path, FileAccess.WRITE)
 	if out_f == null:
-		_cleanup_temp_files()
-		_show_manual_fallback("Không thể ghi tệp cập nhật vào thư mục game.")
+		_finish_worker(false, "Không thể ghi tệp cập nhật vào thư mục game.")
 		return
 	out_f.store_buffer(exe_bytes)
 	out_f.close()
 
 	if _expected_exe_sha != "":
+		_set_worker_status("Đang xác thực BadmintonPro.exe...")
 		var actual_exe_sha := _compute_sha256(_new_exe_path)
 		if actual_exe_sha != _expected_exe_sha:
-			_cleanup_temp_files()
-			_show_manual_fallback("Tệp BadmintonPro.exe sau giải nén không khớp mã kiểm tra.")
+			_finish_worker(false, "Tệp BadmintonPro.exe sau giải nén không khớp mã kiểm tra.")
 			return
 
+	ok = true
+	_finish_worker(ok, err_msg)
+
+
+func _finish_worker(ok: bool, err_msg: String) -> void:
+	_worker_mutex.lock()
+	_worker_ok = ok
+	_worker_err = err_msg
+	_worker_done = true
+	_worker_mutex.unlock()
+
+
+func _on_worker_finished(ok: bool, err_msg: String) -> void:
+	if not ok:
+		_cleanup_temp_files()
+		_show_manual_fallback(err_msg if err_msg != "" else "Cập nhật thất bại.")
+		return
 	_status_lbl.text = "Cập nhật xong! Đang khởi động lại game..."
 	print("[AutoUpdater] Verified & extracted OK -> launching swapper to restart into %s" % _remote_ver)
 	await get_tree().process_frame

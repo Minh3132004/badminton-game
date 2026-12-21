@@ -17,6 +17,8 @@ var _camera_btn: Button
 var _dash_mode_btn: Button
 var _quality_btn: Button
 var _mute_btn: Button
+var _account_btn: Button
+var _auth_modal: AuthModal
 
 
 func _ready() -> void:
@@ -112,6 +114,14 @@ func _build_ui() -> void:
 	_name_edit.add_theme_stylebox_override("focus", le_st)
 	_name_edit.text_submitted.connect(func(_t: String) -> void: _commit_name())
 	name_box.add_child(_name_edit)
+
+	_account_btn = UIPalette.make_button("🔐 TÀI KHOẢN: KHÁCH (ĐĂNG NHẬP)", &"glass", Vector2(0.0, 36.0), 12)
+	_account_btn.pressed.connect(func() -> void:
+		_emit_click()
+		if _auth_modal != null:
+			_auth_modal.open_modal("login")
+	)
+	name_box.add_child(_account_btn)
 
 	var m_row := _make_slider_row("Âm lượng tổng", func(val: float) -> void:
 		var us := _get_settings()
@@ -218,6 +228,11 @@ func _build_ui() -> void:
 	)
 	foot.add_child(ok_btn)
 
+	_auth_modal = AuthModal.new()
+	_auth_modal.closed.connect(_sync_from_settings)
+	_auth_modal.auth_succeeded.connect(_sync_from_settings)
+	add_child(_auth_modal)
+
 
 func _commit_name() -> void:
 	if _name_edit == null:
@@ -256,6 +271,13 @@ func _sync_from_settings() -> void:
 	var ps := get_node_or_null("/root/ProfileStore")
 	if _name_edit != null and ps != null:
 		_name_edit.text = str(ps.data.get("display_name", "YunaPlayer"))
+	if _account_btn != null and ps != null:
+		if bool(ps.get("is_logged_in")):
+			_account_btn.text = "✓ TÀI KHOẢN: @" + str(ps.get("username")) + " (QUẢN LÝ)"
+			UIPalette.apply_toggle_style(_account_btn, true, UIPalette.ACCENT_MINT)
+		else:
+			_account_btn.text = "🔐 CHƯA ĐĂNG NHẬP — BẤM ĐỂ ĐĂNG NHẬP / ĐĂNG KÝ"
+			UIPalette.apply_toggle_style(_account_btn, false, UIPalette.ACCENT_CYAN)
 	var us := _get_settings()
 	if _master_slider == null or us == null:
 		return

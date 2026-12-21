@@ -34,7 +34,8 @@ var _net_ripple_strength: float = 0.0
 var _net_ripple_dir: float = 1.0
 
 # Reactive stadium LED perimeter & Live 3D Jumbo-Tron Broadcast Screen!
-var _led_mats: Array[StandardMaterial3D] = []
+var _led_shared_mat: StandardMaterial3D = null
+var _mat_cache: Dictionary = {}
 var _led_base_color: Color = Color(0.20, 0.90, 0.72)
 var _hype_color_a: Color = Color(1.0, 0.58, 0.14)
 var _hype_color_b: Color = Color(1.0, 0.90, 0.30)
@@ -46,8 +47,8 @@ var _jumbo_sub_lbl: Label3D
 var _jumbo_banner_lbl: Label3D
 var _jumbo_banner_timer: float = 0.0
 
-# Animated Arena Environmental Details (Kyoto petals, Cyber Dome rings, Christmas Concert snow/equalizer/spotlights!)
-var _sakura_petals: Array[MeshInstance3D] = []
+# Animated Arena Environmental Details (Kyoto GPU-instanced petals, Cyber Dome rings, Christmas Concert snow/equalizer/spotlights!)
+var _sakura_mm: MultiMesh = null
 var _sakura_seeds: Array[Vector4] = []
 var _cyber_rings: Array[MeshInstance3D] = []
 var _xmas_snow_mm: MultiMesh = null
@@ -85,23 +86,21 @@ func step_arena(real_dt: float, shuttle_pos: Vector3, rally_hits: int) -> void:
 		_net_top_tape.position.z = 0.0
 		_net_top_tape.position.y = _net_base_y - 0.035
 
-	# Pulse stadium LED boards & Jumbo-Tron frame on Smashes, Points & Hero Ultimates!
-	if not _led_mats.is_empty():
+	# Pulse stadium LED boards & Jumbo-Tron frame on Smashes, Points & Hero Ultimates (1 shared material!)
+	if _led_shared_mat != null:
 		if _hype_timer > 0.0:
 			_hype_timer = maxf(0.0, _hype_timer - dt)
 			var flash := 0.5 + 0.5 * sin(_arena_time * 22.0)
 			var col := _hype_color_a.lerp(_hype_color_b, flash)
 			var energy := lerpf(1.4, 2.8, clampf(_hype_timer, 0.0, 1.0))
-			for lm: StandardMaterial3D in _led_mats:
-				lm.albedo_color = col
-				lm.emission = col
-				lm.emission_energy_multiplier = energy
+			_led_shared_mat.albedo_color = col
+			_led_shared_mat.emission = col
+			_led_shared_mat.emission_energy_multiplier = energy
 		else:
 			var breathe := 1.25 + 0.22 * sin(_arena_time * 2.4)
-			for lm: StandardMaterial3D in _led_mats:
-				lm.albedo_color = _led_base_color
-				lm.emission = _led_base_color
-				lm.emission_energy_multiplier = breathe
+			_led_shared_mat.albedo_color = _led_base_color
+			_led_shared_mat.emission = _led_base_color
+			_led_shared_mat.emission_energy_multiplier = breathe
 
 	# Animate Jumbo-Tron highlight banner fade
 	if _jumbo_banner_timer > 0.0 and _jumbo_banner_lbl != null:
@@ -111,16 +110,17 @@ func step_arena(real_dt: float, shuttle_pos: Vector3, rally_hits: int) -> void:
 		if _jumbo_banner_timer <= 0.0:
 			_jumbo_banner_lbl.visible = false
 
-	# Animate drifting Kyoto Sakura Shrine petals!
-	if not _sakura_petals.is_empty():
-		for i: int in range(_sakura_petals.size()):
-			var pet := _sakura_petals[i]
+	# Animate drifting Kyoto Sakura Shrine petals (1 GPU-instanced MultiMesh draw call!)
+	if _sakura_mm != null and not _sakura_seeds.is_empty():
+		var active_petals := mini(_sakura_seeds.size(), 18 if _xmas_smooth else _sakura_seeds.size())
+		_sakura_mm.visible_instance_count = active_petals
+		for i: int in range(active_petals):
 			var sd := _sakura_seeds[i]
 			var y := fposmod(sd.y - _arena_time * sd.w, 8.5) + 0.35
 			var x := sd.x + sin(_arena_time * 1.3 + sd.z) * 1.15
 			var z := sd.z + cos(_arena_time * 0.9 + sd.x) * 0.85
-			pet.position = Vector3(x, y, z)
-			pet.rotation = Vector3(_arena_time * 1.6 + sd.x, _arena_time * 2.1 + sd.z, sin(_arena_time * 2.4 + sd.y) * 0.8)
+			var rot := Vector3(_arena_time * 1.6 + sd.x, _arena_time * 2.1 + sd.z, sin(_arena_time * 2.4 + sd.y) * 0.8)
+			_sakura_mm.set_instance_transform(i, Transform3D(Basis.from_euler(rot), Vector3(x, y, z)))
 
 	# Animate Cyber Sky Dome floating holographic halo rings!
 	if not _cyber_rings.is_empty():
@@ -223,8 +223,9 @@ func set_smooth_quality(enabled: bool) -> void:
 func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysics, viewer_team: int = 0) -> void:
 	if _geometry_root != null:
 		_geometry_root.queue_free()
-	_led_mats.clear()
-	_sakura_petals.clear()
+	_led_shared_mat = null
+	_mat_cache.clear()
+	_sakura_mm = null
 	_sakura_seeds.clear()
 	_cyber_rings.clear()
 	_xmas_snow_mm = null
@@ -459,17 +460,38 @@ func _build_clean_octagonal_indoor_shell(
 			var c_blk := _add_box(Vector3(diag_len + 1.25 + float(tier) * 1.55, ty, 1.28), Vector3(cmx, ty * 0.5, cmz), concrete_dark, 0.88)
 			c_blk.rotation.y = sx * far_sign * PI * 0.25
 
-	# Subtle Vertical Illuminated Aisle Step Markers inside the Dark Side Stands (authentic arena depth!)
+	# Subtle Vertical Illuminated Aisle Step Markers batched into 1 GPU-Instanced MultiMesh (1 draw call vs 30!)
 	if not aisle_cols.is_empty():
 		var aisle_zs: Array[float] = [far_sign * 5.8, far_sign * 0.4, -far_sign * 4.8]
+		var step_mesh := BoxMesh.new()
+		step_mesh.size = Vector3(0.55, 0.06, 0.14)
+		var step_mat := StandardMaterial3D.new()
+		step_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		step_mat.vertex_color_use_as_albedo = true
+		var total_steps := 2 * aisle_zs.size() * tier_count
+		var step_mm := MultiMesh.new()
+		step_mm.transform_format = MultiMesh.TRANSFORM_3D
+		step_mm.use_colors = true
+		step_mm.mesh = step_mesh
+		step_mm.instance_count = total_steps
+		var s_idx := 0
 		for sx: float in [-1.0, 1.0]:
 			for ai: int in range(aisle_zs.size()):
 				var az := aisle_zs[ai]
-				var acol := aisle_cols[(ai + (0 if sx < 0.0 else 1)) % aisle_cols.size()]
+				var acol := aisle_cols[(ai + (0 if sx < 0.0 else 1)) % aisle_cols.size()] * 1.35
+				acol.a = 1.0
 				for tier: int in range(tier_count):
 					var ty := 0.52 + float(tier) * 0.72
 					var tx := perim_x + 0.95 + float(tier) * 1.15
-					_add_emissive_box(Vector3(0.55, 0.06, 0.14), Vector3(sx * (tx - 0.05), ty + 0.04, az), acol, 1.45)
+					step_mm.set_instance_transform(s_idx, Transform3D(Basis.IDENTITY, Vector3(sx * (tx - 0.05), ty + 0.04, az)))
+					step_mm.set_instance_color(s_idx, acol)
+					s_idx += 1
+		var step_mmi := MultiMeshInstance3D.new()
+		step_mmi.name = "AisleStepMarkers"
+		step_mmi.multimesh = step_mm
+		step_mmi.material_override = step_mat
+		step_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_geometry_root.add_child(step_mmi)
 
 	# 3. Recessed Dark Outer Stadium Enclosure Walls (strictly behind far & side stands — NEVER blocks Team 0 or Team 1!)
 	var far_wall_z := far_sign * (perim_z + 6.9)
@@ -614,7 +636,7 @@ func _build_kyoto_sakura_scenery(hw: float, hl: float, far_sign: float = -1.0) -
 	_add_led_strip(Vector3(5.8, 0.09, 0.32), Vector3(0.0, 4.46, torii_z + in_z * 0.42), _led_base_color, 1.8)
 	_attach_jumbotron_labels(Vector3(0.0, 3.4, torii_z + in_z * 0.60), 0.66, far_sign)
 
-	# 32 Drifting Pink Sakura Blossoms across the Shrine Courtyard!
+	# 32 Drifting Pink Sakura Blossoms batched into 1 GPU-Instanced MultiMesh draw call!
 	var pmesh := PlaneMesh.new()
 	pmesh.size = Vector2(0.16, 0.10)
 	var pmat := StandardMaterial3D.new()
@@ -624,21 +646,25 @@ func _build_kyoto_sakura_scenery(hw: float, hl: float, far_sign: float = -1.0) -
 	pmat.emission_energy_multiplier = 0.55
 	pmat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	pmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_sakura_mm = MultiMesh.new()
+	_sakura_mm.transform_format = MultiMesh.TRANSFORM_3D
+	_sakura_mm.mesh = pmesh
+	_sakura_mm.instance_count = 32
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 202607
-	for _p: int in range(32):
-		var pi := MeshInstance3D.new()
-		pi.mesh = pmesh
-		pi.material_override = pmat
-		pi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for p_i: int in range(32):
 		var sx := rng.randf_range(-(hw + 4.5), hw + 4.5)
 		var sy := rng.randf_range(0.5, 8.5)
 		var sz := rng.randf_range(-(hl + 4.0), hl + 3.0)
 		var spd := rng.randf_range(0.55, 1.15)
-		pi.position = Vector3(sx, sy, sz)
-		_geometry_root.add_child(pi)
-		_sakura_petals.append(pi)
 		_sakura_seeds.append(Vector4(sx, sy, sz, spd))
+		_sakura_mm.set_instance_transform(p_i, Transform3D(Basis.IDENTITY, Vector3(sx, sy, sz)))
+	var sakura_mmi := MultiMeshInstance3D.new()
+	sakura_mmi.name = "KyotoSakuraPetals"
+	sakura_mmi.multimesh = _sakura_mm
+	sakura_mmi.material_override = pmat
+	sakura_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_geometry_root.add_child(sakura_mmi)
 
 
 func _build_cyber_dome_scenery(hw: float, hl: float, far_sign: float = -1.0) -> void:
@@ -919,18 +945,34 @@ func _add_spotlight_beam(from_pos: Vector3, to_pos: Vector3, col: Color) -> void
 	_geometry_root.add_child(inst)
 
 
+func _get_cached_mat(col: Color, rough: float, emissive_energy: float = 0.0) -> StandardMaterial3D:
+	var key := "%d_%d_%d" % [col.to_rgba32(), int(round(rough * 100.0)), int(round(emissive_energy * 100.0))]
+	if _mat_cache.has(key):
+		return _mat_cache[key] as StandardMaterial3D
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	if emissive_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = col
+		mat.emission_energy_multiplier = emissive_energy
+	else:
+		mat.roughness = rough
+	_mat_cache[key] = mat
+	return mat
+
+
 func _add_led_strip(size: Vector3, pos: Vector3, col: Color, energy: float = 1.6) -> MeshInstance3D:
 	var m := BoxMesh.new()
 	m.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = energy
-	_led_mats.append(mat)
+	if _led_shared_mat == null:
+		_led_shared_mat = StandardMaterial3D.new()
+		_led_shared_mat.albedo_color = col
+		_led_shared_mat.emission_enabled = true
+		_led_shared_mat.emission = col
+		_led_shared_mat.emission_energy_multiplier = energy
 	var inst := MeshInstance3D.new()
 	inst.mesh = m
-	inst.material_override = mat
+	inst.material_override = _led_shared_mat
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.position = pos
 	_geometry_root.add_child(inst)
@@ -947,12 +989,9 @@ func _apply_mat(node: Node, mat: Material) -> void:
 func _add_box(size: Vector3, pos: Vector3, col: Color, rough: float = 0.8) -> MeshInstance3D:
 	var m := BoxMesh.new()
 	m.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = rough
 	var inst := MeshInstance3D.new()
 	inst.mesh = m
-	inst.material_override = mat
+	inst.material_override = _get_cached_mat(col, rough, 0.0)
 	if size.y <= 0.45 or absf(pos.x) > 5.0 or absf(pos.z) > 8.0:
 		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.position = pos
@@ -963,14 +1002,9 @@ func _add_box(size: Vector3, pos: Vector3, col: Color, rough: float = 0.8) -> Me
 func _add_emissive_box(size: Vector3, pos: Vector3, col: Color, energy: float = 1.2) -> MeshInstance3D:
 	var m := BoxMesh.new()
 	m.size = size
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = energy
 	var inst := MeshInstance3D.new()
 	inst.mesh = m
-	inst.material_override = mat
+	inst.material_override = _get_cached_mat(col, 0.5, energy)
 	inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	inst.position = pos
 	_geometry_root.add_child(inst)
@@ -983,12 +1017,9 @@ func _add_cylinder(radius: float, height: float, pos: Vector3, col: Color) -> Me
 	m.bottom_radius = radius
 	m.height = height
 	m.radial_segments = 14
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = col
-	mat.roughness = 0.52
 	var inst := MeshInstance3D.new()
 	inst.mesh = m
-	inst.material_override = mat
+	inst.material_override = _get_cached_mat(col, 0.52, 0.0)
 	inst.position = pos
 	_geometry_root.add_child(inst)
 	return inst

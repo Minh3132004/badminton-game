@@ -74,6 +74,9 @@ var _ws_last_sent_move: Vector2 = Vector2.ZERO
 var _ws_last_sent_pos: Vector2 = Vector2.ZERO
 var _ws_last_held_bits: int = 0
 var _ws_pending_snapshot: Dictionary = {}
+var _ws_needs_flush: bool = false
+var _last_rx_snap_tick: int = -1
+var _tx_snap_tick: int = 0
 var cloud_online_count: int = 0
 var cloud_room_code: String = ""
 var cloud_host_peer_id: int = 0
@@ -414,15 +417,145 @@ func _ws_send_json(payload: Dictionary) -> void:
 func _ws_send_binary(route_mode: int, pkt_kind: int, data: Variant) -> void:
 	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
-	var payload_bytes := var_to_bytes(data)
+	var payload_bytes: PackedByteArray = data if (pkt_kind == NetPkt.WORLD_SNAPSHOT and data is PackedByteArray) else var_to_bytes(data)
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(route_mode)
 	buf.put_u32(local_peer_id)
 	buf.put_u8(pkt_kind)
 	buf.put_data(payload_bytes)
 	_ws.put_packet(buf.data_array)
-	# Immediately flush outbound WebSocket frame to OS TCP socket (cuts up to 16ms per hop!)
-	_ws.poll()
+	_ws_needs_flush = true
+
+
+func _physics_process(_delta: float) -> void:
+	# Flush queued 60Hz binary WebSocket frames ONCE per physics tick instead of polling per packet!
+	if _ws_needs_flush and _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws_needs_flush = false
+		_ws.poll()
+
+
+static func pack_world_snapshot(snap: Dictionary, snap_tick: int) -> PackedByteArray:
+	# Compact binary wire format (~115B vs ~430B var_to_bytes Dictionary):
+	# [u32 tick][vec3 s_pos][vec3 s_vel][u8 flags][f32 s_age][u16 s_seq]
+	# [f32 chg0][f32 chg1][u16 rally][u8 ph][u8 st][u8 sr][i8 lh]
+	# [u8 sc0][u8 sc1][u8 set0][u8 set1][u8 cur_set]
+	# [u8 pl_count] * ([u8 pid][vec3 pos][vec2 vel][u8 flags][f32 dash_cd][u32 ack_tick][f32 stam])
+	var b := StreamPeerBuffer.new()
+	b.put_u32(snap_tick)
+	var sp: Vector3 = snap["s_pos"]
+	var sv: Vector3 = snap["s_vel"]
+	b.put_float(sp.x); b.put_float(sp.y); b.put_float(sp.z)
+	b.put_float(sv.x); b.put_float(sv.y); b.put_float(sv.z)
+	var s_flags: int = (1 if bool(snap.get("s_act", false)) else 0) | (2 if bool(snap.get("s_toss", false)) else 0) | (4 if bool(snap.get("sf", false)) else 0)
+	b.put_u8(s_flags)
+	b.put_float(float(snap.get("s_age", 0.0)))
+	b.put_u16(clampi(int(snap.get("s_seq", 0)), 0, 65535))
+	var chg: Array = snap.get("chg", [0.0, 0.0])
+	b.put_float(float(chg[0]) if chg.size() > 0 else 0.0)
+	b.put_float(float(chg[1]) if chg.size() > 1 else 0.0)
+	b.put_u16(clampi(int(snap.get("rally", 0)), 0, 65535))
+	b.put_u8(clampi(int(snap.get("ph", 0)), 0, 255))
+	b.put_u8(clampi(int(snap.get("st", 0)), 0, 255))
+	b.put_u8(clampi(int(snap.get("sr", 0)), 0, 255))
+	b.put_8(clampi(int(snap.get("lh", -1)), -128, 127))
+	var sc: Array = snap.get("sc", [0, 0])
+	var sets_a: Array = snap.get("sets", [0, 0])
+	b.put_u8(clampi(int(sc[0]) if sc.size() > 0 else 0, 0, 255))
+	b.put_u8(clampi(int(sc[1]) if sc.size() > 1 else 0, 0, 255))
+	b.put_u8(clampi(int(sets_a[0]) if sets_a.size() > 0 else 0, 0, 255))
+	b.put_u8(clampi(int(sets_a[1]) if sets_a.size() > 1 else 0, 0, 255))
+	b.put_u8(clampi(int(snap.get("cs", 1)), 0, 255))
+	var pl_list: Array = snap.get("pl", [])
+	b.put_u8(mini(pl_list.size(), 8))
+	for i: int in range(mini(pl_list.size(), 8)):
+		var item: Array = pl_list[i]
+		var pp: Vector3 = item[1]
+		var pv: Vector2 = item[2]
+		b.put_u8(clampi(int(item[0]), 0, 255))
+		b.put_float(pp.x); b.put_float(pp.y); b.put_float(pp.z)
+		b.put_float(pv.x); b.put_float(pv.y)
+		var pf: int = (1 if bool(item[3]) else 0) | (2 if (item.size() >= 8 and bool(item[7])) else 0)
+		b.put_u8(pf)
+		b.put_float(float(item[4]) if item.size() >= 5 else 0.0)
+		b.put_u32(int(item[5]) if item.size() >= 6 else 0)
+		b.put_float(float(item[6]) if item.size() >= 7 else 100.0)
+	return b.data_array
+
+
+static func unpack_world_snapshot(raw: PackedByteArray) -> Dictionary:
+	if raw.size() < 52:
+		return {}
+	var b := StreamPeerBuffer.new()
+	b.data_array = raw
+	var s_tick := int(b.get_u32())
+	var s_pos := Vector3(b.get_float(), b.get_float(), b.get_float())
+	var s_vel := Vector3(b.get_float(), b.get_float(), b.get_float())
+	var s_flags := b.get_u8()
+	var s_age := b.get_float()
+	var s_seq := int(b.get_u16())
+	var c0 := b.get_float()
+	var c1 := b.get_float()
+	var rally := int(b.get_u16())
+	var ph := int(b.get_u8())
+	var st := int(b.get_u8())
+	var sr := int(b.get_u8())
+	var lh := int(b.get_8())
+	var sc0 := int(b.get_u8())
+	var sc1 := int(b.get_u8())
+	var set0 := int(b.get_u8())
+	var set1 := int(b.get_u8())
+	var cs := int(b.get_u8())
+	var pl_count := int(b.get_u8())
+	var pl_list: Array = []
+	for _i: int in range(pl_count):
+		if b.get_available_bytes() < 34:
+			break
+		var pid := int(b.get_u8())
+		var pp := Vector3(b.get_float(), b.get_float(), b.get_float())
+		var pv := Vector2(b.get_float(), b.get_float())
+		var pf := b.get_u8()
+		var dcd := b.get_float()
+		var ack_t := int(b.get_u32())
+		var stam := b.get_float()
+		pl_list.append([pid, pp, pv, (pf & 1) != 0, dcd, ack_t, stam, (pf & 2) != 0])
+	return {
+		"tick": s_tick,
+		"s_pos": s_pos,
+		"s_vel": s_vel,
+		"s_act": (s_flags & 1) != 0,
+		"s_toss": (s_flags & 2) != 0,
+		"s_age": s_age,
+		"s_seq": s_seq,
+		"pl": pl_list,
+		"chg": [c0, c1],
+		"rally": rally,
+		"ph": ph,
+		"st": st,
+		"sr": sr,
+		"sf": (s_flags & 4) != 0,
+		"lh": lh,
+		"sc": [sc0, sc1],
+		"sets": [set0, set1],
+		"cs": cs,
+	}
+
+
+func refresh_cloud_identity() -> void:
+	if is_cloud_connected():
+		_send_ws_hello()
+
+
+func _send_ws_hello() -> void:
+	var tok := BackendClient.access_token if BackendClient != null else ""
+	_ws_send_json({
+		"t": "hello",
+		"token": tok,
+		"name": str(ProfileStore.data.get("display_name", "YunaPlayer")),
+		"outfit_id": ProfileStore.get_equipped_outfit_id(),
+		"racket_id": ProfileStore.get_equipped_racket_id(),
+		"mmr": int(ProfileStore.data.get("mmr", 1000)),
+		"platform": PlatformProfile.profile_name(),
+	})
 
 
 func _poll_cloud_ws(delta: float) -> void:
@@ -460,14 +593,7 @@ func _poll_cloud_ws(delta: float) -> void:
 				UserSettings.api_base_url = derive_http_base(_ws_url)
 				UserSettings.save_settings()
 			connected_url_changed.emit(_ws_url)
-			_ws_send_json({
-				"t": "hello",
-				"name": str(ProfileStore.data.get("display_name", "YunaPlayer")),
-				"outfit_id": ProfileStore.get_equipped_outfit_id(),
-				"racket_id": ProfileStore.get_equipped_racket_id(),
-				"mmr": int(ProfileStore.data.get("mmr", 1000)),
-				"platform": PlatformProfile.profile_name(),
-			})
+			_send_ws_hello()
 			cloud_status_changed.emit(true, cloud_online_count, "Đã kết nối Cloud Online!")
 			connection_state_changed.emit("connected", "Đã kết nối máy chủ Toàn Cầu — Sẵn sàng ghép trận!")
 
@@ -523,6 +649,8 @@ func _parse_cloud_roster(raw_roster: Dictionary) -> Dictionary:
 		out[pid] = {
 			"peer_id": pid,
 			"name": str(d.get("name", "Player")),
+			"username": str(d.get("username", "")),
+			"verified": bool(d.get("verified", false)),
 			"team": int(d.get("team", 0)),
 			"role": int(d.get("role", 0)),
 			"outfit_id": str(d.get("outfit_id", "blaze_red")),
@@ -603,6 +731,8 @@ func _handle_ws_text(text: String) -> void:
 		"launch_match":
 			is_quickmatching = false
 			is_in_online_match = true
+			_last_rx_snap_tick = -1
+			_tx_snap_tick = 0
 			_remote_inputs.clear()
 			_remote_pending_bits.clear()
 			_remote_last_action_tick.clear()
@@ -636,6 +766,13 @@ func _handle_ws_text(text: String) -> void:
 			_remote_applied_tick.erase(pid)
 			peer_disconnected_notice.emit(pname)
 
+		"banned":
+			var bmsg := str(d.get("msg", "Tài khoản đã bị khóa"))
+			_ws_want_reconnect = false
+			disconnect_all()
+			cloud_status_changed.emit(false, 0, bmsg)
+			connection_state_changed.emit("error", bmsg)
+
 		"error":
 			connection_state_changed.emit("error", str(d.get("msg", "Lỗi máy chủ Online")))
 
@@ -649,6 +786,15 @@ func _handle_ws_binary(raw: PackedByteArray) -> void:
 	var sender_id := int(buf.get_u32())
 	var pkt_kind := int(buf.get_u8())
 	var payload_bytes := raw.slice(6)
+	if pkt_kind == NetPkt.WORLD_SNAPSHOT:
+		if is_client():
+			var snap := unpack_world_snapshot(payload_bytes)
+			if not snap.is_empty():
+				var st_tick := int(snap.get("tick", 0))
+				if st_tick > _last_rx_snap_tick:
+					_last_rx_snap_tick = st_tick
+					_ws_pending_snapshot = snap
+		return
 	var data: Variant = bytes_to_var(payload_bytes)
 
 	match pkt_kind:
@@ -659,9 +805,6 @@ func _handle_ws_binary(raw: PackedByteArray) -> void:
 			if is_host() and data is Array and (data as Array).size() >= 5:
 				var a := data as Array
 				_ingest_client_action(sender_id, int(a[0]), int(a[1]), float(a[2]), float(a[3]), bool(a[4]))
-		NetPkt.WORLD_SNAPSHOT:
-			if is_client() and data is Dictionary:
-				_ws_pending_snapshot = data as Dictionary
 		NetPkt.CLIENT_PING:
 			if is_host() and roster.has(sender_id):
 				roster[sender_id]["ping_ms"] = clampi(int(data), 1, 999)
@@ -1272,10 +1415,12 @@ func consume_remote_input(peer_id: int) -> InputFrame:
 func broadcast_world_snapshot(snap: Dictionary) -> void:
 	if not is_host() or not is_in_online_match:
 		return
+	_tx_snap_tick += 1
+	var packed := pack_world_snapshot(snap, _tx_snap_tick)
 	if transport == Transport.CLOUD_WS:
-		_ws_send_binary(1, NetPkt.WORLD_SNAPSHOT, snap)
+		_ws_send_binary(1, NetPkt.WORLD_SNAPSHOT, packed)
 		return
-	rpc("_rpc_world_snapshot", snap)
+	rpc("_rpc_world_snapshot_bin", packed)
 
 
 func broadcast_event_struck(data: Dictionary) -> void:
@@ -1509,6 +1654,8 @@ func _rpc_chat_broadcast(sender_name: String, text: String, team: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _rpc_launch_match(cfg: Dictionary) -> void:
 	is_in_online_match = true
+	_last_rx_snap_tick = -1
+	_tx_snap_tick = 0
 	roster = (cfg.get("roster", roster) as Dictionary).duplicate(true)
 	if roster.has(local_peer_id):
 		var me := roster[local_peer_id] as Dictionary
@@ -1565,6 +1712,16 @@ func _rpc_client_action(tick: int, action_bits: int, aim_x: float, aim_z: float,
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _rpc_world_snapshot(snap: Dictionary) -> void:
 	net_world_snapshot.emit(snap)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_world_snapshot_bin(raw: PackedByteArray) -> void:
+	var snap := unpack_world_snapshot(raw)
+	if not snap.is_empty():
+		var st_tick := int(snap.get("tick", 0))
+		if st_tick > _last_rx_snap_tick:
+			_last_rx_snap_tick = st_tick
+			net_world_snapshot.emit(snap)
 
 
 @rpc("authority", "call_remote", "reliable")

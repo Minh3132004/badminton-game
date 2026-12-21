@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Badminton Pro — Bảng Điều Khiển Admin</title>
+<style>
+  :root {
+    --bg: #080d18;
+    --card: #10192b;
+    --card-2: #152238;
+    --border: rgba(56, 189, 248, 0.22);
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --cyan: #38bdf8;
+    --mint: #34d399;
+    --amber: #fbbf24;
+    --coral: #fb7185;
+    --red: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(circle at top right, #12233d, var(--bg) 60%);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 18px 60px; }
+  .topbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; margin-bottom: 22px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand h1 { margin: 0; font-size: 22px; letter-spacing: 0.4px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+    border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: rgba(52, 211, 153, 0.14); color: var(--mint); border: 1px solid rgba(52, 211, 153, 0.35);
+  }
+  .pill.warn { background: rgba(251, 191, 36, 0.14); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
+  .pill.danger { background: rgba(251, 113, 133, 0.16); color: var(--coral); border-color: rgba(251, 113, 133, 0.4); }
+  .pill.info { background: rgba(56, 189, 248, 0.14); color: var(--cyan); border-color: rgba(56, 189, 248, 0.35); }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    padding: 18px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  }
+  .login-box { max-width: 440px; margin: 64px auto; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tab {
+    flex: 1; padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--card-2); color: var(--muted); font-weight: 700; cursor: pointer;
+  }
+  .tab.active { background: rgba(56, 189, 248, 0.18); color: var(--cyan); border-color: var(--cyan); }
+  label { display: block; font-size: 12px; color: var(--muted); font-weight: 600; margin: 10px 0 5px; }
+  input[type="text"], input[type="password"], input[type="search"] {
+    width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: #0a1222; color: var(--text); font-size: 14px; outline: none;
+  }
+  input:focus { border-color: var(--cyan); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 14px; border-radius: 10px; border: 1px solid transparent;
+    font-size: 13px; font-weight: 700; cursor: pointer; transition: 0.15s;
+  }
+  .btn-primary { background: var(--cyan); color: #051122; }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .btn-mint { background: var(--mint); color: #051b14; }
+  .btn-amber { background: var(--amber); color: #1e1302; }
+  .btn-danger { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+  .btn-danger:hover { background: rgba(239, 68, 68, 0.32); }
+  .btn-ghost { background: var(--card-2); color: var(--text); border-color: var(--border); }
+  .btn-ghost:hover { border-color: var(--cyan); }
+  .btn-sm { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px; margin-bottom: 20px;
+  }
+  .stat-val { font-size: 30px; font-weight: 800; margin-top: 4px; }
+  .stat-lbl { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px;
+  }
+  .toolbar input { flex: 1; min-width: 220px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.12); white-space: nowrap; }
+  th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+  tr:hover td { background: rgba(56, 189, 248, 0.04); }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .section-title { font-size: 15px; font-weight: 800; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr; gap: 18px; margin-bottom: 18px; }
+  @media (min-width: 980px) { .grid-2 { grid-template-columns: 1.3fr 1fr; } }
+  .err { color: var(--coral); font-size: 13px; margin-top: 10px; font-weight: 600; }
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 99;
+    padding: 12px 18px; border-radius: 12px; background: #0d1d34;
+    border: 1px solid var(--mint); color: var(--text); font-weight: 700;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5); display: none;
+  }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .sub { font-size: 11px; color: var(--muted); display: block; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- LOGIN VIEW -->
+  <div id="loginView" class="card login-box">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+      <h2 style="margin:0;font-size:20px;">🛡️ Badminton Pro Admin</h2>
+      <a href="/" class="muted" style="font-size:12px;text-decoration:none;">← Về game</a>
+    </div>
+    <p class="muted" style="margin:0 0 16px;font-size:13px;">Đăng nhập bằng Admin Key hoặc tài khoản có quyền <b>[ADMIN]</b>.</p>
+
+    <div class="tabs">
+      <button id="tabKey" class="tab active" type="button">Dùng Admin Key</button>
+      <button id="tabAcc" class="tab" type="button">Tài khoản Admin</button>
+    </div>
+
+    <form id="keyForm">
+      <label for="adminKeyInput">X-Admin-Key (BADMINTON_ADMIN_KEY trong .env)</label>
+      <input id="adminKeyInput" type="password" placeholder="Nhập khóa Admin..." autocomplete="off" />
+      <button class="btn btn-primary" style="width:100%;margin-top:14px;" type="submit">Đăng nhập Quản trị</button>
+    </form>
+
+    <form id="accForm" class="hidden">
+      <label for="accUserInput">Tên đăng nhập Admin</label>
+      <input id="accUserInput" type="text" placeholder="vd: minh_admin" autocomplete="username" />
+      <label for="accPassInput">Mật khẩu</label>
+      <input id="accPassInput" type="password" placeholder="••••••" autocomplete="current-password" />
+      <button class="btn btn-primary" style="width:100%;margin-top:14px;" type="submit">Đăng nhập Tài khoản</button>
+    </form>
+
+    <div id="loginErr" class="err hidden"></div>
+  </div>
+
+  <!-- DASHBOARD VIEW -->
+  <div id="dashView" class="hidden">
+    <div class="topbar">
+      <div class="brand">
+        <h1>🛡️ Badminton Pro — Quản Trị Hệ Thống</h1>
+        <span id="authBadge" class="pill info">ADMIN</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-size:13px;color:var(--text);">
+          <input id="autoRefreshChk" type="checkbox" checked /> Tự làm mới (5s)
+        </label>
+        <button id="refreshBtn" class="btn btn-ghost" type="button">↻ Làm mới</button>
+        <a href="/" class="btn btn-ghost" style="text-decoration:none;">🎮 Mở Game</a>
+        <button id="logoutBtn" class="btn btn-danger" type="button">Đăng xuất</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="card">
+        <div class="stat-lbl">Đang Online (WS)</div>
+        <div id="stOnline" class="stat-val" style="color:var(--mint);">0</div>
+      </div>
+      <div class="card">
+        <div class="stat-lbl">Phòng đang mở</div>
+        <div id="stRooms" class="stat-val" style="color:var(--cyan);">0</div>
+      </div>
+      <div class="card">
+        <div class="stat-lbl">Tổng tài khoản</div>
+        <div id="stUsers" class="stat-val" style="color:var(--text);">0</div>
+      </div>
+      <div class="card">
+        <div class="stat-lbl">Đang bị khóa (Ban)</div>
+        <div id="stBanned" class="stat-val" style="color:var(--coral);">0</div>
+      </div>
+    </div>
+
+    <!-- USERS MANAGEMENT -->
+    <div class="card" style="margin-bottom:18px;">
+      <div class="toolbar">
+        <div class="section-title" style="margin:0;">👥 Quản lý Tài khoản Người chơi</div>
+        <input id="searchInput" type="search" placeholder="Tìm theo tên đăng nhập hoặc tên hiển thị..." />
+        <button id="searchBtn" class="btn btn-primary" type="button">Tìm kiếm</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Tài khoản</th>
+              <th>Trạng thái</th>
+              <th>Cấp / MMR</th>
+              <th>Xu</th>
+              <th>Thắng / Thua</th>
+              <th>Đăng nhập cuối</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody">
+            <tr><td colspan="7" class="muted">Đang tải dữ liệu...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- LIVE ONLINE & ROOMS -->
+    <div class="grid-2">
+      <div class="card">
+        <div class="section-title">🟢 Người chơi đang kết nối Online</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Peer</th>
+                <th>Tên / Tài khoản</th>
+                <th>Nền tảng</th>
+                <th>Ping</th>
+                <th>Phòng / Hàng chờ</th>
+              </tr>
+            </thead>
+            <tbody id="peersBody">
+              <tr><td colspan="5" class="muted">Không có ai online.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">🏟️ Phòng PvP đang hoạt động</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Mã phòng</th>
+                <th>Chế độ</th>
+                <th>Chủ phòng</th>
+                <th>Người</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="roomsBody">
+              <tr><td colspan="5" class="muted">Chưa có phòng nào mở.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let timerId = null;
+let searchDebounce = null;
+
+function showToast(msg, isErr = false) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.style.borderColor = isErr ? "var(--coral)" : "var(--mint)";
+  t.style.display = "block";
+  clearTimeout(t._tid);
+  t._tid = setTimeout(() => { t.style.display = "none"; }, 3200);
+}
+
+function getAuthHeaders() {
+  const h = { "Content-Type": "application/json" };
+  const key = sessionStorage.getItem("bp_admin_key");
+  const tok = sessionStorage.getItem("bp_admin_token");
+  if (key) h["X-Admin-Key"] = key;
+  else if (tok) h["Authorization"] = "Bearer " + tok;
+  return h;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { ...getAuthHeaders(), ...(opts.headers || {}) },
+  });
+  let data = {};
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok) {
+    throw new Error(data.detail || ("HTTP " + res.status));
+  }
+  return data;
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+
+function fmtTime(iso) {
+  if (!iso) return "—";
+  try { return new Date(iso).toLocaleString("vi-VN", { hour12: false }); } catch (_) { return iso; }
+}
+
+function showDashboard(label) {
+  $("loginView").classList.add("hidden");
+  $("dashView").classList.remove("hidden");
+  $("authBadge").textContent = label;
+  refreshAll();
+  startAutoRefresh();
+}
+
+function showLogin(errMsg = "") {
+  stopAutoRefresh();
+  $("dashView").classList.add("hidden");
+  $("loginView").classList.remove("hidden");
+  if (errMsg) {
+    $("loginErr").textContent = errMsg;
+    $("loginErr").classList.remove("hidden");
+  } else {
+    $("loginErr").classList.add("hidden");
+  }
+}
+
+function startAutoRefresh() {
+  stopAutoRefresh();
+  timerId = setInterval(() => {
+    if ($("autoRefreshChk").checked && !$("dashView").classList.contains("hidden")) {
+      refreshAll(true);
+    }
+  }, 5000);
+}
+
+function stopAutoRefresh() {
+  if (timerId) { clearInterval(timerId); timerId = null; }
+}
+
+async function refreshAll(silent = false) {
+  try {
+    const q = encodeURIComponent($("searchInput").value.trim());
+    const [onlineData, usersData] = await Promise.all([
+      api("/v1/admin/online"),
+      api(`/v1/admin/users?limit=150&q=${q}`),
+    ]);
+    renderOnline(onlineData);
+    renderUsers(usersData);
+  } catch (err) {
+    if (!silent) showToast("Lỗi: " + err.message, true);
+    if (String(err.message).includes("401") || String(err.message).includes("403") || String(err.message).includes("quyền")) {
+      sessionStorage.removeItem("bp_admin_key");
+      sessionStorage.removeItem("bp_admin_token");
+      showLogin("Phiên quản trị hết hạn hoặc khóa không hợp lệ.");
+    }
+  }
+}
+
+function renderOnline(d) {
+  const peers = d.peers || [];
+  const rooms = d.rooms || [];
+  $("stOnline").textContent = peers.length;
+  $("stRooms").textContent = rooms.length;
+
+  if (!peers.length) {
+    $("peersBody").innerHTML = '<tr><td colspan="5" class="muted">Hiện chưa có người chơi nào kết nối Online.</td></tr>';
+  } else {
+    $("peersBody").innerHTML = peers.map((p) => `
+      <tr>
+        <td>#${p.peer_id}</td>
+        <td><b>${esc(p.name)}</b> ${p.verified ? '<span class="pill">✓ @' + esc(p.username) + '</span>' : '<span class="pill warn">Khách</span>'}</td>
+        <td>${esc(p.platform || "pc")}</td>
+        <td>${p.ping_ms ? p.ping_ms + " ms" : "—"}</td>
+        <td>${p.room_code ? '<span class="pill info">' + esc(p.room_code) + '</span>' : (p.queue_mode ? 'Đang ghép ' + esc(p.queue_mode) : '<span class="muted">Sảnh</span>')}</td>
+      </tr>
+    `).join("");
+  }
+
+  if (!rooms.length) {
+    $("roomsBody").innerHTML = '<tr><td colspan="5" class="muted">Chưa có phòng nào đang mở.</td></tr>';
+  } else {
+    $("roomsBody").innerHTML = rooms.map((r) => `
+      <tr>
+        <td><b>${esc(r.room_code)}</b></td>
+        <td>${esc(r.mode_id)} · ${r.match_points}đ</td>
+        <td>${esc(r.host_name)}</td>
+        <td>${r.players}/${r.max_players}</td>
+        <td>${r.in_match ? '<span class="pill warn">Đang đấu</span>' : '<span class="pill">Đang chờ</span>'}</td>
+      </tr>
+    `).join("");
+  }
+}
+
+function renderUsers(d) {
+  const users = d.users || [];
+  $("stUsers").textContent = d.total ?? users.length;
+  $("stBanned").textContent = users.filter((u) => u.is_banned).length;
+
+  if (!users.length) {
+    $("usersBody").innerHTML = '<tr><td colspan="7" class="muted">Chưa có tài khoản nào phù hợp.</td></tr>';
+    return;
+  }
+  $("usersBody").innerHTML = users.map((u) => {
+    const badges = [];
+    if (u.role === "admin") badges.push('<span class="pill info">ADMIN</span>');
+    if (u.online) badges.push('<span class="pill">ONLINE</span>');
+    if (u.is_banned) badges.push('<span class="pill danger" title="' + esc(u.ban_reason) + '">BANNED</span>');
+    if (u.is_muted) badges.push('<span class="pill warn">MUTED</span>');
+    if (!badges.length) badges.push('<span class="muted">Bình thường</span>');
+
+    const uname = esc(u.username);
+    return `
+      <tr>
+        <td>
+          <b>@${uname}</b>
+          <span class="sub">${esc(u.display_name)}${u.is_banned && u.ban_reason ? " · Lý do: " + esc(u.ban_reason) : ""}</span>
+        </td>
+        <td>${badges.join(" ")}</td>
+        <td>LV.${u.level} · <b>${u.mmr_1v1}</b> MMR</td>
+        <td><b>${Number(u.coins || 0).toLocaleString("vi-VN")}</b> Xu</td>
+        <td><span style="color:var(--mint)">${u.wins}W</span> / <span style="color:var(--coral)">${u.losses}L</span></td>
+        <td class="muted">${fmtTime(u.last_login_at)}</td>
+        <td>
+          <div class="actions">
+            ${u.is_banned
+              ? `<button class="btn btn-mint btn-sm" onclick="toggleBan('${uname}', false)">Mở khóa</button>`
+              : `<button class="btn btn-danger btn-sm" onclick="toggleBan('${uname}', true)">Khóa (Ban)</button>`
+            }
+            ${u.is_muted
+              ? `<button class="btn btn-ghost btn-sm" onclick="toggleMute('${uname}', false)">Bỏ Mute</button>`
+              : `<button class="btn btn-amber btn-sm" onclick="toggleMute('${uname}', true)">Mute</button>`
+            }
+            <button class="btn btn-ghost btn-sm" onclick="adjustCoins('${uname}', ${Number(u.coins || 0)})">±Xu</button>
+            <button class="btn btn-ghost btn-sm" onclick="resetPw('${uname}')">Đặt lại MK</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+window.toggleBan = async (username, ban) => {
+  let reason = "";
+  if (ban) {
+    reason = prompt(`Lý do khóa tài khoản @${username}:`, "Vi phạm quy định");
+    if (reason === null) return;
+  }
+  try {
+    const r = await api(`/v1/admin/users/${encodeURIComponent(username)}/ban`, {
+      method: "POST",
+      body: JSON.stringify({ banned: ban, reason }),
+    });
+    showToast(ban ? `Đã khóa @${username} (đã kick ${r.kicked_sessions || 0} phiên)` : `Đã mở khóa @${username}`);
+    refreshAll();
+  } catch (e) { showToast("Lỗi: " + e.message, true); }
+};
+
+window.toggleMute = async (username, muted) => {
+  try {
+    await api(`/v1/admin/users/${encodeURIComponent(username)}/mute`, {
+      method: "POST",
+      body: JSON.stringify({ muted }),
+    });
+    showToast(muted ? `Đã cấm chat/emote @${username}` : `Đã mở chat/emote @${username}`);
+    refreshAll();
+  } catch (e) { showToast("Lỗi: " + e.message, true); }
+};
+
+window.adjustCoins = async (username, currentCoins) => {
+  const val = prompt(`Nhập số Xu muốn CỘNG/TRỪ cho @${username} (hiện có ${currentCoins} Xu, vd: 500 hoặc -200):`, "500");
+  if (val === null) return;
+  const delta = parseInt(val.trim(), 10);
+  if (Number.isNaN(delta) || delta === 0) { showToast("Số Xu không hợp lệ", true); return; }
+  try {
+    const r = await api(`/v1/admin/users/${encodeURIComponent(username)}/coins`, {
+      method: "POST",
+      body: JSON.stringify({ delta }),
+    });
+    showToast(`@${username} hiện có ${Number(r.coins).toLocaleString("vi-VN")} Xu`);
+    refreshAll();
+  } catch (e) { showToast("Lỗi: " + e.message, true); }
+};
+
+window.resetPw = async (username) => {
+  const pw = prompt(`Nhập mật khẩu MỚI (>= 6 ký tự) cho @${username}:`);
+  if (!pw) return;
+  if (pw.length < 6) { showToast("Mật khẩu phải từ 6 ký tự trở lên", true); return; }
+  try {
+    await api(`/v1/admin/users/${encodeURIComponent(username)}/reset-password`, {
+      method: "POST",
+      body: JSON.stringify({ new_password: pw }),
+    });
+    showToast(`Đã đặt lại mật khẩu & đăng xuất các thiết bị cũ của @${username}`);
+  } catch (e) { showToast("Lỗi: " + e.message, true); }
+};
+
+$("tabKey").onclick = () => {
+  $("tabKey").classList.add("active"); $("tabAcc").classList.remove("active");
+  $("keyForm").classList.remove("hidden"); $("accForm").classList.add("hidden");
+  $("loginErr").classList.add("hidden");
+};
+$("tabAcc").onclick = () => {
+  $("tabAcc").classList.add("active"); $("tabKey").classList.remove("active");
+  $("accForm").classList.remove("hidden"); $("keyForm").classList.add("hidden");
+  $("loginErr").classList.add("hidden");
+};
+
+$("keyForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const key = $("adminKeyInput").value.trim();
+  if (!key) return;
+  sessionStorage.removeItem("bp_admin_token");
+  sessionStorage.setItem("bp_admin_key", key);
+  try {
+    await api("/v1/admin/online");
+    $("adminKeyInput").value = "";
+    showDashboard("ADMIN KEY");
+  } catch (err) {
+    sessionStorage.removeItem("bp_admin_key");
+    showLogin("Khóa Admin không đúng hoặc chưa cấu hình BADMINTON_ADMIN_KEY.");
+  }
+};
+
+$("accForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const username = $("accUserInput").value.trim();
+  const password = $("accPassInput").value;
+  if (!username || !password) return;
+  try {
+    const res = await fetch("/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    });
+    const d = await res.json();
+    if (!res.ok) throw new Error(d.detail || "Đăng nhập thất bại");
+    if (d.profile?.role !== "admin") throw new Error("Tài khoản này không có quyền Admin.");
+    sessionStorage.removeItem("bp_admin_key");
+    sessionStorage.setItem("bp_admin_token", d.access_token);
+    $("accPassInput").value = "";
+    showDashboard("ADMIN @" + d.profile.username);
+  } catch (err) {
+    showLogin(err.message);
+  }
+};
+
+$("logoutBtn").onclick = () => {
+  sessionStorage.removeItem("bp_admin_key");
+  sessionStorage.removeItem("bp_admin_token");
+  showLogin();
+};
+$("refreshBtn").onclick = () => refreshAll();
+$("searchBtn").onclick = () => refreshAll();
+$("searchInput").addEventListener("input", () => {
+  clearTimeout(searchDebounce);
+  searchDebounce = setTimeout(() => refreshAll(true), 280);
+});
+
+(async () => {
+  if (sessionStorage.getItem("bp_admin_key")) {
+    showDashboard("ADMIN KEY");
+  } else if (sessionStorage.getItem("bp_admin_token")) {
+    showDashboard("ADMIN");
+  }
+})();
+</script>
+</body>
+</html>

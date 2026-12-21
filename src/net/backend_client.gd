@@ -1,8 +1,15 @@
 extends Node
 
-# Autoload: BackendClient (FastAPI + PostgreSQL 16 + Redis on :8001)
+# Autoload: BackendClient — Authenticated Account & Cloud Profile API Client
+signal account_banned(reason: String)
+
 var access_token: String = ""
 var last_error: String = ""
+
+
+func _ready() -> void:
+	if UserSettings != null and UserSettings.auth_token != "":
+		access_token = UserSettings.auth_token
 
 
 func is_authenticated() -> bool:
@@ -17,6 +24,59 @@ func authenticate_guest(device_id: String, display_name: String) -> Dictionary:
 	if res["ok"]:
 		access_token = str(res["data"].get("access_token", ""))
 	return res
+
+
+func register_account(username: String, password: String, display_name: String, device_id: String) -> Dictionary:
+	var res := await _request_json(HTTPClient.METHOD_POST, "/v1/auth/register", {
+		"username": username.strip_edges(),
+		"password": password,
+		"display_name": display_name.strip_edges(),
+		"device_id": device_id,
+	}, false)
+	if res["ok"]:
+		access_token = str(res["data"].get("access_token", ""))
+	return res
+
+
+func login_account(username: String, password: String, device_id: String) -> Dictionary:
+	var res := await _request_json(HTTPClient.METHOD_POST, "/v1/auth/login", {
+		"username": username.strip_edges(),
+		"password": password,
+		"device_id": device_id,
+	}, false)
+	if res["ok"]:
+		access_token = str(res["data"].get("access_token", ""))
+	return res
+
+
+func fetch_me() -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_GET, "/v1/auth/me", {}, true)
+
+
+func logout_account(all_devices: bool = false) -> Dictionary:
+	var res := await _request_json(HTTPClient.METHOD_POST, "/v1/auth/logout", {
+		"all_devices": all_devices,
+	}, true)
+	access_token = ""
+	return res
+
+
+func change_password(current_password: String, new_password: String) -> Dictionary:
+	var res := await _request_json(HTTPClient.METHOD_POST, "/v1/auth/change-password", {
+		"current_password": current_password,
+		"new_password": new_password,
+	}, true)
+	if res["ok"]:
+		var new_tok := str(res["data"].get("access_token", ""))
+		if new_tok != "":
+			access_token = new_tok
+	return res
+
+
+func update_display_name(new_name: String) -> Dictionary:
+	return await _request_json(HTTPClient.METHOD_POST, "/v1/auth/profile", {
+		"display_name": new_name.strip_edges(),
+	}, true)
 
 
 func fetch_catalog() -> Dictionary:
@@ -41,7 +101,7 @@ func equip_item(category: String, item_id: String) -> Dictionary:
 	}, true)
 
 
-func report_match(mode_id: String, court_id: String, score_a: int, score_b: int, won: bool, smashes: int, drops: int, duration_sec: int) -> Dictionary:
+func report_match(mode_id: String, court_id: String, score_a: int, score_b: int, won: bool, smashes: int, drops: int, duration_sec: int, match_uid: String = "") -> Dictionary:
 	return await _request_json(HTTPClient.METHOD_POST, "/v1/matches/report", {
 		"mode_id": mode_id,
 		"court_id": court_id,
@@ -51,12 +111,13 @@ func report_match(mode_id: String, court_id: String, score_a: int, score_b: int,
 		"smashes": smashes,
 		"drops": drops,
 		"duration_sec": duration_sec,
+		"match_uid": match_uid,
 	}, true)
 
 
 func _request_json(method: int, path: String, body: Dictionary, auth_required: bool) -> Dictionary:
 	var http := HTTPRequest.new()
-	http.timeout = 4.0
+	http.timeout = 5.0
 	add_child(http)
 
 	var url := UserSettings.api_base_url.trim_suffix("/") + path
@@ -68,7 +129,7 @@ func _request_json(method: int, path: String, body: Dictionary, auth_required: b
 	var err := http.request(url, headers, method, payload)
 	if err != OK:
 		http.queue_free()
-		last_error = "HTTP start error %d" % err
+		last_error = "Không thể kết nối máy chủ (%d)" % err
 		return {"ok": false, "code": 0, "error": last_error, "data": {}}
 
 	var completed: Array = await http.request_completed
@@ -78,7 +139,7 @@ func _request_json(method: int, path: String, body: Dictionary, auth_required: b
 	var status_code: int = completed[1]
 	var raw_bytes: PackedByteArray = completed[3]
 	if result != HTTPRequest.RESULT_SUCCESS:
-		last_error = "Backend unreachable (%d)" % result
+		last_error = "Không thể kết nối tới máy chủ (%d)" % result
 		return {"ok": false, "code": 0, "error": last_error, "data": {}}
 
 	var parsed: Variant = JSON.parse_string(raw_bytes.get_string_from_utf8())
@@ -87,5 +148,7 @@ func _request_json(method: int, path: String, body: Dictionary, auth_required: b
 		last_error = ""
 		return {"ok": true, "code": status_code, "error": "", "data": data}
 
-	last_error = str(data.get("detail", "HTTP %d" % status_code))
+	last_error = str(data.get("detail", "Lỗi HTTP %d" % status_code))
+	if status_code == 403 and last_error.to_lower().contains("khóa"):
+		account_banned.emit(last_error)
 	return {"ok": false, "code": status_code, "error": last_error, "data": data}

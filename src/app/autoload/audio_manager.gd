@@ -138,8 +138,30 @@ const UMPIRE_VOICE_KEYS: Array[String] = [
 	"ump_deuce", "ump_set_point", "ump_match_point", "ump_game_set", "ump_game_match",
 ]
 
+const LAZY_SFX_PATHS: Dictionary = {
+	&"skill_charge": "res://assets/audio/sfx/skill_charge_surge.wav",
+	&"skill_solar_meteor": "res://assets/audio/sfx/skill_impact_meteor.wav",
+	&"skill_aero_cyclone": "res://assets/audio/sfx/skill_impact_cyclone.wav",
+	&"skill_phantom_mirage": "res://assets/audio/sfx/skill_impact_mirage.wav",
+	&"skill_phantom_brake": "res://assets/audio/sfx/skill_phantom_brake.wav",
+	&"skill_dragon_thunder": "res://assets/audio/sfx/skill_impact_thunder.wav",
+	&"skill_glacier_freeze": "res://assets/audio/sfx/skill_impact_glacier.wav",
+	&"skill_plasma_zigzag": "res://assets/audio/sfx/skill_impact_plasma.wav",
+	&"skill_plasma_flip": "res://assets/audio/sfx/skill_plasma_flip.wav",
+	&"skill_sakura_tempest": "res://assets/audio/sfx/skill_impact_sakura.wav",
+	&"skill_venom_cobra": "res://assets/audio/sfx/skill_impact_viper.wav",
+	&"skill_gravity_nova": "res://assets/audio/sfx/skill_impact_nova.wav",
+	&"skill_imperial_phoenix": "res://assets/audio/sfx/skill_impact_phoenix.wav",
+	&"clutch_counter": "res://assets/audio/sfx/clutch_counter.wav",
+	&"christmas_chime": "res://assets/audio/sfx/christmas_chime.wav",
+	&"crowd_win_set": "res://assets/audio/sfx/crowd_cheer_real.ogg",
+	&"crowd_win_match": "res://assets/audio/sfx/crowd_hurray_real.ogg",
+	&"crowd_win_applause": "res://assets/audio/sfx/crowd_win_real.ogg",
+}
+
 var _streams: Dictionary = {}
 var _voices: Dictionary = {}
+var _voice_paths: Dictionary = {}
 var _pool: Array[AudioStreamPlayer] = []
 var _skill_player_a: AudioStreamPlayer
 var _skill_player_b: AudioStreamPlayer
@@ -164,7 +186,8 @@ func _ready() -> void:
 	_setup_audio_buses()
 	apply_volumes()
 
-	# Clean 44.1kHz stereo badminton racket & gameplay SFX
+	# Core low-latency racket, athletic & UI SFX preloaded once at startup;
+	# Hero Ultimate SFX + 77 Umpire/BLV voices are lazy-loaded on first play and cached (cuts cold startup RAM & stall!).
 	_load_sfx(&"clear", "res://assets/audio/sfx/racket_clear.wav")
 	_load_sfx(&"clear_2", "res://assets/audio/sfx/racket_clear_2.wav")
 	_load_sfx(&"drop", "res://assets/audio/sfx/racket_drop.wav")
@@ -175,47 +198,27 @@ func _ready() -> void:
 	_load_sfx(&"serve", "res://assets/audio/sfx/whistle_serve.wav")
 	_load_sfx(&"point", "res://assets/audio/sfx/whistle_point.wav")
 	_load_sfx(&"click", "res://assets/audio/sfx/ui_click.wav")
-
-	# Studio-grade Hero Ultimate Skill (all 10 heroes!) & Athletic Movement SFX!
-	_load_sfx(&"skill_charge", "res://assets/audio/sfx/skill_charge_surge.wav")
-	_load_sfx(&"skill_solar_meteor", "res://assets/audio/sfx/skill_impact_meteor.wav")
-	_load_sfx(&"skill_aero_cyclone", "res://assets/audio/sfx/skill_impact_cyclone.wav")
-	_load_sfx(&"skill_phantom_mirage", "res://assets/audio/sfx/skill_impact_mirage.wav")
-	_load_sfx(&"skill_phantom_brake", "res://assets/audio/sfx/skill_phantom_brake.wav")
-	_load_sfx(&"skill_dragon_thunder", "res://assets/audio/sfx/skill_impact_thunder.wav")
-	_load_sfx(&"skill_glacier_freeze", "res://assets/audio/sfx/skill_impact_glacier.wav")
-	_load_sfx(&"skill_plasma_zigzag", "res://assets/audio/sfx/skill_impact_plasma.wav")
-	_load_sfx(&"skill_plasma_flip", "res://assets/audio/sfx/skill_plasma_flip.wav")
-	_load_sfx(&"skill_sakura_tempest", "res://assets/audio/sfx/skill_impact_sakura.wav")
-	_load_sfx(&"skill_venom_cobra", "res://assets/audio/sfx/skill_impact_viper.wav")
-	_load_sfx(&"skill_gravity_nova", "res://assets/audio/sfx/skill_impact_nova.wav")
-	_load_sfx(&"skill_imperial_phoenix", "res://assets/audio/sfx/skill_impact_phoenix.wav")
 	_load_sfx(&"skill_ready", "res://assets/audio/sfx/skill_ready_chime.wav")
 	_load_sfx(&"perfect_hit", "res://assets/audio/sfx/perfect_hit.wav")
 	_load_sfx(&"jump_whoosh", "res://assets/audio/sfx/jump_whoosh.wav")
 	_load_sfx(&"dash_step", "res://assets/audio/sfx/dash_step.wav")
-	_load_sfx(&"clutch_counter", "res://assets/audio/sfx/clutch_counter.wav")
 	_load_sfx(&"emote_pop", "res://assets/audio/sfx/emote_pop.wav")
 	_load_sfx(&"online_join", "res://assets/audio/sfx/online_join.wav")
-	_load_sfx(&"christmas_chime", "res://assets/audio/sfx/christmas_chime.wav")
 
-	# Live arena crowd recordings (looping Vorbis saves >1.5 MB vs PCM WAV!)
+	# Live arena crowd ambience (looping Vorbis saves >1.5 MB vs PCM WAV!)
 	_load_sfx(&"crowd_ambience", "res://assets/audio/sfx/crowd_ambience.ogg")
 	if _streams.has(&"crowd_ambience") and _streams[&"crowd_ambience"] is AudioStreamOggVorbis:
 		(_streams[&"crowd_ambience"] as AudioStreamOggVorbis).loop = true
-	_load_sfx(&"crowd_win_set", "res://assets/audio/sfx/crowd_cheer_real.ogg")
-	_load_sfx(&"crowd_win_match", "res://assets/audio/sfx/crowd_hurray_real.ogg")
-	_load_sfx(&"crowd_win_applause", "res://assets/audio/sfx/crowd_win_real.ogg")
 
-	# Load 12 BWF Umpire Voices + 65 Dual-Caster Vietnamese Sports Voices!
+	# Index paths for 12 BWF Umpire Voices + 65 Dual-Caster Vietnamese Sports Voices (lazy-loaded on first playback!)
 	for uk: String in UMPIRE_VOICE_KEYS:
-		_load_voice(StringName(uk), "res://assets/audio/voices/%s.ogg" % uk)
+		_voice_paths[StringName(uk)] = "res://assets/audio/voices/%s.ogg" % uk
 	for pool_key: StringName in BLV_POOLS.keys():
 		var arr: Array = BLV_POOLS[pool_key]
 		for entry in arr:
 			var d := entry as Dictionary
 			var vid: StringName = d["id"]
-			_load_voice(vid, "res://assets/audio/voices/%s.ogg" % String(vid))
+			_voice_paths[vid] = "res://assets/audio/voices/%s.ogg" % String(vid)
 
 	for i: int in range(POOL_SIZE):
 		var p := AudioStreamPlayer.new()
@@ -353,19 +356,41 @@ func _load_sfx(id: StringName, path: String) -> void:
 		_streams[id] = load(path)
 
 
-func _load_voice(id: StringName, path: String) -> void:
-	if ResourceLoader.exists(path):
-		_voices[id] = load(path)
+func _get_sfx(id: StringName) -> AudioStream:
+	if _streams.has(id):
+		return _streams[id] as AudioStream
+	if LAZY_SFX_PATHS.has(id):
+		var path := str(LAZY_SFX_PATHS[id])
+		if ResourceLoader.exists(path):
+			var st := load(path) as AudioStream
+			_streams[id] = st
+			return st
+		_streams[id] = null
+	return null
+
+
+func _get_voice(id: StringName) -> AudioStream:
+	if _voices.has(id):
+		return _voices[id] as AudioStream
+	if _voice_paths.has(id):
+		var path := str(_voice_paths[id])
+		if ResourceLoader.exists(path):
+			var st := load(path) as AudioStream
+			_voices[id] = st
+			return st
+		_voices[id] = null
+	return null
 
 
 func play_umpire_voice(id: StringName) -> bool:
 	if not UserSettings.sfx_enabled or not UserSettings.commentary_enabled or _umpire_player == null:
 		return false
-	if not _voices.has(id):
+	var st := _get_voice(id)
+	if st == null:
 		return false
 	if _blv_player != null and _blv_player.playing:
 		_blv_player.volume_db = -9.0
-	_umpire_player.stream = _voices[id]
+	_umpire_player.stream = st
 	_umpire_player.volume_db = 0.8
 	_umpire_player.pitch_scale = 1.0
 	_umpire_player.play()
@@ -413,7 +438,7 @@ func play_commentator_pool(pool_id: StringName, priority: int = 1, cooldown_ms: 
 	if entry.is_empty():
 		return false
 	var vid: StringName = entry["id"]
-	if not _voices.has(vid):
+	if not _voice_paths.has(vid) and not _voices.has(vid):
 		return false
 	var is_f := bool(entry.get("f", false))
 	var hype := bool(entry.get("hype", false))
@@ -431,14 +456,17 @@ func play_commentator_pool(pool_id: StringName, priority: int = 1, cooldown_ms: 
 
 
 func _start_blv_now(id: StringName, priority: int, is_female: bool, subtitle: String, hype: bool) -> bool:
-	if _blv_player == null or not _voices.has(id):
+	if _blv_player == null:
+		return false
+	var st := _get_voice(id)
+	if st == null:
 		return false
 	_blv_cur_priority = priority
 	_blv_last_msec = Time.get_ticks_msec()
 	_recent_voice_ids.append(id)
 	if _recent_voice_ids.size() > 10:
 		_recent_voice_ids.pop_front()
-	_blv_player.stream = _voices[id]
+	_blv_player.stream = st
 	_blv_player.volume_db = 1.2
 	_blv_player.pitch_scale = _rng.randf_range(0.985, 1.02)
 	_blv_player.play()
@@ -560,51 +588,46 @@ func play_skill_ready() -> void:
 func play_clutch_counter() -> void:
 	if not UserSettings.sfx_enabled:
 		return
-	if _streams.has(&"clutch_counter"):
-		play(&"clutch_counter", -1.0, 1.0)
+	play(&"clutch_counter", -1.0, 1.0)
 
 
 func play_phantom_brake() -> void:
 	if not UserSettings.sfx_enabled:
 		return
-	if _streams.has(&"skill_phantom_brake"):
-		play(&"skill_phantom_brake", -1.2, 1.0)
+	play(&"skill_phantom_brake", -1.2, 1.0)
 
 
 func play_plasma_flip() -> void:
 	if not UserSettings.sfx_enabled:
 		return
-	if _streams.has(&"skill_plasma_flip"):
-		play(&"skill_plasma_flip", -1.0, 1.0)
+	play(&"skill_plasma_flip", -1.0, 1.0)
 
 
 func play_emote() -> void:
 	if not UserSettings.sfx_enabled:
 		return
-	if _streams.has(&"emote_pop"):
-		play(&"emote_pop", -4.5, _rng.randf_range(0.95, 1.08))
+	play(&"emote_pop", -4.5, _rng.randf_range(0.95, 1.08))
 
 
 func play_online_join() -> void:
 	if not UserSettings.sfx_enabled:
 		return
-	if _streams.has(&"online_join"):
-		play(&"online_join", -3.0, 1.0)
+	play(&"online_join", -3.0, 1.0)
 
 
 func play_christmas_chime() -> void:
 	if not UserSettings.sfx_enabled:
 		return
-	if _streams.has(&"christmas_chime"):
-		play(&"christmas_chime", -5.5, 1.0)
+	play(&"christmas_chime", -5.5, 1.0)
 
 
 func play_skill_charge() -> void:
 	if not UserSettings.sfx_enabled or _skill_player_a == null:
 		return
 	set_cinematic_duck(true)
-	if _streams.has(&"skill_charge"):
-		_skill_player_a.stream = _streams[&"skill_charge"]
+	var st := _get_sfx(&"skill_charge")
+	if st != null:
+		_skill_player_a.stream = st
 		_skill_player_a.volume_db = 1.0
 		_skill_player_a.pitch_scale = 1.0
 		_skill_player_a.play()
@@ -614,28 +637,29 @@ func play_skill_impact(skill_id: StringName = &"solar_meteor") -> void:
 	if not UserSettings.sfx_enabled or _skill_player_b == null:
 		return
 	var sid := StringName("skill_" + String(skill_id))
-	if not _streams.has(sid):
-		sid = &"skill_solar_meteor"
-	if _streams.has(sid):
-		_skill_player_b.stream = _streams[sid]
+	var st := _get_sfx(sid)
+	if st == null:
+		st = _get_sfx(&"skill_solar_meteor")
+	if st != null:
+		_skill_player_b.stream = st
 		_skill_player_b.volume_db = 1.8
 		_skill_player_b.pitch_scale = 1.0
 		_skill_player_b.play()
-	if _streams.has(&"jump_smash"):
-		play(&"jump_smash", -1.5, 1.02)
+	play(&"jump_smash", -1.5, 1.02)
 
 
 func play_victory_cheer(is_match_win: bool) -> void:
 	if not UserSettings.sfx_enabled or _crowd_cheer_player == null:
 		return
 	var id: StringName = &"crowd_win_match" if is_match_win else &"crowd_win_set"
-	if not _streams.has(id):
-		id = &"crowd_win_applause"
-	if not _streams.has(id):
+	var st := _get_sfx(id)
+	if st == null:
+		st = _get_sfx(&"crowd_win_applause")
+	if st == null:
 		return
 	if _cheer_tween != null:
 		_cheer_tween.kill()
-	_crowd_cheer_player.stream = _streams[id]
+	_crowd_cheer_player.stream = st
 	_crowd_cheer_player.volume_db = -5.0 if is_match_win else -7.5
 	_crowd_cheer_player.pitch_scale = 1.0
 	_crowd_cheer_player.play()
@@ -647,11 +671,14 @@ func play_victory_cheer(is_match_win: bool) -> void:
 
 
 func play(id: StringName, volume_db: float = 0.0, pitch: float = 1.0) -> void:
-	if not UserSettings.sfx_enabled or not _streams.has(id) or _pool.is_empty():
+	if not UserSettings.sfx_enabled or _pool.is_empty():
+		return
+	var st := _get_sfx(id)
+	if st == null:
 		return
 	var p := _pool[_next_idx]
 	_next_idx = (_next_idx + 1) % _pool.size()
-	p.stream = _streams[id]
+	p.stream = st
 	p.volume_db = volume_db
 	p.pitch_scale = pitch
 	p.play()

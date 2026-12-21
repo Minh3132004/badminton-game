@@ -26,6 +26,11 @@ var dash_mode: String = "double_tap"   # "shift" | "double_tap"
 var api_base_url: String = "http://127.0.0.1:8765"
 var online_relay_url: String = "ws://127.0.0.1:8765/ws"
 var device_id: String = ""
+var auth_token: String = ""
+var account_username: String = ""
+var account_id: String = ""
+var account_role: String = "player"
+var is_logged_in: bool = false
 
 
 func _ready() -> void:
@@ -170,6 +175,11 @@ func load_settings() -> void:
 	var dm := str(cfg.get_value("prefs", "dash_mode", "double_tap"))
 	dash_mode = dm if dm in ["shift", "double_tap"] else "double_tap"
 	device_id = str(cfg.get_value("auth", "device_id", ""))
+	auth_token = str(cfg.get_value("auth", "auth_token", ""))
+	account_username = str(cfg.get_value("auth", "account_username", ""))
+	account_id = str(cfg.get_value("auth", "account_id", ""))
+	account_role = str(cfg.get_value("auth", "account_role", "player"))
+	is_logged_in = bool(cfg.get_value("auth", "is_logged_in", false)) and auth_token != "" and account_username != ""
 
 	# Smart Auto-Heal:
 	# - If external online_server.txt or a fresh baked default URL changed (e.g. new release/tunnel), adopt it automatically!
@@ -210,5 +220,28 @@ func save_settings() -> void:
 	cfg.set_value("net", "online_relay_url", online_relay_url)
 	cfg.set_value("net", "last_default_relay_url", get_default_relay_url())
 	cfg.set_value("auth", "device_id", device_id)
+	cfg.set_value("auth", "auth_token", auth_token)
+	cfg.set_value("auth", "account_username", account_username)
+	cfg.set_value("auth", "account_id", account_id)
+	cfg.set_value("auth", "account_role", account_role)
+	cfg.set_value("auth", "is_logged_in", is_logged_in)
 	cfg.save(SETTINGS_PATH)
 	settings_changed.emit()
+
+
+func set_auth_session(token: String, username: String, acc_id: String, role: String = "player") -> void:
+	auth_token = token
+	account_username = username
+	account_id = acc_id
+	account_role = role
+	is_logged_in = token != "" and username != ""
+	save_settings()
+
+
+func clear_auth_session() -> void:
+	auth_token = ""
+	account_username = ""
+	account_id = ""
+	account_role = "player"
+	is_logged_in = false
+	save_settings()

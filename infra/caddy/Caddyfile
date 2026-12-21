@@ -3,12 +3,41 @@
 }
 
 badminton.adora.io.vn {
-	# Direct HTTPS + HTTP/3 + 60Hz WebSocket + streaming BadmintonPro.exe downloads (zero buffering!)
-	reverse_proxy badminton-server:8080 {
-		flush_interval -1
-		header_up Host {host}
-		header_up X-Real-IP {remote_host}
-		header_up X-Forwarded-For {remote_host}
-		header_up X-Forwarded-Proto {scheme}
+	# Required by Godot 4 HTML5/WASM exports (SharedArrayBuffer)
+	header {
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
+	}
+
+	# 1. Serve large release installers directly from Caddy (zero Python CPU / memory overhead!)
+	handle_path /download/* {
+		root * /srv/releases
+		header Cache-Control "no-cache"
+		file_server
+	}
+
+	# 2. Proxy dynamic API, 60Hz WebSocket Relay, Admin Dashboard, Download Portal HTML & portal assets to Python backend
+	@backend path /ws /health /admin /v1/* /download /portal-assets/* /index.service.worker.js
+	handle @backend {
+		reverse_proxy badminton-server:8080 {
+			flush_interval -1
+			header_up Host {host}
+			header_up X-Real-IP {remote_host}
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# 3. Serve HTML5 Web Game directly from Caddy with precompressed Brotli/GZip + ETag conditional caching!
+	handle {
+		root * /srv/dist/web
+		encode zstd gzip
+		@html_or_pck path / /index.html /index.js /index.pck /index.wasm
+		header @html_or_pck Cache-Control "no-cache"
+		@icons path *.png *.svg *.ico
+		header @icons Cache-Control "public, max-age=86400"
+		file_server {
+			precompressed br gzip
+		}
 	}
 }

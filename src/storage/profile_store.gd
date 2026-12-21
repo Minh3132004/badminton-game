@@ -1,8 +1,10 @@
 extends Node
 
-# Autoload: ProfileStore — backed by PostgreSQL 16 via FastAPI (:8001), with seamless local offline persistence & Achievements!
+# Autoload: ProfileStore — Account-Authenticated Cloud Profile + Seamless Offline Fallback & Achievements!
 signal profile_updated
 signal status_changed(status_text: String, online: bool)
+signal auth_state_changed(is_logged_in: bool, username: String)
+signal account_banned_notice(reason: String)
 signal achievement_unlocked(ach: Dictionary)
 
 const OFFLINE_SAVE_PATH := "user://badminton_offline_profile.json"
@@ -33,8 +35,14 @@ static func get_rank_tier(mmr: int) -> Dictionary:
 		return {"name": "BẠC", "badge": "🥈 BẠC", "color": Color(0.84, 0.90, 0.96)}
 	return {"name": "ĐỒNG", "badge": "🥉 ĐỒNG", "color": Color(0.90, 0.58, 0.34)}
 
+
 var is_online: bool = false
-var connection_status: String = "CONNECTING TO POSTGRESQL..."
+var is_logged_in: bool = false
+var username: String = ""
+var account_id: String = ""
+var account_role: String = "player"
+var connection_status: String = "CONNECTING TO CLOUD..."
+
 var data: Dictionary = {
 	"player_id": "",
 	"display_name": "YunaPlayer",
@@ -63,12 +71,36 @@ var data: Dictionary = {
 var _match_smashes: int = 0
 var _match_drops: int = 0
 var _match_start_unix: int = 0
+var _match_uid: String = ""
 
 
 func _ready() -> void:
 	_load_offline_profile()
 	_ensure_expanded_defaults()
+	if UserSettings.is_logged_in and UserSettings.auth_token != "":
+		is_logged_in = true
+		username = UserSettings.account_username
+		account_id = UserSettings.account_id
+		account_role = UserSettings.account_role
+		BackendClient.access_token = UserSettings.auth_token
+	BackendClient.account_banned.connect(_on_backend_banned)
 	call_deferred("sync_from_server")
+
+
+func _on_backend_banned(reason: String) -> void:
+	_clear_local_auth()
+	account_banned_notice.emit(reason)
+
+
+func _clear_local_auth() -> void:
+	is_logged_in = false
+	username = ""
+	account_id = ""
+	account_role = "player"
+	BackendClient.access_token = ""
+	UserSettings.clear_auth_session()
+	auth_state_changed.emit(false, "")
+	profile_updated.emit()
 
 
 func _ensure_expanded_defaults() -> void:
@@ -80,7 +112,6 @@ func _ensure_expanded_defaults() -> void:
 	if not stats.has("peak_speed_kmh"):
 		stats["peak_speed_kmh"] = 0
 	data["stats"] = stats
-	# Guarantee all 10 Heroes & 5 Arenas are immediately playable offline while preserving earned coins/stats!
 	var unlocked: Dictionary = data.get("unlocked", {})
 	var o_list: Array = unlocked.get("outfits", [])
 	for oid: String in HeroSkillDB.HERO_ORDER:
@@ -92,7 +123,6 @@ func _ensure_expanded_defaults() -> void:
 		if not c_list.has(cid):
 			c_list.append(cid)
 	unlocked["courts"] = c_list
-	# One-time Winter Concert Edition showcase: auto-equip Christmas Concert Dome on first v2.4 boot!
 	if not bool(data.get("xmas_concert_featured_v24", false)):
 		data["xmas_concert_featured_v24"] = true
 		var eq_c: Dictionary = data.get("equipped", {})
@@ -132,22 +162,138 @@ func _save_offline_profile() -> void:
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp_path), ProjectSettings.globalize_path(OFFLINE_SAVE_PATH))
 
 
+func _apply_server_profile(srv: Dictionary, authoritative: bool) -> void:
+	if srv.is_empty():
+		return
+	data["player_id"] = str(srv.get("player_id", data.get("player_id", "")))
+	if authoritative:
+		var dn := str(srv.get("display_name", "")).strip_edges()
+		if dn != "":
+			data["display_name"] = dn
+		data["level"] = int(srv.get("level", data.get("level", 1)))
+		data["xp"] = int(srv.get("xp", data.get("xp", 0)))
+		data["coins"] = int(srv.get("coins", data.get("coins", 1500)))
+		data["mmr"] = int(srv.get("mmr", data.get("mmr", 1000)))
+		if srv.has("equipped") and srv["equipped"] is Dictionary:
+			data["equipped"] = (srv["equipped"] as Dictionary).duplicate(true)
+		if srv.has("unlocked") and srv["unlocked"] is Dictionary:
+			data["unlocked"] = (srv["unlocked"] as Dictionary).duplicate(true)
+		if srv.has("stats") and srv["stats"] is Dictionary:
+			var local_s: Dictionary = data.get("stats", {})
+			var srv_s: Dictionary = srv["stats"] as Dictionary
+			for k: String in ["matches_played", "wins", "losses", "smashes", "drops"]:
+				local_s[k] = int(srv_s.get(k, local_s.get(k, 0)))
+			local_s["trophies"] = maxi(int(local_s.get("trophies", 0)), int(srv_s.get("trophies", 0)))
+			local_s["peak_speed_kmh"] = maxi(int(local_s.get("peak_speed_kmh", 0)), int(srv_s.get("peak_speed_kmh", 0)))
+			data["stats"] = local_s
+	else:
+		if int(srv.get("mmr", 1000)) > int(data.get("mmr", 1000)):
+			data["mmr"] = int(srv["mmr"])
+	_ensure_expanded_defaults()
+	_save_offline_profile()
+
+
+func _notify_online_auth_refresh() -> void:
+	var om := get_node_or_null("/root/OnlineManager")
+	if om != null and om.has_method("refresh_cloud_identity"):
+		om.refresh_cloud_identity()
+
+
 func sync_from_server() -> void:
 	_set_status("CONNECTING TO CLOUD...", false)
+	if UserSettings.is_logged_in and UserSettings.auth_token != "":
+		BackendClient.access_token = UserSettings.auth_token
+		var me_res := await BackendClient.fetch_me()
+		if me_res["ok"]:
+			var acc: Variant = me_res["data"].get("account", null)
+			if acc is Dictionary:
+				var ad := acc as Dictionary
+				is_logged_in = true
+				username = str(ad.get("username", UserSettings.account_username))
+				account_id = str(ad.get("id", UserSettings.account_id))
+				account_role = str(ad.get("role", "player"))
+				UserSettings.set_auth_session(BackendClient.access_token, username, account_id, account_role)
+			_apply_server_profile(me_res["data"].get("profile", {}) as Dictionary, true)
+			_set_status("ONLINE · @" + username, true)
+			auth_state_changed.emit(is_logged_in, username)
+			profile_updated.emit()
+			_notify_online_auth_refresh()
+			return
+		elif int(me_res.get("code", 0)) in [401, 403]:
+			_clear_local_auth()
+		else:
+			# Network unreachable: keep cached logged-in info offline!
+			_set_status("OFFLINE (Chế độ lưu máy)", false)
+			profile_updated.emit()
+			return
+
 	var auth_res := await BackendClient.authenticate_guest(UserSettings.device_id, str(data.get("display_name", "YunaPlayer")))
 	if auth_res["ok"]:
-		var srv_profile: Dictionary = auth_res["data"].get("profile", {})
-		# Preserve higher local progression & merge smoothly with Cloud MMR/Leaderboard!
-		data["player_id"] = str(srv_profile.get("player_id", data.get("player_id", "")))
-		if int(srv_profile.get("mmr", 1000)) > int(data.get("mmr", 1000)):
-			data["mmr"] = int(srv_profile["mmr"])
-		_ensure_expanded_defaults()
-		_save_offline_profile()
-		_set_status("ONLINE CLOUD SYNC", true)
+		_apply_server_profile(auth_res["data"].get("profile", {}) as Dictionary, false)
+		_set_status("ONLINE (Khách)", true)
 		profile_updated.emit()
+		_notify_online_auth_refresh()
 	else:
 		_set_status("OFFLINE (Chế độ lưu máy)", false)
 		profile_updated.emit()
+
+
+func register_account(uname: String, password: String, display_name: String) -> Dictionary:
+	var res := await BackendClient.register_account(uname, password, display_name, UserSettings.device_id)
+	if not res["ok"]:
+		return {"ok": false, "error": str(res.get("error", "Đăng ký thất bại"))}
+	var d: Dictionary = res["data"]
+	var acc: Dictionary = d.get("account", {}) as Dictionary
+	var tok := str(d.get("access_token", ""))
+	is_logged_in = true
+	username = str(acc.get("username", uname))
+	account_id = str(acc.get("id", ""))
+	account_role = str(acc.get("role", "player"))
+	UserSettings.set_auth_session(tok, username, account_id, account_role)
+	_apply_server_profile(d.get("profile", {}) as Dictionary, true)
+	_set_status("ONLINE · @" + username, true)
+	auth_state_changed.emit(true, username)
+	profile_updated.emit()
+	_notify_online_auth_refresh()
+	return {"ok": true, "error": ""}
+
+
+func login_account(uname: String, password: String) -> Dictionary:
+	var res := await BackendClient.login_account(uname, password, UserSettings.device_id)
+	if not res["ok"]:
+		return {"ok": false, "error": str(res.get("error", "Đăng nhập thất bại"))}
+	var d: Dictionary = res["data"]
+	var acc: Dictionary = d.get("account", {}) as Dictionary
+	var tok := str(d.get("access_token", ""))
+	is_logged_in = true
+	username = str(acc.get("username", uname))
+	account_id = str(acc.get("id", ""))
+	account_role = str(acc.get("role", "player"))
+	UserSettings.set_auth_session(tok, username, account_id, account_role)
+	_apply_server_profile(d.get("profile", {}) as Dictionary, true)
+	_set_status("ONLINE · @" + username, true)
+	auth_state_changed.emit(true, username)
+	profile_updated.emit()
+	_notify_online_auth_refresh()
+	return {"ok": true, "error": ""}
+
+
+func logout_account(all_devices: bool = false) -> void:
+	if is_online and is_logged_in:
+		await BackendClient.logout_account(all_devices)
+	_clear_local_auth()
+	await sync_from_server()
+
+
+func change_password(current_pw: String, new_pw: String) -> Dictionary:
+	var res := await BackendClient.change_password(current_pw, new_pw)
+	if not res["ok"]:
+		return {"ok": false, "error": str(res.get("error", "Đổi mật khẩu thất bại"))}
+	var new_tok := str(res["data"].get("access_token", ""))
+	if new_tok != "":
+		UserSettings.set_auth_session(new_tok, username, account_id, account_role)
+		_notify_online_auth_refresh()
+	return {"ok": true, "error": ""}
 
 
 func _set_status(text: String, online: bool) -> void:
@@ -174,7 +320,6 @@ func owns_item(category: String, item_id: String) -> bool:
 
 
 func unlock_and_equip(category: String, item_id: String, price: int) -> void:
-	# Always apply immediately & synchronously so Lobby Hero Switcher & Online Loadout Sync NEVER lag by 1 click!
 	var was_owned := owns_item(category, item_id)
 	var unlocked: Dictionary = data.get("unlocked", {})
 	var list: Array = unlocked.get(category, [])
@@ -204,10 +349,20 @@ func unlock_and_equip(category: String, item_id: String, price: int) -> void:
 
 
 func _sync_locker_to_backend(category: String, item_id: String, was_owned: bool) -> void:
+	var res: Dictionary
 	if was_owned:
-		await BackendClient.equip_item(category, item_id)
+		res = await BackendClient.equip_item(category, item_id)
 	else:
-		await BackendClient.purchase_item(category, item_id)
+		res = await BackendClient.purchase_item(category, item_id)
+	if res["ok"] and res["data"] is Dictionary:
+		var srv := res["data"] as Dictionary
+		if srv.has("coins"):
+			data["coins"] = int(srv["coins"])
+		if srv.has("unlocked") and srv["unlocked"] is Dictionary:
+			data["unlocked"] = (srv["unlocked"] as Dictionary).duplicate(true)
+			_ensure_expanded_defaults()
+		_save_offline_profile()
+		profile_updated.emit()
 
 
 func unlock_achievement(ach_id: String) -> bool:
@@ -248,7 +403,10 @@ func set_display_name(new_name: String) -> void:
 	if om != null and om.has_method("sync_profile_name"):
 		om.sync_profile_name(clean)
 	if is_online:
-		BackendClient.authenticate_guest(UserSettings.device_id, clean)
+		if is_logged_in:
+			BackendClient.update_display_name(clean)
+		else:
+			BackendClient.authenticate_guest(UserSettings.device_id, clean)
 
 
 func record_peak_speed(kmh: int) -> void:
@@ -277,6 +435,7 @@ func reset_match_telemetry() -> void:
 	_match_smashes = 0
 	_match_drops = 0
 	_match_start_unix = int(Time.get_unix_time_from_system())
+	_match_uid = "m-%d-%06x" % [_match_start_unix, randi() & 0xFFFFFF]
 
 
 func record_shot(kind: StringName) -> void:
@@ -299,19 +458,19 @@ func record_match_result(mode_id: String, court_id: String, score_a: int, score_
 		unlock_achievement("first_win")
 	if is_online:
 		var dur := maxi(1, int(Time.get_unix_time_from_system()) - _match_start_unix)
-		var res := await BackendClient.report_match(mode_id, court_id, score_a, score_b, won, _match_smashes, _match_drops, dur)
+		var res := await BackendClient.report_match(mode_id, court_id, score_a, score_b, won, _match_smashes, _match_drops, dur, _match_uid)
 		if res["ok"] and res["data"] is Dictionary:
-			# Merge server progression WITHOUT wiping local equipped hero/racket/court, custom name, unlocked items, trophies, or achievements!
 			var srv := res["data"] as Dictionary
-			data["level"] = maxi(int(data.get("level", 1)), int(srv.get("level", 1)))
-			data["xp"] = maxi(int(data.get("xp", 0)), int(srv.get("xp", 0)))
-			data["coins"] = maxi(int(data.get("coins", 0)), int(srv.get("coins", 0)))
+			# Server is authoritative for coins/xp/level/mmr when online (fixes coin rollback after purchases!)
+			data["level"] = int(srv.get("level", data.get("level", 1)))
+			data["xp"] = int(srv.get("xp", data.get("xp", 0)))
+			data["coins"] = int(srv.get("coins", data.get("coins", 0)))
 			data["mmr"] = int(srv.get("mmr", data.get("mmr", 1000)))
 			var local_stats: Dictionary = data.get("stats", {})
 			var srv_stats: Dictionary = srv.get("stats", {}) if srv.get("stats", {}) is Dictionary else {}
-			local_stats["matches_played"] = maxi(int(local_stats.get("matches_played", 0)) + 1, int(srv_stats.get("matches_played", 0)))
-			local_stats["wins"] = maxi(int(local_stats.get("wins", 0)) + (1 if won else 0), int(srv_stats.get("wins", 0)))
-			local_stats["losses"] = maxi(int(local_stats.get("losses", 0)) + (0 if won else 1), int(srv_stats.get("losses", 0)))
+			local_stats["matches_played"] = int(srv_stats.get("matches_played", int(local_stats.get("matches_played", 0)) + 1))
+			local_stats["wins"] = int(srv_stats.get("wins", int(local_stats.get("wins", 0)) + (1 if won else 0)))
+			local_stats["losses"] = int(srv_stats.get("losses", int(local_stats.get("losses", 0)) + (0 if won else 1)))
 			local_stats["smashes"] = maxi(int(local_stats.get("smashes", 0)), int(srv_stats.get("smashes", 0)))
 			local_stats["drops"] = maxi(int(local_stats.get("drops", 0)), int(srv_stats.get("drops", 0)))
 			data["stats"] = local_stats

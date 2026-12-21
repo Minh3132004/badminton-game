@@ -14,6 +14,9 @@ var _world_env: WorldEnvironment
 var _sun: DirectionalLight3D
 var _mode: StringName = &"title"
 var _time: float = 0.0
+var _loaded_court_id: String = ""
+var _loaded_outfit_id: String = ""
+var _loaded_racket_id: String = ""
 
 
 func _ready() -> void:
@@ -29,7 +32,27 @@ func _ready() -> void:
 	_camera.fov = 44.0
 	_camera.current = true
 	add_child(_camera)
+	UserSettings.settings_changed.connect(_on_settings_changed)
 	refresh_loadout()
+	_on_settings_changed()
+
+
+func _exit_tree() -> void:
+	if UserSettings.settings_changed.is_connected(_on_settings_changed):
+		UserSettings.settings_changed.disconnect(_on_settings_changed)
+
+
+func _on_settings_changed() -> void:
+	var smooth := UserSettings.is_smooth_graphics()
+	if _court != null:
+		_court.set_smooth_quality(smooth)
+	if _world_env != null and _world_env.environment != null:
+		_world_env.environment.glow_bloom = 0.10 if smooth else 0.16
+	if _sun != null:
+		_sun.shadow_enabled = not smooth
+	var vp := get_viewport()
+	if vp is SubViewport:
+		(vp as SubViewport).msaa_3d = Viewport.MSAA_DISABLED if smooth else Viewport.MSAA_2X
 
 
 func set_framing(mode: StringName) -> void:
@@ -61,26 +84,37 @@ func _snap_framing() -> void:
 
 
 func refresh_loadout() -> void:
-	var mode_data := CatalogDB.build_mode_data(&"1v1")
-	var court_cfg := CatalogDB.get_court(ProfileStore.get_equipped_court_id())
-	var racket_cfg := CatalogDB.get_racket(ProfileStore.get_equipped_racket_id())
-	var outfit_cfg := CatalogDB.get_outfit(ProfileStore.get_equipped_outfit_id())
+	var court_id := ProfileStore.get_equipped_court_id()
+	var racket_id := ProfileStore.get_equipped_racket_id()
+	var outfit_id := ProfileStore.get_equipped_outfit_id()
+	var racket_cfg := CatalogDB.get_racket(racket_id)
 
-	_apply_sky(str(court_cfg.get("id", "christmas_concert")), court_cfg)
-	_court.rebuild(mode_data, court_cfg, CatalogDB.physics)
-	_court.set_smooth_quality(UserSettings.is_smooth_graphics())
-	if str(court_cfg.get("id", "")) == "christmas_concert":
-		_court.update_jumbotron(20, 26, "WINTER CHRISTMAS CONCERT", "★ MERRY CHRISTMAS ★", Color(1.0, 0.84, 0.28))
+	if court_id != _loaded_court_id:
+		_loaded_court_id = court_id
+		var mode_data := CatalogDB.build_mode_data(&"1v1")
+		var court_cfg := CatalogDB.get_court(court_id)
+		_apply_sky(str(court_cfg.get("id", "christmas_concert")), court_cfg)
+		_court.rebuild(mode_data, court_cfg, CatalogDB.physics)
+		_court.set_smooth_quality(UserSettings.is_smooth_graphics())
+		if str(court_cfg.get("id", "")) == "christmas_concert":
+			_court.update_jumbotron(20, 26, "WINTER CHRISTMAS CONCERT", "★ MERRY CHRISTMAS ★", Color(1.0, 0.84, 0.28))
+
 	_shuttle.apply_trail_color(racket_cfg)
 
-	if _hero != null:
-		_hero.queue_free()
-	_hero = PLAYER_SCENE.instantiate() as PlayerUnit
-	add_child(_hero)
-	_hero.setup(0, 0, 0, false, CatalogDB.physics, outfit_cfg, racket_cfg)
-	var sk := _hero.get_hero_skill_cfg()
-	_hero.set_aura_state(0.32, sk["primary_color"] as Color)
+	if _hero == null or outfit_id != _loaded_outfit_id or racket_id != _loaded_racket_id:
+		_loaded_outfit_id = outfit_id
+		_loaded_racket_id = racket_id
+		var outfit_cfg := CatalogDB.get_outfit(outfit_id)
+		if _hero != null:
+			_hero.queue_free()
+		_hero = PLAYER_SCENE.instantiate() as PlayerUnit
+		add_child(_hero)
+		_hero.setup(0, 0, 0, false, CatalogDB.physics, outfit_cfg, racket_cfg)
+		var sk := _hero.get_hero_skill_cfg()
+		_hero.set_aura_state(0.32, sk["primary_color"] as Color)
 	_snap_framing()
+	if _hero != null and _shuttle != null:
+		_shuttle.hold_at(_hero.position + Vector3(0.56, 1.12, 0.10))
 
 
 func _setup_env() -> void:
@@ -180,7 +214,7 @@ func _process(delta: float) -> void:
 			_hero.rotation.y = PI - 0.24 + sin(_time * 0.55) * 0.16
 
 		var sp := _hero.position + Vector3(0.56, 1.12 + absf(sin(_time * 3.0)) * 0.26, 0.10)
-		_shuttle.hold_at(sp)
+		_shuttle.position = sp
 		_shuttle.rotate_y(delta * 1.8)
 		if _court != null:
 			_court.step_arena(delta, sp, 1)

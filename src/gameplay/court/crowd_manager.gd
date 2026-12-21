@@ -83,11 +83,18 @@ var _mm_feet: MultiMesh
 var _mm_hairs: Array[MultiMesh] = []
 var _mm_props: MultiMesh
 var _head_mat: ShaderMaterial
+var _outlined_mats: Array[ShaderMaterial] = []
+var _outline_passes: Array[ShaderMaterial] = []
 var _head_xforms: Array[Transform3D] = []
 var _hand_r_xforms: Array[Transform3D] = []
 var _hand_l_xforms: Array[Transform3D] = []
+var _feet_initialized: bool = false
+var _feet_lifted: PackedByteArray = PackedByteArray()
 var _crowd_step_accum: float = 0.0
-var smooth_mode: bool = false
+var smooth_mode: bool = false:
+	set(v):
+		smooth_mode = v
+		_apply_outline_mode()
 var _far_sign: float = -1.0
 
 # Confetti celebration MultiMesh (96 colorful fluttering comic strips!)
@@ -129,6 +136,9 @@ func build_for_court(mode: MatchModeData, court_cfg: Dictionary, viewer_team: in
 	_prop_indices = PackedInt32Array()
 	_hair_indices = [[], [], []]
 	_mm_hairs.clear()
+	_outlined_mats.clear()
+	_outline_passes.clear()
+	_feet_initialized = false
 
 	var cid := str(court_cfg.get("id", "indoor_maple"))
 	_is_christmas_concert = cid == "christmas_concert"
@@ -146,8 +156,11 @@ func build_for_court(mode: MatchModeData, court_cfg: Dictionary, viewer_team: in
 	_head_xforms.resize(_count)
 	_hand_r_xforms.resize(_count)
 	_hand_l_xforms.resize(_count)
+	_feet_lifted.resize(_count)
+	_feet_lifted.fill(0)
 	_crowd_step_accum = 1.0
 	_build_multimeshes()
+	_apply_outline_mode()
 	_build_confetti_system()
 	step_crowd(0.016, Vector3(0.0, 1.5, 0.0), 0)
 
@@ -281,19 +294,28 @@ func _populate_beach_crowd(hw: float, hl: float) -> void:
 				z_cur += _rng.randf_range(1.15, 1.45)
 
 
-func _make_crowd_mat(draw_face: bool, outline_w: float) -> ShaderMaterial:
-	var outline := ShaderMaterial.new()
-	outline.shader = INK_OUTLINE_SHADER
-	outline.set_shader_parameter("outline_color", Color(0.075, 0.082, 0.115, 1.0))
-	outline.set_shader_parameter("outline_width", outline_w)
+func _apply_outline_mode() -> void:
+	for i: int in range(_outlined_mats.size()):
+		var m := _outlined_mats[i]
+		if m != null:
+			m.next_pass = null if smooth_mode else _outline_passes[i]
 
+
+func _make_crowd_mat(draw_face: bool, outline_w: float, with_outline: bool = true) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = CROWD_SHADER
 	mat.set_shader_parameter("albedo_color", Color(1.0, 1.0, 1.0, 1.0))
 	mat.set_shader_parameter("shadow_tint", Color(0.76, 0.74, 0.85, 1.0))
 	mat.set_shader_parameter("draw_face", draw_face)
 	mat.set_shader_parameter("cheer_open", 0.35)
-	mat.next_pass = outline
+	if with_outline:
+		var outline := ShaderMaterial.new()
+		outline.shader = INK_OUTLINE_SHADER
+		outline.set_shader_parameter("outline_color", Color(0.075, 0.082, 0.115, 1.0))
+		outline.set_shader_parameter("outline_width", outline_w)
+		mat.next_pass = null if smooth_mode else outline
+		_outlined_mats.append(mat)
+		_outline_passes.append(outline)
 	return mat
 
 
@@ -399,25 +421,25 @@ func _build_multimeshes() -> void:
 	torso_mesh.rings = 4
 	_mm_torsos = _create_mm_node(torso_mesh, _count, _make_crowd_mat(false, 0.018), "CrowdTorsos")
 
-	# 3. Floating Chibi Hands (2 per spectator: left & right!)
+	# 3. Floating Chibi Hands (2 per spectator — no expensive outline pass on tiny distant spheres!)
 	var hand_mesh := SphereMesh.new()
 	hand_mesh.radius = 0.072
 	hand_mesh.height = 0.144
 	hand_mesh.radial_segments = 10
 	hand_mesh.rings = 6
-	_mm_hands = _create_mm_node(hand_mesh, _count * 2, _make_crowd_mat(false, 0.014), "CrowdHands")
+	_mm_hands = _create_mm_node(hand_mesh, _count * 2, _make_crowd_mat(false, 0.0, false), "CrowdHands")
 
-	# 4. Chibi Feet/Shoes (2 per spectator)
+	# 4. Chibi Feet/Shoes (2 per spectator — no outline pass needed at stadium distance!)
 	var foot_mesh := SphereMesh.new()
 	foot_mesh.radius = 0.078
 	foot_mesh.height = 0.12
 	foot_mesh.radial_segments = 8
 	foot_mesh.rings = 5
-	_mm_feet = _create_mm_node(foot_mesh, _count * 2, _make_crowd_mat(false, 0.012), "CrowdFeet")
+	_mm_feet = _create_mm_node(foot_mesh, _count * 2, _make_crowd_mat(false, 0.0, false), "CrowdFeet")
 
 	# 5. Three distinct Chibi Hairstyles (Spiky, Bob, Ponytail!)
 	var hair_meshes: Array[Mesh] = [_build_spiky_hair_mesh(), _build_bob_hair_mesh(), _build_ponytail_hair_mesh()]
-	var hair_mat := _make_crowd_mat(false, 0.018)
+	var hair_mat := _make_crowd_mat(false, 0.018, true)
 	for h: int in range(3):
 		var bucket: Array = _hair_indices[h]
 		var mm_h := _create_mm_node(hair_meshes[h], bucket.size(), hair_mat, "CrowdHair_%d" % h)
@@ -436,7 +458,7 @@ func _build_multimeshes() -> void:
 		glow_mat.vertex_color_use_as_albedo = true
 		prop_mat = glow_mat
 	else:
-		prop_mat = _make_crowd_mat(false, 0.012)
+		prop_mat = _make_crowd_mat(false, 0.0, false)
 	_mm_props = _create_mm_node(stick_mesh, _prop_indices.size() * 2, prop_mat, "CrowdCheerSticks")
 
 	# Assign diverse per-spectator colors (gently dimmed in darkened indoor stands so center court pops!)
@@ -605,10 +627,11 @@ func step_crowd(real_dt: float, shuttle_pos: Vector3, rally_hits: int) -> void:
 	if _head_mat != null:
 		_head_mat.set_shader_parameter("cheer_open", energy)
 
-	# In Smooth / WebGL2 / Mobile mode, upload 175-fan MultiMesh transforms at crisp 30Hz (cuts transform writes 50%!)
-	if smooth_mode and _hype_level < 0.5 and not _confetti_active:
+	# Adaptive MultiMesh upload rate: 20Hz in Smooth mode, 30Hz calm rallies, full 60Hz during active Smash/Wave/Confetti!
+	if _feet_initialized and _hype_level < 0.45 and _wave_timer < 0.0 and not _confetti_active:
+		var min_step := (1.0 / 20.0) if smooth_mode else (1.0 / 30.0)
 		_crowd_step_accum += dt
-		if _crowd_step_accum < (1.0 / 30.0):
+		if _crowd_step_accum < min_step:
 			return
 		_crowd_step_accum = 0.0
 
@@ -654,12 +677,14 @@ func step_crowd(real_dt: float, shuttle_pos: Vector3, rally_hits: int) -> void:
 		var head_basis := Basis(Vector3.UP, head_yaw) * Basis(Vector3.FORWARD, sin(_time * 3.4 + ph) * 0.06 * energy)
 		var sc_vec := Vector3(sc, sc, sc)
 
-		# Feet grounded cleanly on seat/floor (lift slightly when jumping!)
+		# Feet grounded cleanly on seat/floor — skip redundant uploads when seated!
 		var foot_lift := maxf(0.0, hop_y - 0.05) * 0.85
-		var lf_pos := bp + body_basis * (Vector3(-0.11, 0.06, 0.04) * sc) + Vector3(0.0, foot_lift, 0.0)
-		var rf_pos := bp + body_basis * (Vector3(0.11, 0.06, 0.04) * sc) + Vector3(0.0, foot_lift, 0.0)
-		_mm_feet.set_instance_transform(i * 2, Transform3D(body_basis.scaled(sc_vec), lf_pos))
-		_mm_feet.set_instance_transform(i * 2 + 1, Transform3D(body_basis.scaled(sc_vec), rf_pos))
+		if not _feet_initialized or foot_lift > 0.001 or _feet_lifted[i] != 0:
+			var lf_pos := bp + body_basis * (Vector3(-0.11, 0.06, 0.04) * sc) + Vector3(0.0, foot_lift, 0.0)
+			var rf_pos := bp + body_basis * (Vector3(0.11, 0.06, 0.04) * sc) + Vector3(0.0, foot_lift, 0.0)
+			_mm_feet.set_instance_transform(i * 2, Transform3D(body_basis.scaled(sc_vec), lf_pos))
+			_mm_feet.set_instance_transform(i * 2 + 1, Transform3D(body_basis.scaled(sc_vec), rf_pos))
+			_feet_lifted[i] = 1 if foot_lift > 0.001 else 0
 
 		# Rounded torso with cute squash-and-stretch on cheer hops!
 		var stretch := 1.0 + clampf(hop_y * 0.42, 0.0, 0.15)
@@ -688,6 +713,8 @@ func step_crowd(real_dt: float, shuttle_pos: Vector3, rally_hits: int) -> void:
 		hand_r_xforms[i] = r_xf
 		_mm_hands.set_instance_transform(i * 2, l_xf)
 		_mm_hands.set_instance_transform(i * 2 + 1, r_xf)
+
+	_feet_initialized = true
 
 	# Sync 3 hairstyle MultiMeshes directly onto heads!
 	for h: int in range(3):

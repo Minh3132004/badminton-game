@@ -58,6 +58,9 @@ var _helix_mat: ShaderMaterial
 
 var _trail_knots: Array[Vector3] = []
 var _pos_history: Array[Vector3] = []
+var _trail_pts_buf: Array[Vector3] = []
+var _trail_smooth_buf: Array[Vector3] = []
+var _trail_dirty: bool = false
 var _trail_color: Color = Color(1.0, 0.56, 0.20)
 var _skill_primary: Color = Color(1.0, 0.42, 0.08)
 var _skill_accent: Color = Color(1.0, 0.90, 0.24)
@@ -413,7 +416,8 @@ func _process(delta: float) -> void:
 		_tumble_timer = maxf(0.0, _tumble_timer - delta)
 		_visual.rotate_x(delta * 18.0)
 		_visual.rotate_z(delta * 11.0)
-	if _trail_knots.size() >= 2:
+	if _trail_knots.size() >= 2 and (_trail_dirty or active_skill_id != &"" or last_shot_kind == &"smash"):
+		_trail_dirty = false
 		_rebuild_vector_trail()
 
 
@@ -555,7 +559,7 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 			var max_k := TRAIL_MAX_KNOTS + (8 if active_skill_id != &"" else (4 if last_shot_kind == &"smash" else 0))
 			while _trail_knots.size() > max_k:
 				_trail_knots.pop_front()
-		_rebuild_vector_trail()
+		_trail_dirty = true
 
 	# Align cork smoothly along live aerodynamic velocity vector (unless tumbling off a net cord!)
 	if _tumble_timer <= 0.0 and velocity.length_squared() > 0.08:
@@ -754,7 +758,8 @@ func _rebuild_vector_trail() -> void:
 	var head_dir := velocity.normalized() if velocity.length_squared() > 0.04 else Vector3(0.0, 0.0, -1.0)
 	var live_head := global_position - head_dir * 0.05
 
-	var pts: Array[Vector3] = []
+	var pts := _trail_pts_buf
+	pts.clear()
 	for p: Vector3 in _trail_knots:
 		pts.append(p)
 	if pts[pts.size() - 1].distance_squared_to(live_head) > 0.0004:
@@ -762,8 +767,9 @@ func _rebuild_vector_trail() -> void:
 	else:
 		pts[pts.size() - 1] = live_head
 
-	# Subdivide with Catmull-Rom spline for razor-smooth curved vector trail!
-	var smooth: Array[Vector3] = []
+	# Subdivide with Catmull-Rom spline for razor-smooth curved vector trail (reused buffer, zero per-frame Array alloc!)
+	var smooth := _trail_smooth_buf
+	smooth.clear()
 	var kn := pts.size()
 	for i: int in range(kn - 1):
 		var p0 := pts[maxi(i - 1, 0)]

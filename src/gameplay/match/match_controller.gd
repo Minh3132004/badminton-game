@@ -90,8 +90,11 @@ var _last_drama_announced: String = ""
 # Tactical Zone Focus Bullet-Time (Offline / Practice / Tournament)
 var _focus_active: bool = false
 
-# 60Hz Ring-Buffer Instant Slow-Mo Kill-Cam Replay (Clean 2-Beat Broadcast Cut, ZERO celebration overlap!)
+# 60Hz O(1) Ring-Buffer Instant Slow-Mo Kill-Cam Replay (Clean 2-Beat Broadcast Cut, ZERO celebration overlap!)
 const REPLAY_MAX_FRAMES: int = 150
+var _replay_ring: Array[Dictionary] = []
+var _replay_write: int = 0
+var _replay_count: int = 0
 var _replay_buf: Array[Dictionary] = []
 var _replay_playing: bool = false
 var _replay_cursor: float = 0.0
@@ -103,6 +106,9 @@ var _pending_replay_kmh: int = 0
 var _pending_replay_hit_fx: Dictionary = {}
 var _points_since_replay: int = 3
 var _active_hazards: Array[SkillDomainVFX] = []
+var _last_hud_stam: int = -1
+var _last_hud_exh: bool = false
+var _last_hud_dash_ready: bool = true
 
 # Hero Ultimate Skill & 4-Beat Cinematic Director State (Competitive Esports Economy: start at 0%!)
 var _skill_charge: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
@@ -150,6 +156,14 @@ func _ready() -> void:
 	hud.dash_pressed.connect(func() -> void:
 		if _mobile_provider != null:
 			_mobile_provider.trigger_dash()
+	)
+	hud.jump_down.connect(func() -> void:
+		if _mobile_provider != null:
+			_mobile_provider.set_jump_pressed(true)
+	)
+	hud.jump_up.connect(func() -> void:
+		if _mobile_provider != null:
+			_mobile_provider.set_jump_pressed(false)
 	)
 	hud.emote_requested.connect(_send_quick_emote_by_index)
 	hud.drill_cycle_requested.connect(_cycle_practice_drill)
@@ -291,7 +305,8 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	_last_point_was_skill = false
 	_prev_serving_team = 0
 	_last_drama_announced = ""
-	_replay_buf.clear()
+	_clear_replay_ring()
+	_last_hud_stam = -1
 	AudioManager.stop_voices()
 	_net_snap_accum = 0.0
 	_remote_player_targets.clear()
@@ -439,10 +454,14 @@ func _apply_graphics_quality() -> void:
 
 
 func _prewarm_vfx_shaders() -> void:
-	# Silently warm GPU pipeline for VFX & contact meshes off-screen so the very first Smash/Skill has ZERO WebGL2 hitch!
+	# Silently warm GPU pipelines for VFX, arcs, explosions & domain meshes off-screen so first Smash/Skill has ZERO WebGL2 hitch!
 	if DisplayServer.get_name() == "headless":
 		return
-	SwingVFX.spawn_contact(self, Vector3(0.0, -40.0, 0.0), Vector3.FORWARD, Color(1.0, 0.6, 0.1), true, false)
+	var hide_pos := Vector3(0.0, -40.0, 0.0)
+	SwingVFX.spawn_contact(self, hide_pos, Vector3.FORWARD, Color(1.0, 0.6, 0.1), true, false)
+	SwingVFX.spawn_racket_arc(self, hide_pos, 0.0, Color(1.0, 0.6, 0.1), true, false)
+	SwingVFX.spawn_skill_explosion(self, hide_pos, Vector3.FORWARD, Color(1.0, 0.4, 0.1), Color(1.0, 0.9, 0.3))
+	SkillDomainVFX.spawn_lava_crater(self, hide_pos, 0, 0.06)
 
 
 func _apply_lighting() -> void:
@@ -738,7 +757,7 @@ func _setup_serve_positions() -> void:
 	_abort_cinematic()
 	_stop_instant_replay()
 	_clear_arena_hazards()
-	_replay_buf.clear()
+	_clear_replay_ring()
 	Engine.time_scale = 1.0
 	_slowmo_real_timer = 0.0
 	_rally_hits = 0
@@ -1104,8 +1123,10 @@ func _step_arena_hazards(dt: float) -> void:
 				opp.set_chill_slow(0.35)
 			elif hz.kind == SkillDomainVFX.EffectKind.TOXIC_POOL and dist <= hz.radius:
 				opp.set_chill_slow(0.40)
+				var prev_i := int(_skill_charge[opp_team])
 				_skill_charge[opp_team] = maxf(0.0, _skill_charge[opp_team] - 5.0 * dt)
-				_sync_skill_gauges()
+				if int(_skill_charge[opp_team]) != prev_i:
+					_sync_skill_gauges()
 			elif hz.kind == SkillDomainVFX.EffectKind.TORNADO_VORTEX and dist <= hz.radius:
 				var tangent := Vector2(-d_vec.y, d_vec.x).normalized() if dist > 0.15 else Vector2(1.0, 0.0)
 				var push := (tangent * 2.6 + d_vec.normalized() * 1.4) if dist > 0.15 else Vector2(3.2, 0.0)
@@ -1217,9 +1238,16 @@ func _process(_delta: float) -> void:
 	camera_rig.update_rig(real_dt, shuttle.global_position, ppos)
 	court.step_arena(real_dt, shuttle.global_position, _rally_hits)
 
-	# 4. Update Athletic Stamina & Dash status on HUD!
+	# 4. Update Athletic Stamina & Dash status on HUD (dirty-checked — zero redundant label rebuilds!)
 	if _human_player != null and hud != null:
-		hud.update_stamina(_human_player.stamina, _human_player.stamina_exhausted, _human_player.dash_cooldown <= 0.0)
+		var stam_i := int(round(_human_player.stamina))
+		var exh := _human_player.stamina_exhausted
+		var d_rdy := _human_player.dash_cooldown <= 0.0
+		if exh or stam_i != _last_hud_stam or exh != _last_hud_exh or d_rdy != _last_hud_dash_ready:
+			_last_hud_stam = stam_i
+			_last_hud_exh = exh
+			_last_hud_dash_ready = d_rdy
+			hud.update_stamina(_human_player.stamina, exh, d_rdy)
 
 
 func _physics_process(delta: float) -> void:
@@ -1857,7 +1885,7 @@ func _apply_post_point_visuals_and_rewards() -> void:
 		hud.flash_toast(rules.last_point_reason, 0.95, col)
 		_points_since_replay += 1
 		# Rare, Earned Broadcast Replay ONLY on true epic kills (Ultimate Kill or Monster >=428 KM/H) with >=3-point cooldown!
-		if not online_match and not practice_mode and _points_since_replay >= 3 and _replay_buf.size() >= 36 and (_last_point_was_skill or _last_shot_kmh >= 428):
+		if not online_match and not practice_mode and _points_since_replay >= 3 and _replay_count >= 36 and (_last_point_was_skill or _last_shot_kmh >= 428):
 			_points_since_replay = 0
 			_pending_replay_timer = 0.72
 			_pending_replay_team = rules.last_point_winner
@@ -1952,6 +1980,13 @@ func _trigger_vs_intro() -> void:
 	camera_rig.start_vs_intro(1.50)
 
 
+func _clear_replay_ring() -> void:
+	_replay_ring.clear()
+	_replay_write = 0
+	_replay_count = 0
+	_replay_buf.clear()
+
+
 func _record_replay_frame() -> void:
 	var pl_snap: Array = []
 	for p: PlayerUnit in _players:
@@ -1967,19 +2002,28 @@ func _record_replay_frame() -> void:
 	if not _pending_replay_hit_fx.is_empty():
 		frame_data["hit_fx"] = _pending_replay_hit_fx
 		_pending_replay_hit_fx = {}
-	_replay_buf.append(frame_data)
-	while _replay_buf.size() > REPLAY_MAX_FRAMES:
-		_replay_buf.pop_front()
+	if _replay_ring.size() < REPLAY_MAX_FRAMES:
+		_replay_ring.append(frame_data)
+		_replay_count = _replay_ring.size()
+		_replay_write = _replay_count % REPLAY_MAX_FRAMES
+	else:
+		_replay_ring[_replay_write] = frame_data
+		_replay_write = (_replay_write + 1) % REPLAY_MAX_FRAMES
+		_replay_count = REPLAY_MAX_FRAMES
 
 
 func _start_instant_replay(focus_team: int, kmh: int) -> void:
 	_pending_replay_timer = 0.0
-	if _replay_buf.size() < 24:
+	if _replay_count < 24:
 		return
-	# Trim to the crisp final ~1.55 seconds (92 frames) leading right into the winning strike!
-	var keep := mini(_replay_buf.size(), 92)
-	if _replay_buf.size() > keep:
-		_replay_buf = _replay_buf.slice(_replay_buf.size() - keep, _replay_buf.size())
+	# Linearize the final ~1.55 seconds (92 frames) from O(1) circular ring buffer!
+	var keep := mini(_replay_count, 92)
+	var start_idx := (_replay_write - keep + REPLAY_MAX_FRAMES) % REPLAY_MAX_FRAMES if _replay_ring.size() == REPLAY_MAX_FRAMES else maxi(0, _replay_count - keep)
+	_replay_buf.clear()
+	for i: int in range(keep):
+		_replay_buf.append(_replay_ring[(start_idx + i) % _replay_ring.size()])
+	for p: PlayerUnit in _players:
+		p.clear_combat_statuses()
 	_replay_playing = true
 	_replay_cursor = 0.0
 	_replay_last_idx = -1
@@ -2098,7 +2142,7 @@ func _stop_instant_replay() -> void:
 		return
 	_replay_playing = false
 	_replay_last_idx = -1
-	_replay_buf.clear()
+	_clear_replay_ring()
 	hud.set_replay_overlay(false)
 	camera_rig.end_cinematic()
 	if rules != null and (rules.phase == MatchRules.Phase.POINT_SCORED or rules.phase == MatchRules.Phase.SET_OVER):

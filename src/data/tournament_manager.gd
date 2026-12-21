@@ -67,7 +67,7 @@ func start_new_cup() -> void:
 		"is_player": false,
 		"name": str(boss_sk.get("hero_name", "Emperor Kuro")),
 		"outfit_id": boss_outfit,
-		"racket_id": "phoenix_crest",
+		"racket_id": "imperial_phoenix",
 		"power": 98,
 	})
 
