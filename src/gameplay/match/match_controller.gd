@@ -757,6 +757,8 @@ func _setup_practice() -> void:
 	rules.phase = MatchRules.Phase.RALLY
 	rules.is_serve_flight = false
 	court.set_serve_box_highlight(false)
+	if hud != null:
+		hud.set_serve_controls_hint(false)
 	shuttle.hold_at(Vector3(0.0, 1.8, -3.5))
 	_practice_feed_timer = 0.55
 
@@ -838,6 +840,8 @@ func _setup_serve_positions() -> void:
 	if srv != null:
 		var fz := -1.0 if srv.team == 0 else 1.0
 		shuttle.hold_at(srv.global_position + Vector3(-0.22 * (1.0 if srv.team == 0 else -1.0), 0.96, fz * 0.44))
+	if hud != null:
+		hud.set_serve_controls_hint((not practice_mode) and srv == _human_player)
 
 
 func _get_server() -> PlayerUnit:
@@ -1696,9 +1700,17 @@ func _apply_struck_fx_and_rules(
 			_active_hazards.append(SkillDomainVFX.spawn_lava_crater(self, lp, player.team, 5.5))
 			hud.flash_toast("🔥 HỐ NHAM THẠCH RỰC LỬA!", 1.45, acc)
 	else:
+		var is_just_counter := shot_tag == "SMASH BLOCK!" or shot_tag == "PHẢN TẠT!"
+		var is_warn_tag := shot_tag == "RƯỚN CỨU!" or shot_tag == "LỆCH LƯỚI!"
 		var is_trick := absf(curve_ax) > 1.0 or phantom_brake_t > 0.0
 		var strike_col := fx_col
-		if is_trick:
+		if is_just_counter:
+			strike_col = Color(0.24, 1.0, 0.90) if shot_tag == "SMASH BLOCK!" else Color(0.28, 0.92, 1.0)
+		elif is_warn_tag:
+			strike_col = Color(1.0, 0.62, 0.40)
+		elif shot_tag == "ĐẨY CẦU PHẲNG!" or shot_tag == "GIAO VẨY!":
+			strike_col = Color(0.24, 0.90, 1.0)
+		elif is_trick:
 			if shot_kind == &"drop" and phantom_brake_t >= 0.0 and absf(curve_ax) >= 11.0:
 				strike_col = Color(1.0, 0.78, 0.22) # GIẢ ĐẬP BỎ NHỎ! (Golden-amber smash glint)
 			elif shot_kind == &"smash" or shot_kind == &"drive":
@@ -1706,25 +1718,33 @@ func _apply_struck_fx_and_rules(
 			elif shot_kind == &"clear":
 				strike_col = Color(0.22, 0.90, 1.0) # VẨY CẦU ĐÁNH LỪA! (Sky cyan)
 			else:
-				strike_col = Color(0.20, 0.98, 0.80) # BỎ NHỎ XOÁY! (Aqua mint)
+				strike_col = Color(0.20, 0.98, 0.80) # CUỐN LƯỚI / BỎ NHỎ XOÁY! (Aqua mint)
 		var arc_origin := player.global_position + Vector3(0.0, 1.18 if is_jump_smash else 1.04, 0.0)
-		SwingVFX.spawn_racket_arc(self, arc_origin, 0.0 if player.team == 0 else PI, strike_col, is_heavy, player.is_swing_backhand())
-		SwingVFX.spawn_contact(self, contact_pos, new_vel, strike_col, is_heavy, is_jump_smash)
-		if is_trick:
+		SwingVFX.spawn_racket_arc(self, arc_origin, 0.0 if player.team == 0 else PI, strike_col, is_heavy or is_just_counter, player.is_swing_backhand())
+		SwingVFX.spawn_contact(self, contact_pos, new_vel, strike_col, is_heavy or is_just_counter, is_jump_smash)
+		if is_trick or is_just_counter:
 			SwingVFX.spawn_spin_swirl(self, contact_pos, new_vel)
-		AudioManager.play_racket_hit(shot_kind, is_jump_smash, (is_perfect or is_trick) and is_local_actor)
+		AudioManager.play_racket_hit(shot_kind, is_jump_smash, (is_perfect or is_trick) and (not is_warn_tag) and is_local_actor)
+		if is_just_counter and is_local_actor:
+			AudioManager.play_clutch_counter()
 
 		if is_heavy:
 			_hitstop_timer = 0.036 if is_jump_smash else 0.022
 			camera_rig.add_shake(0.18 if is_jump_smash else 0.10, 0.32 if is_jump_smash else 0.14)
 			court.trigger_smash_hype()
 			court.trigger_arena_hype(Color(1.0, 0.45, 0.12), Color(1.0, 0.88, 0.24), 0.42)
-		elif (is_perfect or is_trick) and is_local_actor:
+		elif is_just_counter:
+			_hitstop_timer = 0.022
+			if is_local_actor:
+				camera_rig.add_shake(0.10, 0.14)
+				hud.flash_impact(strike_col, 0.16, 0.10)
+		elif (is_perfect or is_trick) and (not is_warn_tag) and is_local_actor:
 			camera_rig.add_shake(0.04, 0.06)
 
 		if is_local_actor and shot_tag != "":
-			_perfect_hits += 1
-			var tag_col := strike_col if is_trick else (Color(1.0, 0.84, 0.20) if is_heavy else Color(0.32, 0.96, 1.0))
+			if not is_warn_tag:
+				_perfect_hits += 1
+			var tag_col := strike_col if (is_trick or is_just_counter or is_warn_tag or shot_tag == "ĐẨY CẦU PHẲNG!" or shot_tag == "GIAO VẨY!") else (Color(1.0, 0.84, 0.20) if is_heavy else Color(0.32, 0.96, 1.0))
 			hud.flash_timing_tag(shot_tag, tag_col)
 
 	shuttle.global_position = contact_pos
@@ -1733,6 +1753,8 @@ func _apply_struck_fx_and_rules(
 	elif rules.phase == MatchRules.Phase.SERVE:
 		rules.on_serve_launched(player.team)
 		court.set_serve_box_highlight(rules.serving_team == _local_team, rules.get_valid_serve_box() if rules.serving_team == _local_team else {}, {})
+		if hud != null:
+			hud.set_serve_controls_hint(false)
 		shuttle.launch(new_vel, shot_kind, drag_sc, skill_id, curve_ax, phantom_brake_t, phantom_brake_d, zigzag_flip_t, gravity_boost_t, gravity_boost_m)
 	else:
 		rules.on_shuttle_hit(player.team)
@@ -1789,6 +1811,8 @@ func _apply_struck_fx_and_rules(
 		var gain := 35.0 if practice_mode else (11.5 if is_jump_smash else (8.5 if shot_kind == &"smash" else (7.0 if shot_kind == &"drop" else 5.5)))
 		if is_perfect and not practice_mode:
 			gain += 3.5
+		if (shot_tag == "SMASH BLOCK!" or shot_tag == "PHẢN TẠT!") and not practice_mode:
+			gain += 4.5
 		if was_returning_enemy_skill:
 			gain += 18.0
 			if not from_network_client:
@@ -2315,8 +2339,12 @@ func _on_net_world_snapshot(snap: Dictionary) -> void:
 				var target_box := rules.get_valid_serve_box() if rules.serving_team == _local_team else {}
 				var stand_box := rules.get_player_serve_box(_human_player.team, _human_player.role_index, 0.0) if _human_player != null else {}
 				court.set_serve_box_highlight(true, target_box, stand_box)
+				if hud != null:
+					hud.set_serve_controls_hint(_get_server() == _human_player)
 			elif host_ph == MatchRules.Phase.RALLY and not rules.is_serve_flight:
 				court.set_serve_box_highlight(false)
+				if hud != null:
+					hud.set_serve_controls_hint(false)
 		if score_changed or phase_changed:
 			hud.update_scoreboard(rules, _local_team)
 

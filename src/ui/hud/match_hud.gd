@@ -125,6 +125,7 @@ var _dash_fill: ColorRect
 var _dash_lbl: Label
 var _stamina_val_lbl: Label
 var _stamina_exhausted_ui: bool = false
+var _serve_hint_active: bool = false
 var _pc_hint_lbl: Label
 var _skill_primary: Color = Color(1.0, 0.42, 0.08)
 var _skill_accent: Color = Color(1.0, 0.90, 0.24)
@@ -787,9 +788,19 @@ func _build_pc_controls_hint(root: Control) -> void:
 	refresh_pc_controls_hint()
 
 
+func set_serve_controls_hint(is_local_serving: bool) -> void:
+	_serve_hint_active = is_local_serving
+	refresh_pc_controls_hint()
+
+
 func refresh_pc_controls_hint() -> void:
 	if _pc_hint_lbl == null:
 		return
+	if _serve_hint_active:
+		_pc_hint_lbl.text = "GIAO CẦU: [LMB] Cao Sâu · [RMB] Ngắn Sát Lưới · [SPACE] Giao Vẩy Nhanh!"
+		_pc_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.45, 0.96))
+		return
+	_pc_hint_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96, 0.72))
 	var us := get_node_or_null("/root/UserSettings")
 	var dm: String = str(us.get("dash_mode")) if us != null else "double_tap"
 	if dm == "shift":

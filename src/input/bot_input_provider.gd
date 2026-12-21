@@ -31,11 +31,14 @@ func _react_delay_for(shuttle: Shuttlecock) -> float:
 		if shuttle.active_skill_id != &"":
 			base += 0.28 if difficulty == "easy" else (0.12 if difficulty == "pro" else 0.20)
 		elif shuttle.phantom_brake_time >= 0.0 and shuttle.last_shot_kind == &"drop":
-			# Deceptive Air Feint / Spin Drop fools AI momentum (faster Air Feint looks like a Smash -> extra fake-out hesitation!)
+			# Deceptive Air Feint / Spin Drop / Smash Block fools AI momentum!
 			var feint_extra := 0.20 if difficulty == "easy" else (0.08 if difficulty == "pro" else 0.14)
-			if absf(shuttle.curve_accel_x) >= 11.0:
+			if absf(shuttle.curve_accel_x) >= 11.0 or shuttle.phantom_brake_drag >= 2.5:
 				feint_extra += 0.06 if difficulty == "easy" else (0.03 if difficulty == "pro" else 0.05)
 			base += feint_extra
+		elif shuttle.last_shot_kind == &"drive" and shuttle.drag_scale <= 0.88:
+			# Crisp Flick Serve / Counter-Drive / Flat Push catches AI briefly flat-footed!
+			base += 0.16 if difficulty == "easy" else (0.05 if difficulty == "pro" else 0.10)
 		elif absf(shuttle.curve_accel_x) >= 7.0:
 			# Sharp curving Backhand Whip Slice / Attacking Flick Lob adds brief curve-read delay
 			base += 0.14 if difficulty == "easy" else (0.05 if difficulty == "pro" else 0.10)
@@ -75,7 +78,14 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 			var wait_s := 1.05 if difficulty == "easy" else (0.75 if difficulty == "pro" else 0.90)
 			if _serve_delay >= wait_s:
 				_serve_delay = 0.0
-				frame.action_bits |= InputFrame.ACTION_DROP if _rng.randf() < 0.45 else InputFrame.ACTION_CLEAR
+				var srv_roll := _rng.randf()
+				var flick_p := 0.10 if difficulty == "easy" else (0.30 if difficulty == "pro" else 0.20)
+				if srv_roll < flick_p:
+					frame.action_bits |= InputFrame.ACTION_SMASH # Flick Serve!
+				elif srv_roll < flick_p + 0.42:
+					frame.action_bits |= InputFrame.ACTION_DROP  # Short Tight Serve!
+				else:
+					frame.action_bits |= InputFrame.ACTION_CLEAR # High Deep Serve!
 		else:
 			_move_to(frame, me.global_position, rules.get_player_serve_position(me.team, me.role_index), 0.24, 0.85)
 		return frame
@@ -167,10 +177,19 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		var roll := _rng.randf()
 		var smash_p := 0.14 if difficulty == "easy" else (0.48 if difficulty == "pro" else 0.30)
 		var drop_p := 0.26 if difficulty == "easy" else (0.60 if difficulty == "pro" else 0.46)
-		if shuttle.global_position.y >= 1.68 and shuttle.global_position.y <= 2.95 and (not me.stamina_exhausted) and me.stamina >= 30.0 and roll < smash_p:
+		var defending_smash := shuttle.last_shot_kind == &"smash" and rules.last_hitter_team != me.team and shuttle.velocity.length() >= 8.5
+		if defending_smash and (not me.stamina_exhausted) and difficulty != "easy" and roll < (0.48 if difficulty == "pro" else 0.30):
+			# Pro/Normal AI mixes Just-Defend Smash Blocks & Counter-Drives when defending a smash!
+			if _rng.randf() < 0.52:
+				frame.action_bits |= InputFrame.ACTION_DROP
+				frame.aim_world.y = fwd_z * _rng.randf_range(1.05, 1.40)
+			else:
+				frame.action_bits |= InputFrame.ACTION_CLEAR
+				frame.aim_world.y = fwd_z * _rng.randf_range(4.4, 5.7)
+		elif shuttle.global_position.y >= 1.68 and shuttle.global_position.y <= 2.95 and (not me.stamina_exhausted) and me.stamina >= 30.0 and roll < smash_p:
 			frame.action_bits |= InputFrame.ACTION_SMASH
 			frame.aim_world.y = fwd_z * _rng.randf_range(2.8, 5.1)
-		elif absf(me.global_position.z) < 3.7 and roll < drop_p:
+		elif absf(me.global_position.z) < 3.7 and (not me.stamina_exhausted) and me.stamina >= 35.0 and shuttle.global_position.y >= 0.85 and roll < drop_p:
 			frame.action_bits |= InputFrame.ACTION_DROP
 			frame.aim_world.y = fwd_z * _rng.randf_range(1.25, 2.25)
 		else:

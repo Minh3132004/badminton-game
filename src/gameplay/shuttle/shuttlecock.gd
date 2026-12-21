@@ -368,7 +368,15 @@ func _configure_vector_trail_material() -> void:
 		hdr = 2.10
 		chev = 0.78
 	elif last_shot_kind == &"drop":
-		if phantom_brake_time >= 0.0 and absf(curve_accel_x) >= 11.0:
+		if phantom_brake_time >= 0.0 and phantom_brake_drag >= 2.50:
+			# Just-Defend SMASH BLOCK: crisp frost-cyan dampened counter ribbon!
+			outer = Color(0.22, 0.98, 0.94, 0.94)
+			core = Color(0.95, 1.0, 1.0, 1.0)
+			ink_amt = 0.34
+			flow = 11.0
+			hdr = 1.75
+			chev = 0.60
+		elif phantom_brake_time >= 0.0 and absf(curve_accel_x) >= 11.0:
 			# Air Feint Drop: deceptive golden-amber smash glint shifting into crisp drop ribbon!
 			outer = Color(1.0, 0.72, 0.16, 0.92)
 			core = Color(0.90, 1.0, 0.88, 1.0)
@@ -400,13 +408,22 @@ func _configure_vector_trail_material() -> void:
 			flow = 14.5
 			hdr = 1.80
 			chev = 0.72
+		elif drag_scale <= 0.78:
+			# Just-Defend PHẢN TẠT (Counter-Drive): high-energy electric cyan-gold streak!
+			outer = Color(0.18, 0.92, 1.0, 0.96)
+			core = Color(1.0, 0.96, 0.62, 1.0)
+			ink_amt = 0.32
+			flow = 16.0
+			hdr = 2.05
+			chev = 0.82
 		else:
-			outer = Color(0.18, 0.74, 1.0, 0.90)
+			# Flat Push / Flick Serve / Fast Drive: clean sky-cyan laser ribbon
+			outer = Color(0.18, 0.78, 1.0, 0.90)
 			core = Color(0.92, 0.98, 1.0, 1.0)
 			ink_amt = 0.38
-			flow = 12.0
-			hdr = 1.65
-			chev = 0.65
+			flow = 12.5
+			hdr = 1.68
+			chev = 0.66
 	else:
 		if absf(curve_accel_x) >= 6.0:
 			# Deceptive Attacking Flick Lob: fast crisp sky-cyan ribbon

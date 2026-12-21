@@ -643,13 +643,13 @@ func _run_all_tests() -> void:
 						_assert(brake_seen[0], "Phantom Hana T%d Mirage air-brake actually fired!" % team_i)
 					skill_pass_count += 1
 
-	# 7. EXHAUSTIVE LIVE-PHYSICS SERVE MATRIX (Team 0 & Team 1 × 1v1 & 2v2 × PC Aim & Mobile Tap × Clear & Drop × Even & Odd!)
+	# 7. EXHAUSTIVE LIVE-PHYSICS SERVE MATRIX (Team 0 & Team 1 × 1v1 & 2v2 × PC Aim & Mobile Tap × Clear/Drop/Flick × Even & Odd!)
 	var serve_cases := 0
 	for mode_obj: MatchModeData in [singles, doubles]:
 		for srv_team: int in [0, 1]:
 			for score_parity: int in [0, 1]:
 				for has_aim: bool in [true, false]:
-					for shot_k: StringName in [&"clear", &"drop"]:
+					for shot_k: StringName in [&"clear", &"drop", &"flick"]:
 						var rs := MatchRules.new(mode_obj, physics)
 						rs.serving_team = srv_team
 						rs.scores[srv_team] = score_parity
@@ -663,16 +663,22 @@ func _run_all_tests() -> void:
 						# Test even tricky / hostile mouse aim positions (wrong side, too short, too far!)
 						var aim_test := Vector2(3.5 * fs_s, fz_s * (1.1 if shot_k == &"drop" else 6.6))
 						var srv_captured: Array = []
-						var s_cb := func(_p, cpos, nvel, skind, dsc, _js, _sid, _cax, _pbt, _pbd, _pf, _tg, _zft, _gbt, _gbm) -> void:
-							srv_captured.append({"cpos": cpos, "vel": nvel, "kind": skind, "dsc": dsc})
+						var s_cb := func(_p, cpos, nvel, skind, dsc, _js, _sid, _cax, _pbt, _pbd, _pf, tg, _zft, _gbt, _gbm) -> void:
+							srv_captured.append({"cpos": cpos, "vel": nvel, "kind": skind, "dsc": dsc, "tag": tg})
 						u_test.shuttle_struck.connect(s_cb, CONNECT_ONE_SHOT)
 
 						var f_srv := InputFrame.new()
-						f_srv.action_bits = InputFrame.ACTION_DROP if shot_k == &"drop" else InputFrame.ACTION_CLEAR
+						if shot_k == &"drop":
+							f_srv.action_bits = InputFrame.ACTION_DROP
+						elif shot_k == &"flick":
+							# Test PC Space (ACTION_JUMP) when aimed, and Mobile/Bot ACTION_SMASH when un-aimed!
+							f_srv.action_bits = InputFrame.ACTION_JUMP if has_aim else InputFrame.ACTION_SMASH
+						else:
+							f_srv.action_bits = InputFrame.ACTION_CLEAR
 						f_srv.aim_world = aim_test
 						f_srv.has_aim = has_aim
 						u_test.step_simulation(1.0 / 60.0, f_srv, sh_test, mode_obj, rs, true)
-						# Step through SERVE_TOSS duration (0.16s -> ~12 ticks)
+						# Step through SERVE_TOSS duration (0.20s -> ~14 ticks)
 						var empty_f := InputFrame.new()
 						for _t: int in range(18):
 							if not srv_captured.is_empty():
@@ -682,6 +688,8 @@ func _run_all_tests() -> void:
 						_assert(srv_captured.size() == 1, "Serve launched cleanly (mode=%s T%d par=%d aim=%s kind=%s)" % [String(mode_obj.mode_id), srv_team, score_parity, str(has_aim), String(shot_k)])
 						if srv_captured.size() == 1:
 							var sc: Dictionary = srv_captured[0]
+							if shot_k == &"flick":
+								_assert(sc["kind"] == &"drive" and str(sc["tag"]) == "GIAO VẨY!", "Flick Serve emits drive + GIAO VẨY! tag")
 							rs.on_serve_launched(srv_team)
 							sh_test.global_position = sc["cpos"] as Vector3
 							sh_test.launch(sc["vel"] as Vector3, sc["kind"] as StringName, float(sc["dsc"]))
@@ -730,6 +738,137 @@ func _run_all_tests() -> void:
 		var tpos: Vector3 = tp_p["pos"]
 		_assert(not bool(tp_p["hit_net"]) and bool(tp_p["in_bounds"]) and tpos.z < -0.5, "Trick Shot '%s' clears net & lands in-bounds (land=(%.2f, %.2f))" % [str(tc["name"]), tpos.x, tpos.z])
 	u_test.show_overhead_emote(HeroSkillDB.QUICK_EMOTE_ICONS[0])
+
+	# 9. Timing Mastery (SMASH BLOCK, PHẢN TẠT Counter-Drive, RƯỚN CỨU Off-Balance) + Net Play (CUỐN LƯỚI, LỆCH LƯỚI Risk, ĐẨY CẦU PHẲNG)!
+	u_test.setup(0, 0, 0, true, physics, {"id": "blaze_red", "model_path": "res://assets/models/characters/athlete_yuna.glb"}, rk_def)
+	var r_tm := MatchRules.new(singles, physics)
+	r_tm.phase = MatchRules.Phase.RALLY
+	r_tm.last_hitter_team = 1
+
+	# 9a. SMASH BLOCK! (timed RMB against incoming smash -> tight behind opponent net, net-clean & in-bounds)
+	u_test.reset_to(Vector3(0.0, 0.0, 4.3))
+	sh_test.global_position = Vector3(0.18, 1.15, 3.85)
+	sh_test.launch(Vector3(0.0, -3.5, 14.5), &"smash", 0.73)
+	u_test._swing_kind = &"drop"
+	u_test._swing_aim_world = Vector2(-1.2, -1.2)
+	u_test._swing_has_aim = true
+	u_test._swing_is_jump_smash = false
+	u_test._swing_backhand = false
+	u_test._swing_is_lunge = false
+	u_test._last_contact_d_flat = 0.48
+	u_test._last_contact_dy = 0.05
+	u_test._last_contact_along_fwd = 0.45
+	u_test._last_contact_timing_err = 0.020
+	var sb_cap: Array = []
+	u_test.shuttle_struck.connect(func(_p, cpos, nvel, skind, dsc, _js, _sid, cax, pbt, pbd, pf, tg, _z, _g1, _g2) -> void:
+		sb_cap.append({"cpos": cpos, "vel": nvel, "kind": skind, "dsc": dsc, "cax": cax, "pbt": pbt, "pbd": pbd, "pf": pf, "tag": tg}), CONNECT_ONE_SHOT)
+	u_test._execute_rally_contact(sh_test, singles, r_tm)
+	_assert(sb_cap.size() == 1 and str(sb_cap[0]["tag"]) == "SMASH BLOCK!" and bool(sb_cap[0]["pf"]), "Just-Defend RMB on Smash triggers SMASH BLOCK!")
+	if sb_cap.size() == 1:
+		var sbd: Dictionary = sb_cap[0]
+		var sb_pred := ShuttleSolver.predict_landing(sbd["cpos"] as Vector3, sbd["vel"] as Vector3, singles, physics, float(sbd["dsc"]), null, float(sbd["cax"]), float(sbd["pbt"]), float(sbd["pbd"]))
+		var sbp: Vector3 = sb_pred["pos"]
+		_assert(not bool(sb_pred["hit_net"]) and bool(sb_pred["in_bounds"]) and sbp.z < -0.75 and sbp.z > -2.0, "SMASH BLOCK drops dead behind net from backcourt (land=(%.2f, %.2f))" % [sbp.x, sbp.z])
+
+	# 9b. PHẢN TẠT! (timed LMB chest-height against incoming smash -> fast flat counter-drive in bounds)
+	u_test.reset_to(Vector3(0.0, 0.0, 4.1))
+	sh_test.global_position = Vector3(0.22, 1.25, 3.65)
+	sh_test.launch(Vector3(0.0, -3.2, 14.0), &"smash", 0.73)
+	u_test._swing_kind = &"clear"
+	u_test._swing_aim_world = Vector2(1.75, -5.2)
+	u_test._swing_has_aim = true
+	u_test._swing_is_jump_smash = false
+	u_test._swing_backhand = false
+	u_test._last_contact_d_flat = 0.50
+	u_test._last_contact_dy = 0.15
+	u_test._last_contact_along_fwd = 0.45
+	u_test._last_contact_timing_err = 0.022
+	var cd_cap: Array = []
+	u_test.shuttle_struck.connect(func(_p, cpos, nvel, skind, dsc, _js, _sid, _cax, _pbt, _pbd, pf, tg, _z, _g1, _g2) -> void:
+		cd_cap.append({"cpos": cpos, "vel": nvel, "kind": skind, "dsc": dsc, "pf": pf, "tag": tg}), CONNECT_ONE_SHOT)
+	u_test._execute_rally_contact(sh_test, singles, r_tm)
+	_assert(cd_cap.size() == 1 and str(cd_cap[0]["tag"]) == "PHẢN TẠT!" and cd_cap[0]["kind"] == &"drive", "Just-Defend LMB on chest-height Smash triggers PHẢN TẠT! counter-drive")
+	if cd_cap.size() == 1:
+		var cdd: Dictionary = cd_cap[0]
+		var cd_pred := ShuttleSolver.predict_landing(cdd["cpos"] as Vector3, cdd["vel"] as Vector3, singles, physics, float(cdd["dsc"]))
+		var cdp: Vector3 = cd_pred["pos"]
+		_assert(not bool(cd_pred["hit_net"]) and bool(cd_pred["in_bounds"]) and cdp.z < -3.6, "PHẢN TẠT! drives deep in-bounds (land=(%.2f, %.2f))" % [cdp.x, cdp.z])
+
+	# 9c. RƯỚN CỨU! (low off-balance contact forces safe defensive clear instead of smash/drive)
+	u_test.reset_to(Vector3(0.0, 0.0, 4.4))
+	sh_test.global_position = Vector3(1.10, 0.48, 4.0)
+	sh_test.launch(Vector3(0.0, -2.5, 4.0), &"drop", 1.0)
+	u_test._swing_kind = &"smash"
+	u_test._swing_aim_world = Vector2(1.5, -5.5)
+	u_test._swing_has_aim = true
+	u_test._swing_is_jump_smash = false
+	u_test._last_contact_d_flat = 1.18
+	u_test._last_contact_dy = 0.62
+	u_test._last_contact_along_fwd = 0.40
+	u_test._last_contact_timing_err = 0.04
+	var ob_cap: Array = []
+	u_test.shuttle_struck.connect(func(_p, cpos, nvel, skind, dsc, _js, _sid, _cax, _pbt, _pbd, pf, tg, _z, _g1, _g2) -> void:
+		ob_cap.append({"cpos": cpos, "vel": nvel, "kind": skind, "dsc": dsc, "pf": pf, "tag": tg}), CONNECT_ONE_SHOT)
+	u_test._execute_rally_contact(sh_test, singles, r_tm)
+	_assert(ob_cap.size() == 1 and str(ob_cap[0]["tag"]) == "RƯỚN CỨU!" and ob_cap[0]["kind"] == &"clear" and not bool(ob_cap[0]["pf"]), "Off-balance floor scoop downgrades to defensive RƯỚN CỨU! clear")
+
+	# 9d. ĐẨY CẦU PHẲNG! (front-court forward LMB pushes fast flat into deep back corners)
+	u_test.reset_to(Vector3(0.4, 0.0, 2.3))
+	u_test.vel_xz = Vector2(0.0, -3.2)
+	sh_test.global_position = Vector3(0.55, 1.32, 1.95)
+	sh_test.launch(Vector3(0.0, -1.5, 3.0), &"drop", 1.0)
+	u_test._swing_kind = &"clear"
+	u_test._swing_aim_world = Vector2(-1.85, -5.8)
+	u_test._swing_has_aim = true
+	u_test._swing_backhand = false
+	u_test._last_contact_d_flat = 0.38
+	u_test._last_contact_dy = 0.22
+	u_test._last_contact_along_fwd = 0.35
+	u_test._last_contact_timing_err = 0.02
+	var fp_cap: Array = []
+	u_test.shuttle_struck.connect(func(_p, cpos, nvel, skind, dsc, _js, _sid, _cax, _pbt, _pbd, _pf, tg, _z, _g1, _g2) -> void:
+		fp_cap.append({"cpos": cpos, "vel": nvel, "kind": skind, "dsc": dsc, "tag": tg}), CONNECT_ONE_SHOT)
+	u_test._execute_rally_contact(sh_test, singles, r_tm)
+	_assert(fp_cap.size() == 1 and str(fp_cap[0]["tag"]) == "ĐẨY CẦU PHẲNG!" and fp_cap[0]["kind"] == &"drive", "Front-court forward LMB triggers ĐẨY CẦU PHẲNG!")
+	if fp_cap.size() == 1:
+		var fpd: Dictionary = fp_cap[0]
+		var fp_pred := ShuttleSolver.predict_landing(fpd["cpos"] as Vector3, fpd["vel"] as Vector3, singles, physics, float(fpd["dsc"]))
+		var fpp: Vector3 = fp_pred["pos"]
+		_assert(not bool(fp_pred["hit_net"]) and bool(fp_pred["in_bounds"]) and fpp.z < -4.5, "ĐẨY CẦU PHẲNG! clears net cleanly and pushes deep backcourt (land=(%.2f, %.2f))" % [fpp.x, fpp.z])
+
+	# 9e. Tight Net Risk/Reward: exhausted floor-scoop greedy RMB risks net clip; safe LMB lift clears cleanly!
+	u_test.reset_to(Vector3(0.2, 0.0, 2.0))
+	u_test.stamina = 8.0
+	u_test.stamina_exhausted = true
+	sh_test.global_position = Vector3(0.3, 0.56, 1.65)
+	sh_test.launch(Vector3(0.0, -2.0, 2.0), &"drop", 1.0)
+	u_test._swing_kind = &"drop"
+	u_test._swing_aim_world = Vector2(-0.8, -1.15)
+	u_test._swing_has_aim = true
+	u_test._last_contact_d_flat = 0.36
+	u_test._last_contact_dy = 0.54
+	u_test._last_contact_along_fwd = 0.35
+	u_test._last_contact_timing_err = 0.04
+	var rn_cap: Array = []
+	u_test.shuttle_struck.connect(func(_p, cpos, nvel, _skind, dsc, _js, _sid, _cax, _pbt, _pbd, _pf, tg, _z, _g1, _g2) -> void:
+		rn_cap.append({"cpos": cpos, "vel": nvel, "dsc": dsc, "tag": tg}), CONNECT_ONE_SHOT)
+	u_test._execute_rally_contact(sh_test, singles, r_tm)
+	_assert(rn_cap.size() == 1 and str(rn_cap[0]["tag"]) == "LỆCH LƯỚI!", "Exhausted low-scoop greedy tight net drop triggers LỆCH LƯỚI! net risk")
+	if rn_cap.size() == 1:
+		var rnd: Dictionary = rn_cap[0]
+		var rn_pred := ShuttleSolver.predict_landing(rnd["cpos"] as Vector3, rnd["vel"] as Vector3, singles, physics, float(rnd["dsc"]))
+		_assert(bool(rn_pred["hit_net"]), "Exhausted low-scoop greedy tight net drop physically hits net!")
+
+	# Same exhausted floor-scoop spot with LMB (defensive lift) clears net cleanly!
+	u_test._swing_kind = &"clear"
+	var sf_cap: Array = []
+	u_test.shuttle_struck.connect(func(_p, cpos, nvel, _skind, dsc, _js, _sid, _cax, _pbt, _pbd, _pf, tg, _z, _g1, _g2) -> void:
+		sf_cap.append({"cpos": cpos, "vel": nvel, "dsc": dsc, "tag": tg}), CONNECT_ONE_SHOT)
+	u_test._execute_rally_contact(sh_test, singles, r_tm)
+	if sf_cap.size() == 1:
+		var sfd: Dictionary = sf_cap[0]
+		var sf_pred := ShuttleSolver.predict_landing(sfd["cpos"] as Vector3, sfd["vel"] as Vector3, singles, physics, float(sfd["dsc"]))
+		_assert(not bool(sf_pred["hit_net"]) and (sf_pred["pos"] as Vector3).z < -2.0, "Safe defensive LMB clear from exhausted low-scoop clears net cleanly")
 	var scorch_host := Node3D.new()
 	root.add_child(scorch_host)
 	SwingVFX.spawn_court_scorch(scorch_host, Vector3(0.0, 0.0, -2.5), Color(1.0, 0.56, 0.18))

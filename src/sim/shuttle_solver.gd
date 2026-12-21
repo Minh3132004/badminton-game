@@ -91,6 +91,31 @@ static func ensure_net_clearance(
 	return vel
 
 
+static func tune_net_crossing_height(
+	start: Vector3,
+	target: Vector3,
+	vel: Vector3,
+	flight_time: float,
+	physics: BadmintonPhysics,
+	mode: MatchModeData,
+	drag_scale: float,
+	offset_above_top: float
+) -> Vector3:
+	# Analytically adjust vy so shuttle crosses Z = 0 at exact net_top + offset_above_top (supports razor-tight tape skims & real net-clip risk!).
+	var t_net := solve_time_to_net(start.z, target.z, flight_time, physics, drag_scale)
+	if t_net <= 0.01:
+		return vel
+	var kh := maxf(0.05, physics.shuttle_drag_x * drag_scale)
+	var x_net := start.x + (vel.x / kh) * (1.0 - exp(-kh * t_net))
+	var net_top := get_net_top_at_x(x_net, mode, physics)
+	var y_net := eval_height_at_time(start.y, vel.y, t_net, physics, drag_scale)
+	var desired_y := clampf(net_top + offset_above_top, net_top - 0.28, net_top + 1.25)
+	var ky := maxf(0.05, physics.shuttle_drag_y * drag_scale)
+	var ey_net := maxf(1.0 - exp(-ky * t_net), 0.05)
+	vel.y += (desired_y - y_net) * ky / ey_net
+	return vel
+
+
 static func resolve_net_crossing(
 	prev_pos: Vector3,
 	next_pos: Vector3,
@@ -278,7 +303,8 @@ static func solve_guaranteed_serve_velocity(
 	physics: BadmintonPhysics,
 	mode: MatchModeData,
 	rules: MatchRules,
-	net_margin: float = 0.24
+	net_margin: float = 0.24,
+	drag_scale: float = 1.0
 ) -> Vector3:
 	# Closed-loop predictor-verified serve solver: guarantees clean net clearance AND exact landing inside the legal diagonal box!
 	var box := rules.get_valid_serve_box() if rules != null else {
@@ -292,18 +318,18 @@ static func solve_guaranteed_serve_velocity(
 	var aim_x := goal_x
 	var aim_z := goal_z
 	var best_v := Vector3.ZERO
-	var cur_margin := maxf(net_margin, 0.26)
+	var cur_margin := maxf(net_margin, 0.12)
 
-	for _iter: int in range(8):
+	for _iter: int in range(10):
 		var target := Vector3(aim_x, physics.shuttle_radius, aim_z)
-		var v := solve_shot_velocity(start, target, flight_time, physics, 1.0, 0.0)
-		v = ensure_net_clearance(start, target, v, flight_time, physics, mode, 1.0, cur_margin)
+		var v := solve_shot_velocity(start, target, flight_time, physics, drag_scale, 0.0)
+		v = ensure_net_clearance(start, target, v, flight_time, physics, mode, drag_scale, cur_margin)
 		best_v = v
-		var pred := predict_landing(start, v, mode, physics, 1.0, null)
+		var pred := predict_landing(start, v, mode, physics, drag_scale, null)
 		var lp: Vector3 = pred["pos"]
 		var hit_net: bool = bool(pred["hit_net"])
 		if hit_net:
-			cur_margin += 0.18
+			cur_margin += 0.14
 			continue
 		var in_serve_box := (
 			lp.x >= float(box["x_min"]) + 0.08
@@ -379,7 +405,7 @@ static func solve_guaranteed_skill_velocity(
 
 	var aim_x := gx
 	var aim_z := gz
-	var cur_margin := maxf(net_margin, 0.14)
+	var cur_margin := maxf(net_margin, 0.09)
 	var extra_vx := ((1.0 if gx < 0.0 else -1.0) * 5.2) if zigzag_flip_time >= 0.0 else 0.0
 	var boost_y := (physics.shuttle_radius + (gravity_boost_mult - 1.0) * 0.85) if gravity_boost_time >= 0.0 else physics.shuttle_radius
 	var best_v := Vector3.ZERO
@@ -424,9 +450,11 @@ static func solve_guaranteed_skill_velocity(
 		var strictly_in := on_opp_side and absf(lp.x) <= rally_w - 0.10 and absf(lp.z) <= mode.court_half_length - 0.12
 
 		if hit_net or not on_opp_side:
-			cur_margin += 0.16
+			var crossed_zero := (fwd_z < 0.0 and lp.z < -0.05) or (fwd_z > 0.0 and lp.z > 0.05)
+			if hit_net or not crossed_zero:
+				cur_margin += 0.16
 			if cur_pbt >= 0.0:
-				cur_pbt += 0.06
+				cur_pbt += 0.05
 				aim_z = clampf(aim_z + fwd_z * 0.45, -(mode.court_half_length - 0.35) if fwd_z < 0.0 else 1.2, -1.2 if fwd_z < 0.0 else (mode.court_half_length - 0.35))
 			continue
 

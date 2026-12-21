@@ -77,6 +77,7 @@ var _swing_backhand: bool = false
 var _swing_is_low: bool = false
 var _swing_is_lunge: bool = false
 var _swing_skill_id: StringName = &""
+var _swing_serve_style: StringName = &"clear"
 var _contact_local_target: Vector3 = Vector3(0.32, 0.92, -0.42)
 
 # Responsive Input Buffers & Ground Charge-and-Release Jump State
@@ -118,6 +119,8 @@ var _lunge_vel: Vector2 = Vector2.ZERO
 var _skill_windup_prog: float = 0.0
 var _last_contact_d_flat: float = 0.0
 var _last_contact_dy: float = 0.0
+var _last_contact_along_fwd: float = 0.0
+var _last_contact_timing_err: float = 0.0
 var remote_lag_comp_sec: float = 0.0
 var _use_lag_comp_pos: bool = false
 var _lag_comp_contact_pos: Vector3 = Vector3.ZERO
@@ -1058,7 +1061,12 @@ func reset_to(pos: Vector3) -> void:
 	_swing_state = SwingState.NONE
 	_swing_elapsed = 0.0
 	_swing_skill_id = &""
+	_swing_serve_style = &"clear"
 	_skill_windup_prog = 0.0
+	_last_contact_d_flat = 0.0
+	_last_contact_dy = 0.0
+	_last_contact_along_fwd = 0.0
+	_last_contact_timing_err = 0.0
 	_jump_buffer = 0.0
 	_shot_buffer_timer = 0.0
 	_lunge_timer = 0.0
@@ -1437,6 +1445,8 @@ func _try_takeoff_jump(dt: float, input: InputFrame, rules: MatchRules, shuttle:
 	# Cancel charge cleanly if player swings, dashes, enters SERVE, or leaves ground
 	var can_ground_charge := is_grounded and rules != null and rules.phase != MatchRules.Phase.SERVE and (_swing_state == SwingState.NONE or _swing_state == SwingState.FOLLOW)
 	if not can_ground_charge:
+		if rules != null and rules.phase == MatchRules.Phase.SERVE:
+			_jump_buffer = 0.0
 		if _jump_charging:
 			_jump_charging = false
 			_jump_charge_time = 0.0
@@ -1597,11 +1607,14 @@ func step_simulation(
 			elif rules.phase == MatchRules.Phase.SERVE:
 				skill_blocked.emit(self, "Hãy phát cầu trước — Tuyệt Kỹ dùng trong pha đánh cầu!")
 	elif input.has_action(InputFrame.ACTION_SMASH):
-		want_shot = &"smash"
+		want_shot = &"flick" if (rules.phase == MatchRules.Phase.SERVE and is_server) else &"smash"
 	elif input.has_action(InputFrame.ACTION_DROP):
 		want_shot = &"drop"
 	elif input.has_action(InputFrame.ACTION_CLEAR):
 		want_shot = &"smash" if not is_grounded else &"clear"
+	elif rules.phase == MatchRules.Phase.SERVE and is_server and input.has_action(InputFrame.ACTION_JUMP):
+		# PC Space during SERVE launches deceptive low-arc Flick Serve (jump is illegal during BWF serve!)
+		want_shot = &"flick"
 
 	# Never buffer non-server swings while waiting for opponent to serve (prevents frame-1 whiff!)
 	if want_shot != &"" and not (rules.phase == MatchRules.Phase.SERVE and not is_server):
@@ -1786,7 +1799,16 @@ func _can_trigger_skill(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 func _begin_serve_toss(shot_kind: StringName, aim_world: Vector2, has_aim: bool, shuttle: Shuttlecock) -> void:
 	_swing_state = SwingState.SERVE_TOSS
 	_swing_elapsed = 0.0
-	_swing_kind = &"drop" if shot_kind == &"drop" else &"clear"
+	_jump_buffer = 0.0
+	if shot_kind == &"drop":
+		_swing_serve_style = &"drop"
+		_swing_kind = &"drop"
+	elif shot_kind == &"flick" or shot_kind == &"smash":
+		_swing_serve_style = &"flick"
+		_swing_kind = &"drive"
+	else:
+		_swing_serve_style = &"clear"
+		_swing_kind = &"clear"
 	_swing_aim_world = aim_world
 	_swing_has_aim = has_aim
 	_swing_backhand = false
@@ -1934,15 +1956,18 @@ func _step_swing_machine(dt: float, shuttle: Shuttlecock, mode: MatchModeData, r
 	if _swing_state == SwingState.WINDUP:
 		_track_shuttle_target(shuttle)
 		# Early sweet-spot catch right at late windup if shuttle is already dead inside racket arc!
-		if _swing_elapsed >= _swing_windup_dur * 0.65 and _check_contact_hit(shuttle, mode, rules):
-			_execute_rally_contact(shuttle, mode, rules)
-			_swing_state = SwingState.FOLLOW
-			_swing_elapsed = 0.0
-			hit_cooldown = _physics.hit_cooldown
-			return
+		if _swing_elapsed >= _swing_windup_dur * 0.65:
+			_last_contact_timing_err = absf(_swing_windup_dur - _swing_elapsed) * 0.6
+			if _check_contact_hit(shuttle, mode, rules):
+				_execute_rally_contact(shuttle, mode, rules)
+				_swing_state = SwingState.FOLLOW
+				_swing_elapsed = 0.0
+				hit_cooldown = _physics.hit_cooldown
+				return
 		if _swing_elapsed >= _swing_windup_dur:
 			_swing_state = SwingState.ACTIVE_SWEEP
 			_swing_elapsed = 0.0
+			_last_contact_timing_err = 0.0
 			if _check_contact_hit(shuttle, mode, rules):
 				_execute_rally_contact(shuttle, mode, rules)
 				_swing_state = SwingState.FOLLOW
@@ -1952,6 +1977,7 @@ func _step_swing_machine(dt: float, shuttle: Shuttlecock, mode: MatchModeData, r
 
 	if _swing_state == SwingState.ACTIVE_SWEEP:
 		_track_shuttle_target(shuttle)
+		_last_contact_timing_err = _swing_elapsed
 		# Multi-frame continuous swept contact check across the active racket sweep!
 		if _check_contact_hit(shuttle, mode, rules):
 			_execute_rally_contact(shuttle, mode, rules)
@@ -2030,6 +2056,7 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 	if shuttle.active_in_flight and d_flat <= max_xz and dy <= max_y and along_fwd >= -max_behind:
 		_last_contact_d_flat = d_flat
 		_last_contact_dy = dy
+		_last_contact_along_fwd = along_fwd
 		_use_lag_comp_pos = false
 		return true
 
@@ -2054,6 +2081,9 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 			if best_score < 999.0:
 				_last_contact_d_flat = Vector2(best_pt.x - global_position.x, best_pt.z - global_position.z).length()
 				_last_contact_dy = absf(best_pt.y - racket_center_y)
+				_last_contact_along_fwd = (best_pt.z - global_position.z) * fwd_z
+				if _last_contact_d_flat <= 1.08:
+					_last_contact_timing_err = minf(_last_contact_timing_err, 0.055)
 				_use_lag_comp_pos = true
 				_lag_comp_contact_pos = Vector3(best_pt.x, maxf(best_pt.y, 0.26), best_pt.z)
 				return true
@@ -2079,21 +2109,29 @@ func _resolve_target_xz(mode: MatchModeData, rules: MatchRules, shot_kind: Strin
 		if is_human and _swing_has_aim:
 			tx = clampf(_swing_aim_world.x, x_lo, x_hi)
 			var raw_sz := _swing_aim_world.y
-			if shot_kind == &"drop":
-				# Short serve: crisp front part of the valid diagonal service box!
+			if _swing_serve_style == &"drop":
+				# Short Tight Serve: crisp front part of the valid diagonal service box!
 				if team == 0:
-					tz = clampf(raw_sz, maxf(z_lo, -3.55), z_hi)
+					tz = clampf(raw_sz, maxf(z_lo, -3.25), z_hi)
 				else:
-					tz = clampf(raw_sz, z_lo, minf(z_hi, 3.55))
+					tz = clampf(raw_sz, z_lo, minf(z_hi, 3.25))
+			elif _swing_serve_style == &"flick":
+				# Deceptive Flick Serve: ALWAYS whips fast into the back third of the diagonal service box!
+				if team == 0:
+					tz = clampf(raw_sz, z_lo, minf(z_hi, z_lo + 1.15))
+				else:
+					tz = clampf(raw_sz, maxf(z_lo, z_hi - 1.15), z_hi)
 			else:
-				# High/flick serve: full legal depth inside the valid diagonal service box!
+				# High Deep Serve: full legal depth inside the valid diagonal service box!
 				tz = clampf(raw_sz, z_lo, z_hi)
 			return Vector2(tx, tz)
 
 		# Bot OR Mobile quick-tap serve (no manual swipe): clean tactical serve inside valid diagonal box!
 		tx = randf_range(x_lo, x_hi)
-		if shot_kind == &"drop":
-			tz = (z_hi - randf_range(0.16, 0.72)) if team == 0 else (z_lo + randf_range(0.16, 0.72))
+		if _swing_serve_style == &"drop":
+			tz = (z_hi - randf_range(0.14, 0.64)) if team == 0 else (z_lo + randf_range(0.14, 0.64))
+		elif _swing_serve_style == &"flick":
+			tz = (z_lo + randf_range(0.18, 0.78)) if team == 0 else (z_hi - randf_range(0.18, 0.78))
 		else:
 			tz = (z_lo + randf_range(0.22, 0.85)) if team == 0 else (z_hi - randf_range(0.22, 0.85))
 		return Vector2(tx, tz)
@@ -2130,7 +2168,10 @@ func _resolve_target_xz(mode: MatchModeData, rules: MatchRules, shot_kind: Strin
 
 func _execute_serve_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchRules) -> void:
 	var target_xz := _resolve_target_xz(mode, rules, _swing_kind, true)
-	var tf := 1.04 if _swing_kind == &"drop" else 1.42
+	var is_flick := _swing_serve_style == &"flick"
+	var is_short := _swing_serve_style == &"drop"
+	var tf := 0.84 if is_flick else (0.88 if is_short else 1.44)
+	var drag_sc := 0.86 if is_flick else 1.0
 	var contact_pos := shuttle.global_position
 	# Safeguard contact height & half-court Z so lag/frame-rate jitter can NEVER launch a serve from floor or net!
 	contact_pos.y = clampf(contact_pos.y, 1.08, 1.45)
@@ -2139,9 +2180,11 @@ func _execute_serve_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	else:
 		contact_pos.z = minf(contact_pos.z, -1.45)
 	shuttle.global_position = contact_pos
-	var margin := 0.28 if _swing_kind == &"drop" else 0.42
-	var v := ShuttleSolver.solve_guaranteed_serve_velocity(contact_pos, target_xz, tf, _physics, mode, rules, margin)
-	shuttle_struck.emit(self, contact_pos, v, _swing_kind, 1.0, false, &"", 0.0, -1.0, 1.0, false, "", -1.0, -1.0, 1.0)
+	var margin := 0.24 if is_flick else (0.14 if is_short else 0.44)
+	var v := ShuttleSolver.solve_guaranteed_serve_velocity(contact_pos, target_xz, tf, _physics, mode, rules, margin, drag_sc)
+	var emit_kind := &"drive" if is_flick else _swing_kind
+	var tag := "GIAO VẨY!" if is_flick else ""
+	shuttle_struck.emit(self, contact_pos, v, emit_kind, drag_sc, false, &"", 0.0, -1.0, 1.0, is_flick, tag, -1.0, -1.0, 1.0)
 
 
 func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchRules) -> void:
@@ -2153,19 +2196,120 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	var tf := 1.42
 	var target_y := _physics.shuttle_radius
 	var is_jump := _swing_is_jump_smash
-	var is_perfect := (_overdrive_timer > 0.0) or (_last_contact_d_flat <= 1.02 and _last_contact_dy <= 0.74)
+	var contact_pos := shuttle.global_position
+	var contact_y := contact_pos.y
+	var in_front := _last_contact_along_fwd >= -0.15
+
+	# Contact Quality & Timing Evaluation:
+	# - Off-Balance / Late Contact: scooping near floor (<0.62m), stretched outer rim (>1.24m), or caught behind shoulders
+	# - Sweet-Spot Timing (is_perfect): in-front, centered on strings, timed cleanly near peak racket sweep
+	# - Just-Defend Counter Window: crisp sweet-spot timing against an incoming fast Smash!
+	var stretched_dash := (_dash_timer > 0.0 or _swing_is_lunge) and (_last_contact_d_flat > 1.18 or contact_y < 0.70)
+	var is_off_balance := (_overdrive_timer <= 0.0) and (
+		(is_grounded and contact_y < 0.62)
+		or _last_contact_d_flat > 1.24
+		or _last_contact_along_fwd < -0.18
+		or stretched_dash
+	)
+	var is_perfect := (_overdrive_timer > 0.0) or (
+		(not is_off_balance)
+		and _last_contact_d_flat <= 1.06
+		and _last_contact_dy <= 0.78
+		and _last_contact_along_fwd >= -0.06
+		and _last_contact_timing_err <= 0.065
+	)
+	var incoming_smash := (
+		shuttle.last_shot_kind == &"smash"
+		and rules != null
+		and rules.last_hitter_team != team
+		and shuttle.velocity.length() >= 8.5
+	)
+	var is_just_defend := (
+		incoming_smash
+		and (not is_off_balance)
+		and (not stamina_exhausted)
+		and _last_contact_d_flat <= 1.14
+		and _last_contact_dy <= 0.88
+		and _last_contact_along_fwd >= -0.08
+		and _last_contact_timing_err <= 0.072
+	)
+
 	var shot_tag := ""
 	var trick_curve_ax := 0.0
 	var trick_brake_t := -1.0
 	var trick_brake_d := 1.0
 	var trick_mode: StringName = &""
+	var risky_net_offset: float = 999.0 # When < 10.0, tunes exact Z=0 crossing height (real net-tape risk!)
+	var use_guaranteed_solver := false
+
+	# Tight Net Drop risk check (applies when attempting greedy tight RMB drop near the net under low stamina / off-balance / floor scoop)
+	var near_net_drop := is_grounded and shot == &"drop" and absf(global_position.z) <= 3.15
+	var aiming_tight_net := (not _swing_has_aim) or absf(_swing_aim_world.y) <= 2.25
+	var net_risk_slop := 0.0
+	if near_net_drop and aiming_tight_net and _overdrive_timer <= 0.0:
+		if stamina_exhausted:
+			net_risk_slop += 0.14
+		elif stamina < 35.0:
+			net_risk_slop += 0.06
+		if contact_y < 0.72:
+			net_risk_slop += 0.09
+		elif contact_y < 0.92:
+			net_risk_slop += 0.04
+		if is_off_balance:
+			net_risk_slop += 0.08
+		if _last_contact_timing_err > 0.078:
+			net_risk_slop += 0.04
 
 	# Authentic Badminton NET KILL: ONLY on a loose shuttle hovering just above the tape (1.55–2.55m) IN FRONT of player!
-	# High defensive Clears/Lobs sailing over the net-camper's head can NO LONGER be turned into instant Net Kills!
-	var fwd_z_nk := -1.0 if team == 0 else 1.0
-	var in_front_nk := (shuttle.global_position.z - global_position.z) * fwd_z_nk >= -0.15
-	var is_net_kill := (not stamina_exhausted) and in_front_nk and (shot == &"clear" or shot == &"smash") and absf(shuttle.global_position.z) <= 2.05 and shuttle.global_position.y >= 1.55 and shuttle.global_position.y <= 2.55
-	if is_net_kill:
+	var is_net_kill := (not is_off_balance) and (not stamina_exhausted) and in_front and (shot == &"clear" or shot == &"smash") and absf(contact_pos.z) <= 2.05 and contact_y >= 1.55 and contact_y <= 2.55
+
+	if is_just_defend and shot == &"drop":
+		# JUST-DEFEND 1: SMASH BLOCK! — absorbs incoming smash power & drops dead tight right behind opponent's net!
+		shot = &"drop"
+		is_jump = false
+		tf = 0.72 if absf(contact_pos.z) > 4.0 else 0.62
+		drag_sc = 0.96
+		trick_curve_ax = 4.5
+		trick_brake_d = 2.65
+		trick_mode = &"smash_block"
+		use_guaranteed_solver = true
+		is_perfect = true
+		shot_tag = "SMASH BLOCK!"
+	elif is_just_defend and (shot == &"clear" or (shot == &"smash" and is_grounded)) and contact_y >= 0.75 and contact_y <= 1.82:
+		# JUST-DEFEND 2: PHẢN TẠT! (Counter-Drive) — crisp flat drive whipping smash momentum past the attacker!
+		shot = &"drive"
+		is_jump = false
+		tf = 0.55
+		drag_sc = 0.76
+		trick_mode = &"counter_drive"
+		use_guaranteed_solver = true
+		is_perfect = true
+		shot_tag = "PHẢN TẠT!"
+	elif near_net_drop and aiming_tight_net and net_risk_slop >= 0.09:
+		# TIGHT NET RISK: greedy tight drop near net while fatigued, scooping low, or off-balance risks tape/mesh fault!
+		shot = &"drop"
+		is_jump = false
+		is_perfect = false
+		tf = 0.80 if net_risk_slop < 0.14 else 0.96
+		drag_sc = 0.94
+		trick_mode = &"risky_net"
+		risky_net_offset = 0.095 - net_risk_slop
+		shot_tag = "LỆCH LƯỚI!"
+	elif is_off_balance:
+		# OFF-BALANCE / LATE CONTACT: forces defensive recovery (no smash/drive/trick burst!)
+		is_jump = false
+		is_perfect = false
+		if shot == &"drop":
+			tf = 1.12
+			drag_sc = 1.0
+			trick_mode = &"off_balance_drop"
+		else:
+			shot = &"clear"
+			tf = 1.56
+			drag_sc = 1.0
+			trick_mode = &"off_balance_clear"
+		shot_tag = "RƯỚN CỨU!"
+	elif is_net_kill:
 		shot = &"smash"
 		tf = 0.40
 		drag_sc = 0.70
@@ -2174,29 +2318,30 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	elif shot == &"drop":
 		# TRICK SHOT 1: Deceptive Air Slice Drop ("GIẢ ĐẬP BỎ NHỎ!") — jumps high like a Smash, then slices fast & steep cross-court!
 		var is_air_feint := (not stamina_exhausted) and (not is_grounded) and global_position.y >= 0.28
-		# TRICK SHOT 2: Tumbling Cross-Net Spin Drop ("BỎ NHỎ XOÁY!") — ultra-tight curving net-skimmer that drops right behind the net!
-		var is_net_spin := (not stamina_exhausted) and (absf(vel_xz.x) >= 1.25 or absf(global_position.z) <= 3.65)
+		# TRICK SHOT 2: Tight Tumbling Net Shot ("CUỐN LƯỚI!" on sweet-spot / "BỎ NHỎ XOÁY!" on good touch)
+		var is_net_spin := (not stamina_exhausted) and (absf(vel_xz.x) >= 1.25 or absf(global_position.z) <= 3.35)
 		if is_air_feint:
 			is_jump = false
 			tf = 0.58
 			drag_sc = 0.78
 			trick_curve_ax = 11.5
-			trick_brake_t = tf * 0.58
 			trick_brake_d = 2.20
 			trick_mode = &"air_feint"
+			use_guaranteed_solver = true
 			is_perfect = true
 			shot_tag = "GIẢ ĐẬP BỎ NHỎ!"
 		elif is_net_spin:
-			tf = 0.90 if shuttle.global_position.y >= 1.5 else 0.98
+			var ultra_tight := is_perfect and stamina >= 35.0 and contact_y >= 0.85 and aiming_tight_net
+			tf = 0.82 if ultra_tight else (0.90 if contact_y >= 1.5 else 0.98)
 			drag_sc = 0.92
 			trick_curve_ax = 10.5
-			trick_brake_t = tf * 0.62
-			trick_brake_d = 1.90
-			trick_mode = &"net_spin"
-			shot_tag = "BỎ NHỎ XOÁY!"
+			trick_brake_d = 2.25 if ultra_tight else 1.90
+			trick_mode = &"tight_net" if ultra_tight else &"net_spin"
+			use_guaranteed_solver = true
+			shot_tag = "CUỐN LƯỚI!" if ultra_tight else "BỎ NHỎ XOÁY!"
 		else:
 			# Normal backcourt drop: safe straight drop into mid-front court
-			tf = 0.84 if not is_grounded else (0.94 if shuttle.global_position.y >= 1.6 else 1.06)
+			tf = 0.84 if not is_grounded else (0.94 if contact_y >= 1.6 else 1.06)
 			trick_mode = &"normal_drop"
 			if is_perfect:
 				tf *= 0.94
@@ -2204,7 +2349,7 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	elif shot == &"smash":
 		# Fake Jump (low hop < 0.36m) cannot trigger overpowered MAX JUMP SMASH!
 		var full_air_jump := is_jump and (not _jump_was_fake) and global_position.y >= 0.36
-		var can_smash := (not stamina_exhausted) and ((full_air_jump and shuttle.global_position.y >= 1.12) or shuttle.global_position.y >= 1.62)
+		var can_smash := (not stamina_exhausted) and ((full_air_jump and contact_y >= 1.12) or contact_y >= 1.62)
 		if can_smash:
 			is_jump = full_air_jump
 			tf = 0.43 if is_jump else 0.51
@@ -2215,6 +2360,7 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 				drag_sc = 0.78
 				trick_curve_ax = 11.5
 				trick_mode = &"backhand_whip"
+				use_guaranteed_solver = true
 				shot_tag = "TRÁI TAY CHÉM CHÉO!"
 			elif is_perfect:
 				tf *= 0.93
@@ -2228,31 +2374,50 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 				drag_sc = 0.80
 				trick_curve_ax = 11.5
 				trick_mode = &"backhand_whip"
+				use_guaranteed_solver = true
 				shot_tag = "TRÁI TAY CHÉM CHÉO!"
 			elif is_perfect and not stamina_exhausted:
 				shot_tag = "PERFECT DRIVE!"
 	else:
-		# Flat quick Drive when hitting mid-height moving aggressively forward!
+		# Ground LMB tactical triangle: Backhand Whip / Front-Court Flat Push / Mid-Court Fast Drive / Flick Lob / High Clear!
 		var fwd_vel := -vel_xz.y if team == 0 else vel_xz.y
-		if (not stamina_exhausted) and _swing_backhand and shuttle.global_position.y >= 1.20:
+		var is_flat_push := (
+			(not stamina_exhausted)
+			and (not _swing_backhand)
+			and absf(global_position.z) <= 3.25
+			and contact_y >= 0.92
+			and contact_y <= 1.72
+			and (fwd_vel >= 1.35 or (is_perfect and absf(global_position.z) <= 2.65 and contact_y >= 1.08))
+		)
+		if (not stamina_exhausted) and _swing_backhand and contact_y >= 1.20:
 			# TRICK SHOT 3 (Direct PC Grounded LMB!): Backhand Cross-Court Whip Slice — fast curving flat drive across court!
 			shot = &"drive"
 			tf = 0.58
 			drag_sc = 0.80
 			trick_curve_ax = 11.5
 			trick_mode = &"backhand_whip"
+			use_guaranteed_solver = true
 			shot_tag = "TRÁI TAY CHÉM CHÉO!"
-		elif (not stamina_exhausted) and shuttle.global_position.y >= 1.25 and shuttle.global_position.y <= 1.75 and fwd_vel > 2.8:
+		elif is_flat_push:
+			# FRONT-COURT FLAT PUSH ("ĐẨY CẦU PHẲNG!"): fast low-ceiling push deep into back corners to punish net campers!
+			shot = &"drive"
+			tf = 0.68 if is_perfect else 0.74
+			drag_sc = 0.84
+			trick_mode = &"flat_push"
+			use_guaranteed_solver = true
+			shot_tag = "ĐẨY CẦU PHẲNG!"
+		elif (not stamina_exhausted) and contact_y >= 1.25 and contact_y <= 1.75 and fwd_vel > 2.8:
 			shot = &"drive"
 			tf = 0.70
 			if is_perfect:
 				shot_tag = "FAST DRIVE!"
 		elif (not stamina_exhausted) and absf(global_position.z) <= 3.55 and vel_xz.length() >= 1.35:
-			# TRICK SHOT 4: Deceptive Attacking Flick Lob ("VẨY CẦU ĐÁNH LỪA!") — fast flat-arc curving whip over net player to back corner!
+			# TRICK SHOT 4: Deceptive Attacking Flick Lob ("VẨY CẦU ĐÁNH LỪA!") — fast curving whip over net player to back corner!
 			tf = 0.86
 			drag_sc = 0.84
 			trick_curve_ax = 8.5
 			trick_mode = &"flick_lob"
+			use_guaranteed_solver = true
 			shot_tag = "VẨY CẦU ĐÁNH LỪA!"
 		else:
 			tf = 1.34 if is_perfect else 1.46
@@ -2260,7 +2425,15 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 				shot_tag = "PERFECT!"
 
 	# Stamina Cost per Shot Intensity + Skill-Based PERFECT Refund (+6 stamina!)
-	if shot == &"smash":
+	if trick_mode == &"smash_block":
+		_consume_stamina(3.0, 0.18)
+	elif trick_mode == &"counter_drive":
+		_consume_stamina(5.0, 0.22)
+	elif trick_mode == &"flat_push":
+		_consume_stamina(6.0, 0.25)
+	elif is_off_balance:
+		_consume_stamina(6.0, 0.30)
+	elif shot == &"smash":
 		_consume_stamina(10.0, 0.35)
 	elif shot == &"drive":
 		_consume_stamina(7.0, 0.28)
@@ -2268,7 +2441,7 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 		_consume_stamina(4.0, 0.20)
 	if is_perfect and not stamina_exhausted:
 		refund_stamina(6.0)
-	if stamina < 35.0:
+	if stamina < 35.0 and trick_mode != &"risky_net":
 		tf *= 1.08
 
 	if _overdrive_timer > 0.0:
@@ -2280,9 +2453,24 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	_swing_kind = shot
 	var target_xz := _resolve_target_xz(mode, rules, shot, false)
 	var rally_w_t := mode.get_rally_half_width()
-	# Tailor landing zones so Air Feint Drop, Tight Spin Drop, Normal Drop, and Backhand Whip each occupy a distinct tactical zone!
-	if trick_mode == &"net_spin":
-		target_xz.y = clampf(target_xz.y, -1.62, -0.98) if team == 0 else clampf(target_xz.y, 0.98, 1.62)
+	# Tailor landing zones so every tactical technique occupies a distinct, readable court zone!
+	if trick_mode == &"smash_block":
+		target_xz.y = clampf(target_xz.y, -1.45, -0.95) if team == 0 else clampf(target_xz.y, 0.95, 1.45)
+	elif trick_mode == &"counter_drive":
+		target_xz.y = clampf(target_xz.y, -5.95, -4.10) if team == 0 else clampf(target_xz.y, 4.10, 5.95)
+	elif trick_mode == &"flat_push":
+		target_xz.y = clampf(target_xz.y, -6.05, -4.95) if team == 0 else clampf(target_xz.y, 4.95, 6.05)
+	elif trick_mode == &"tight_net":
+		target_xz.y = clampf(target_xz.y, -1.42, -0.88) if team == 0 else clampf(target_xz.y, 0.88, 1.42)
+	elif trick_mode == &"net_spin":
+		target_xz.y = clampf(target_xz.y, -1.65, -1.02) if team == 0 else clampf(target_xz.y, 1.02, 1.65)
+	elif trick_mode == &"risky_net":
+		target_xz.y = clampf(target_xz.y, -1.55, -0.95) if team == 0 else clampf(target_xz.y, 0.95, 1.55)
+	elif trick_mode == &"off_balance_clear":
+		# Weak defensive recovery lob lands shorter mid-backcourt so opponent earns attack initiative!
+		target_xz.y = clampf(target_xz.y, -5.20, -3.90) if team == 0 else clampf(target_xz.y, 3.90, 5.20)
+	elif trick_mode == &"off_balance_drop":
+		target_xz.y = clampf(target_xz.y, -2.85, -1.85) if team == 0 else clampf(target_xz.y, 1.85, 2.85)
 	elif trick_mode == &"air_feint":
 		target_xz.y = clampf(target_xz.y, -2.55, -1.35) if team == 0 else clampf(target_xz.y, 1.35, 2.55)
 		if absf(target_xz.x) < rally_w_t * 0.55:
@@ -2293,19 +2481,39 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	elif trick_mode == &"backhand_whip":
 		target_xz.y = clampf(target_xz.y, -5.75, -3.20) if team == 0 else clampf(target_xz.y, 3.20, 5.75)
 
-	var contact_pos := shuttle.global_position
-	var min_clear := 0.10 if trick_mode == &"net_spin" else (0.13 if (trick_mode == &"air_feint" or trick_mode == &"backhand_whip") else (0.24 if trick_mode == &"flick_lob" else (0.11 if shot == &"smash" else (0.14 if shot == &"drop" else 0.26))))
-	var v: Vector3
+	# Compute net-crossing-safe air-brake timing AFTER target_xz is finalized (so backcourt Smash Block & drops always cross Z=0 before braking!)
+	if trick_mode == &"smash_block" or trick_mode == &"tight_net" or trick_mode == &"net_spin" or trick_mode == &"air_feint":
+		var t_net_est := ShuttleSolver.solve_time_to_net(contact_pos.z, target_xz.y, tf, _physics, drag_sc)
+		var post_net_lead := 0.11 if (trick_mode == &"smash_block" or trick_mode == &"tight_net") else 0.08
+		var base_frac := 0.56 if trick_mode == &"tight_net" else (0.58 if trick_mode == &"air_feint" else 0.60)
+		trick_brake_t = maxf(t_net_est + post_net_lead, tf * base_frac) if t_net_est > 0.02 else (tf * base_frac)
 
-	if absf(trick_curve_ax) > 0.1:
-		# Orient lateral spin curve cleanly cross-court (or movement direction) and solve guaranteed in-bounds trajectory!
-		var curve_sign := 1.0 if (target_xz.x - global_position.x) >= 0.0 else -1.0
-		if absf(target_xz.x - global_position.x) < 0.35:
-			if absf(vel_xz.x) > 0.4:
-				curve_sign = signf(vel_xz.x)
-			else:
-				curve_sign = -1.0 if global_position.x >= 0.0 else 1.0
-		trick_curve_ax = absf(trick_curve_ax) * curve_sign
+	var min_clear := 0.095 if trick_mode == &"tight_net" else (
+		0.095 if trick_mode == &"smash_block" else (
+		0.11 if (trick_mode == &"counter_drive" or shot == &"smash") else (
+		0.115 if trick_mode == &"net_spin" else (
+		0.13 if (trick_mode == &"air_feint" or trick_mode == &"backhand_whip") else (
+		0.20 if trick_mode == &"flat_push" else (
+		0.24 if trick_mode == &"flick_lob" else (
+		0.34 if trick_mode == &"off_balance_clear" else (
+		0.16 if shot == &"drop" else 0.26))))))))
+
+	var v: Vector3
+	if risky_net_offset < 10.0:
+		# Compromised tight net drop: exact crossing height reflects fatigue/scoop error (can clip tape or hit mesh!)
+		var target_r := Vector3(target_xz.x, target_y, target_xz.y)
+		v = ShuttleSolver.solve_shot_velocity(contact_pos, target_r, tf, _physics, drag_sc)
+		v = ShuttleSolver.tune_net_crossing_height(contact_pos, target_r, v, tf, _physics, mode, drag_sc, risky_net_offset)
+	elif use_guaranteed_solver or absf(trick_curve_ax) > 0.1:
+		if absf(trick_curve_ax) > 0.1:
+			# Orient lateral spin curve cleanly cross-court (or movement direction) and solve guaranteed in-bounds trajectory!
+			var curve_sign := 1.0 if (target_xz.x - global_position.x) >= 0.0 else -1.0
+			if absf(target_xz.x - global_position.x) < 0.35:
+				if absf(vel_xz.x) > 0.4:
+					curve_sign = signf(vel_xz.x)
+				else:
+					curve_sign = -1.0 if global_position.x >= 0.0 else 1.0
+			trick_curve_ax = absf(trick_curve_ax) * curve_sign
 		var solved := ShuttleSolver.solve_guaranteed_skill_velocity(
 			contact_pos, target_xz, tf, _physics, mode, drag_sc,
 			trick_curve_ax, trick_brake_t, trick_brake_d, -1.0, -1.0, 1.0, min_clear, false
@@ -2371,11 +2579,13 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 	# 0ms Instant Local Racket Swing Visual when clicking LMB/RMB (Host still decides authoritative contact!)
 	var clicked_shot: StringName = &""
 	if input.has_action(InputFrame.ACTION_SMASH):
-		clicked_shot = &"smash"
+		clicked_shot = &"drive" if (rules != null and rules.phase == MatchRules.Phase.SERVE) else &"smash"
 	elif input.has_action(InputFrame.ACTION_DROP):
 		clicked_shot = &"drop"
 	elif input.has_action(InputFrame.ACTION_CLEAR):
 		clicked_shot = &"smash" if not is_grounded else &"clear"
+	elif rules != null and rules.phase == MatchRules.Phase.SERVE and rules.serving_team == team and rules.serving_role == role_index and input.has_action(InputFrame.ACTION_JUMP):
+		clicked_shot = &"drive"
 	if clicked_shot != &"" and _swing_state == SwingState.NONE and rules != null and (rules.phase == MatchRules.Phase.RALLY or rules.phase == MatchRules.Phase.SERVE):
 		_swing_state = SwingState.WINDUP
 		_swing_elapsed = 0.0
