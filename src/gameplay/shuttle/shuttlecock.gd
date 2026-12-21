@@ -41,6 +41,21 @@ var predicted_landing: Vector3 = Vector3.ZERO
 var time_to_land: float = 0.0
 var predicted_in_bounds: bool = true
 
+# Deceptive / Delayed Landing-X Perception State (synced deterministically on both Host & Client with 0 extra bytes!)
+var deceptive_mode_practice: bool = false
+var launch_pos: Vector3 = Vector3.ZERO
+var launch_is_perfect: bool = false
+var launch_shot_tag: String = ""
+var perceived_landing: Vector3 = Vector3.ZERO
+var landing_reveal_alpha: float = 0.0
+var landing_clarity: float = 0.0
+var _crossed_net: bool = false
+var _post_net_age: float = 0.0
+var _initial_time_to_land: float = 1.0
+var _visual_offset_xz: Vector2 = Vector2.ZERO
+var _perceived_accum: float = 0.0
+var _perceived_dirty: bool = true
+
 var _physics: BadmintonPhysics
 var _visual: Node3D
 var _smash_aura: MeshInstance3D
@@ -129,9 +144,11 @@ func _build_visuals() -> void:
 	add_child(_shadow_mesh)
 
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(1.26, 1.26)
+	plane.size = Vector2(2.60, 2.60)
 	_landing_mat = ShaderMaterial.new()
 	_landing_mat.shader = LANDING_SHADER
+	_landing_mat.set_shader_parameter("clarity", 0.0)
+	_landing_mat.set_shader_parameter("visibility", 0.0)
 	_landing_quad = MeshInstance3D.new()
 	_landing_quad.mesh = plane
 	_landing_quad.material_override = _landing_mat
@@ -213,8 +230,20 @@ func hold_at(pos: Vector3) -> void:
 	_zigzag_flipped = false
 	global_position = pos
 	prev_position = pos
+	launch_pos = pos
+	launch_is_perfect = false
+	launch_shot_tag = ""
 	predicted_landing = Vector3(pos.x, 0.0, pos.z)
+	perceived_landing = predicted_landing
 	time_to_land = 0.0
+	landing_reveal_alpha = 0.0
+	landing_clarity = 0.0
+	_crossed_net = false
+	_post_net_age = 0.0
+	_initial_time_to_land = 1.0
+	_visual_offset_xz = Vector2.ZERO
+	_perceived_accum = 0.0
+	_perceived_dirty = false
 	_trail_knots.clear()
 	_pos_history.clear()
 	if _trail_mesh != null:
@@ -263,10 +292,15 @@ func launch(
 	p_phantom_brake_drag: float = 1.0,
 	p_zigzag_flip_time: float = -1.0,
 	p_gravity_boost_time: float = -1.0,
-	p_gravity_boost_mult: float = 1.0
+	p_gravity_boost_mult: float = 1.0,
+	p_is_perfect: bool = false,
+	p_shot_tag: String = ""
 ) -> void:
 	velocity = new_vel
 	prev_position = global_position
+	launch_pos = global_position
+	launch_is_perfect = p_is_perfect
+	launch_shot_tag = p_shot_tag
 	active_in_flight = true
 	is_serve_toss = false
 	is_floor_grace = false
@@ -290,6 +324,16 @@ func launch(
 	_warp_trigger_age = -1.0
 	_warp_fired = false
 	_prediction_dirty = true
+	_crossed_net = absf(launch_pos.z) < 0.08
+	_post_net_age = 0.0
+	_initial_time_to_land = 1.0
+	time_to_land = 1.0
+	perceived_landing = Vector3.ZERO
+	landing_reveal_alpha = 0.0
+	landing_clarity = 0.0
+	_perceived_accum = 0.0
+	_perceived_dirty = true
+	_visual_offset_xz = _compute_initial_uncertainty_offset(launch_pos, new_vel, shot_kind, p_is_perfect, p_shot_tag)
 	_trail_knots.clear()
 	_trail_knots.append(global_position)
 	_pos_history.clear()
@@ -332,10 +376,69 @@ func apply_portal_warp_client(exit_pos: Vector3) -> void:
 	_trail_knots.clear()
 	_trail_knots.append(exit_pos)
 	predicted_landing = Vector3(exit_pos.x, _physics.shuttle_radius if _physics != null else 0.07, exit_pos.z)
+	perceived_landing = Vector3(exit_pos.x, 0.0, exit_pos.z)
 	time_to_land = 0.44
 	predicted_in_bounds = true
+	_crossed_net = true
+	_post_net_age = 0.30
+	_visual_offset_xz = Vector2.ZERO
+	landing_reveal_alpha = 1.0
+	landing_clarity = 0.85
 	_prediction_dirty = true
+	_perceived_dirty = false
 	_update_helpers()
+
+
+func has_crossed_net() -> bool:
+	return _crossed_net
+
+
+func get_perceived_landing() -> Vector3:
+	return perceived_landing if (active_in_flight and not is_serve_toss) else predicted_landing
+
+
+func _is_deceptive_shot() -> bool:
+	if active_skill_id != &"":
+		return true
+	if phantom_brake_time >= 0.0 or zigzag_flip_time >= 0.0 or gravity_boost_time >= 0.0 or absf(curve_accel_x) >= 4.0:
+		return true
+	if last_shot_kind == &"smash" or last_shot_kind == &"drive":
+		return true
+	return launch_shot_tag in [
+		"GIAO VẨY!", "ĐẨY CẦU PHẲNG!", "SMASH BLOCK!", "PHẢN TẠT!",
+		"GIẢ ĐẬP BỎ NHỎ!", "CUỐN LƯỚI!", "BỎ NHỎ XOÁY!", "TRÁI TAY CHÉM CHÉO!", "VẨY CẦU ĐÁNH LỪA!",
+	]
+
+
+func _has_pending_midair_twist() -> bool:
+	if hit_net_this_shot:
+		return false
+	if phantom_brake_time >= 0.0 and not _phantom_brake_fired:
+		return true
+	if zigzag_flip_time >= 0.0 and not _zigzag_flipped:
+		return true
+	if gravity_boost_time >= 0.0 and flight_age < gravity_boost_time:
+		return true
+	if _warp_trigger_age >= 0.0 and not _warp_fired:
+		return true
+	return false
+
+
+func _compute_initial_uncertainty_offset(lpos: Vector3, lvel: Vector3, skind: StringName, is_perf: bool, stag: String) -> Vector2:
+	# Deterministic pseudo-offset from launch state (identical on Host & Online Client — 0 extra bytes!)
+	if stag == "RƯỚN CỨU!" or stag == "LỆCH LƯỚI!":
+		return Vector2.ZERO
+	var h1 := sin(lpos.x * 19.37 + lpos.z * 7.13 + lvel.x * 3.71 + lvel.z * 2.19)
+	var h2 := cos(lpos.x * 11.23 - lpos.z * 13.71 + lvel.y * 5.47)
+	var dir := Vector2(h1, h2)
+	if dir.length_squared() < 0.01:
+		dir = Vector2(1.0, 0.0)
+	else:
+		dir = dir.normalized()
+	var mag := 0.56 if (active_skill_id != &"" or _is_deceptive_shot()) else (0.44 if is_perf else (0.36 if skind == &"drop" else 0.28))
+	if deceptive_mode_practice:
+		mag *= 0.55
+	return dir * mag
 
 
 func _configure_vector_trail_material() -> void:
@@ -499,6 +602,7 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 			velocity.x = -velocity.x * 0.72
 			cur_curve = -curve_accel_x
 			_prediction_dirty = true
+			_perceived_dirty = true
 			plasma_flipped.emit(global_position)
 
 		if _warp_trigger_age >= 0.0 and not _warp_fired and flight_age >= _warp_trigger_age:
@@ -512,9 +616,16 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 			_trail_knots.append(global_position)
 			portal_warped.emit(entry_p, _warp_exit_pos)
 			predicted_landing = Vector3(_warp_exit_pos.x, r, _warp_exit_pos.z)
+			perceived_landing = Vector3(_warp_exit_pos.x, 0.0, _warp_exit_pos.z)
 			time_to_land = 0.44
 			predicted_in_bounds = true
+			_crossed_net = true
+			_post_net_age = 0.30
+			_visual_offset_xz = Vector2.ZERO
+			landing_reveal_alpha = 1.0
+			landing_clarity = 0.85
 			_prediction_dirty = true
+			_perceived_dirty = false
 			continue
 
 		if phantom_brake_time >= 0.0 and flight_age >= phantom_brake_time:
@@ -526,6 +637,7 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 				velocity.z *= 0.24
 				velocity.y = minf(velocity.y, -0.35)
 				_prediction_dirty = true
+				_perceived_dirty = true
 				phantom_braked.emit(global_position)
 
 		var kh := maxf(0.05, _physics.shuttle_drag_x * cur_drag)
@@ -552,8 +664,12 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 				var inten: float = float(nc["intensity"])
 				_net_hit_cooldown = 0.24
 				hit_net_this_shot = true
+				_crossed_net = true
+				_post_net_age = 0.30
+				_visual_offset_xz = Vector2.ZERO
 				shot_seq += 1
 				_prediction_dirty = true
+				_perceived_dirty = true
 
 				if ev == &"under":
 					global_position = next_pos
@@ -622,6 +738,7 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 			_visual.look_at(global_position + dir, Vector3.RIGHT)
 
 	# Event-driven trajectory prediction (~85% less CPU vs recomputing 60x/sec with identical accuracy!)
+	var was_first_pred := _prediction_dirty and flight_age <= dt * 2.5
 	if _prediction_dirty:
 		_prediction_dirty = false
 		var pred := ShuttleSolver.predict_landing(
@@ -642,9 +759,88 @@ func step_physics(dt: float, mode: MatchModeData, rules: MatchRules = null) -> v
 		predicted_landing = pred["pos"]
 		time_to_land = pred["time"]
 		predicted_in_bounds = pred["in_bounds"]
+		if was_first_pred:
+			_initial_time_to_land = maxf(time_to_land, 0.25)
 	else:
 		time_to_land = maxf(0.0, time_to_land - dt)
+	_step_landing_perception(dt, mode)
 	_update_helpers()
+
+
+func _step_landing_perception(dt: float, mode: MatchModeData) -> void:
+	if is_serve_toss:
+		landing_reveal_alpha = 0.0
+		landing_clarity = 0.0
+		return
+
+	if not _crossed_net:
+		if (launch_pos.z > 0.0 and global_position.z <= 0.05) or (launch_pos.z < 0.0 and global_position.z >= -0.05):
+			_crossed_net = true
+	if _crossed_net:
+		_post_net_age += dt
+
+	# Perceived landing separates what eyes/AI see from future hidden twists (brake, zigzag flip, gravity slam, lateral spin)!
+	var has_curve := absf(curve_accel_x) >= 1.5 and not _phantom_brake_fired
+	var has_twist := _has_pending_midair_twist()
+	if (not has_curve) and (not has_twist):
+		perceived_landing = predicted_landing
+		_perceived_dirty = false
+	else:
+		_perceived_accum += dt
+		if _perceived_dirty or _perceived_accum >= 0.05:
+			_perceived_accum = 0.0
+			_perceived_dirty = false
+			var cur_cax := (-curve_accel_x if _zigzag_flipped else curve_accel_x) if has_curve else 0.0
+			var curve_read := lerpf(0.22, 0.92, clampf(flight_age / maxf(_initial_time_to_land * 0.78, 0.25), 0.0, 1.0)) if not _zigzag_flipped else 0.95
+			var cur_drag := phantom_brake_drag if _phantom_brake_fired else drag_scale
+			var cur_grav_t := 0.0 if (gravity_boost_time >= 0.0 and flight_age >= gravity_boost_time) else -1.0
+			var cur_grav_m := gravity_boost_mult if cur_grav_t >= 0.0 else 1.0
+			var est := ShuttleSolver.predict_landing(
+				global_position, velocity, mode, _physics,
+				cur_drag, null, cur_cax * curve_read, -1.0, 1.0, flight_age, -1.0, cur_grav_t, cur_grav_m
+			)
+			var raw_p: Vector3 = est["pos"]
+			var max_x := mode.court_half_width + 1.25
+			var max_z := mode.court_half_length + 1.25
+			raw_p.x = clampf(raw_p.x, -max_x, max_x)
+			raw_p.z = clampf(raw_p.z, -max_z, max_z)
+			if _phantom_brake_fired or _zigzag_flipped or _warp_fired or hit_net_this_shot or perceived_landing.length_squared() < 0.0001:
+				perceived_landing = raw_p
+			else:
+				perceived_landing = perceived_landing.lerp(raw_p, 0.55)
+
+	# Delayed reveal after crossing the net (extra delay on fast/deceptive shots; safety floor at 0.34s before landing!)
+	var is_weak := launch_shot_tag == "RƯỚN CỨU!" or launch_shot_tag == "LỆCH LƯỚI!"
+	var is_decep := _is_deceptive_shot()
+	var reveal_delay := 0.0 if is_weak else (
+		(0.05 if deceptive_mode_practice else (0.14 if _initial_time_to_land < 0.72 else 0.18)) if is_decep else (
+		(0.03 if deceptive_mode_practice else 0.10) if launch_is_perfect else (
+		0.0 if deceptive_mode_practice else 0.06)))
+
+	var should_show := hit_net_this_shot or (_crossed_net and _post_net_age >= reveal_delay) or (time_to_land <= 0.34)
+	if should_show:
+		var fade_rate := 16.0 if (hit_net_this_shot or time_to_land <= 0.28) else 7.5
+		landing_reveal_alpha = minf(1.0, landing_reveal_alpha + dt * fade_rate)
+	else:
+		landing_reveal_alpha = 0.0
+
+	# Uncertainty Zone -> Pinpoint X convergence (stays wide while mid-air twist is still pending!)
+	var target_clarity: float
+	if hit_net_this_shot:
+		target_clarity = 0.92
+	elif is_weak:
+		target_clarity = clampf(1.0 - (time_to_land - 0.44) / 0.65, 0.45, 1.0)
+	elif is_decep:
+		var hi_t := 0.42 if deceptive_mode_practice else 0.48
+		var lo_t := 0.16 if deceptive_mode_practice else 0.18
+		target_clarity = clampf(1.0 - (time_to_land - lo_t) / maxf(hi_t - lo_t, 0.08), 0.0, 1.0)
+		if _has_pending_midair_twist():
+			target_clarity = minf(target_clarity, 0.30)
+	else:
+		var hi_n := 0.72 if launch_is_perfect else 0.85
+		var lo_n := 0.22 if launch_is_perfect else 0.28
+		target_clarity = clampf(1.0 - (time_to_land - lo_n) / maxf(hi_n - lo_n, 0.10), 0.0, 1.0)
+	landing_clarity = lerpf(landing_clarity, target_clarity, 1.0 - exp(-14.0 * dt))
 
 
 func get_recent_positions(rewind_sec: float) -> Array[Vector3]:
@@ -907,15 +1103,16 @@ func _update_helpers() -> void:
 	_shadow_mesh.global_position = Vector3(global_position.x, 0.020, global_position.z)
 	_shadow_mesh.scale = Vector3(sh_sc, 1.0, sh_sc)
 
-	_landing_quad.visible = active_in_flight and not is_serve_toss
+	_landing_quad.visible = active_in_flight and (not is_serve_toss) and landing_reveal_alpha > 0.015
 	if _landing_quad.visible:
-		_landing_quad.global_position = Vector3(predicted_landing.x, 0.026, predicted_landing.z)
-		var col: Color
-		if active_skill_id != &"":
-			_landing_quad.scale = Vector3(1.32, 1.0, 1.32)
-			col = Color(1.0, 0.10, 0.12, 1.0)
-		else:
-			_landing_quad.scale = Vector3.ONE
-			col = Color(0.98, 0.15, 0.15, 1.0) if predicted_in_bounds else Color(0.92, 0.30, 0.26, 0.72)
+		var off_scale := (1.0 - landing_clarity) * (1.0 - landing_clarity)
+		var show_x := perceived_landing.x + _visual_offset_xz.x * off_scale
+		var show_z := perceived_landing.z + _visual_offset_xz.y * off_scale
+		_landing_quad.global_position = Vector3(show_x, 0.026, show_z)
+		# Uniform color (NO IN/OUT spoil!): defender must judge boundary lines by eye!
+		var col := Color(1.0, 0.12, 0.16, 1.0) if active_skill_id != &"" else Color(0.98, 0.18, 0.16, 1.0)
+		_landing_quad.scale = Vector3(1.18, 1.0, 1.18) if active_skill_id != &"" else Vector3.ONE
 		_landing_mat.set_shader_parameter("ring_color", col)
-		_landing_mat.set_shader_parameter("progress", clampf(1.0 - (time_to_land / 1.45), 0.0, 1.0))
+		_landing_mat.set_shader_parameter("progress", clampf(1.0 - (time_to_land / maxf(_initial_time_to_land, 0.35)), 0.0, 1.0))
+		_landing_mat.set_shader_parameter("clarity", landing_clarity)
+		_landing_mat.set_shader_parameter("visibility", landing_reveal_alpha)

@@ -446,30 +446,32 @@ func _run_all_tests() -> void:
 	_assert(pc_q_frame.has_action(InputFrame.ACTION_SKILL), "PC Q triggers ACTION_SKILL")
 
 	var us_node := root.get_node_or_null("/root/UserSettings")
-	var orig_dm: String = str(us_node.get("dash_mode")) if us_node != null else "double_tap"
+	var orig_dk: int = int(us_node.get("dash_keycode")) if us_node != null else KEY_SHIFT
 	if us_node != null:
-		us_node.set("dash_mode", "shift")
-	pc_prov.dash_mode = "shift"
+		us_node.set("dash_keycode", KEY_SHIFT)
+	pc_prov.dash_keycode = KEY_SHIFT
 	var sh_ev := InputEventKey.new()
 	sh_ev.keycode = KEY_SHIFT
 	sh_ev.pressed = true
 	pc_prov.handle_desktop_event(sh_ev)
 	var pc_sh_frame := pc_prov.sample(0.016, {"tick": 3, "hud": null, "mode": singles, "viewport": null})
-	_assert(pc_sh_frame.has_action(InputFrame.ACTION_DASH), "PC Shift triggers ACTION_DASH in shift mode")
+	_assert(pc_sh_frame.has_action(InputFrame.ACTION_DASH), "PC default SHIFT triggers ACTION_DASH")
 
+	# Custom Dash Keybind test: bind KEY_E -> triggers ACTION_DASH only (NOT ACTION_SKILL), and rejects WASD/Space!
 	if us_node != null:
-		us_node.set("dash_mode", "double_tap")
-	pc_prov.dash_mode = "double_tap"
+		_assert(not bool(us_node.call("is_valid_dash_keycode", KEY_W)) and not bool(us_node.call("is_valid_dash_keycode", KEY_SPACE)), "Custom dash key rejects movement/jump keys")
+		_assert(bool(us_node.call("is_valid_dash_keycode", KEY_E)) and str(us_node.call("get_dash_key_label", KEY_E)) == "E", "Custom dash key accepts KEY_E and formats label")
+		us_node.set("dash_keycode", KEY_E)
+	pc_prov.dash_keycode = KEY_E
 	pc_prov.clear_pending_inputs()
-	var d_ev := InputEventKey.new()
-	d_ev.keycode = KEY_D
-	d_ev.pressed = true
-	pc_prov.handle_desktop_event(d_ev)
-	pc_prov.handle_desktop_event(d_ev)
-	var pc_dt_frame := pc_prov.sample(0.016, {"tick": 4, "hud": null, "mode": singles, "viewport": null})
-	_assert(pc_dt_frame.has_action(InputFrame.ACTION_DASH), "PC 2x D triggers ACTION_DASH in double_tap mode")
+	var ce_ev := InputEventKey.new()
+	ce_ev.keycode = KEY_E
+	ce_ev.pressed = true
+	pc_prov.handle_desktop_event(ce_ev)
+	var pc_ce_frame := pc_prov.sample(0.016, {"tick": 4, "hud": null, "mode": singles, "viewport": null})
+	_assert(pc_ce_frame.has_action(InputFrame.ACTION_DASH) and not pc_ce_frame.has_action(InputFrame.ACTION_SKILL), "Custom Dash Key (E) triggers ACTION_DASH cleanly without firing ACTION_SKILL")
 	if us_node != null:
-		us_node.set("dash_mode", orig_dm)
+		us_node.set("dash_keycode", orig_dk)
 
 	var mob_prov := MobileInputProvider.new()
 	mob_prov.trigger_smash(-0.8, true)
@@ -869,6 +871,77 @@ func _run_all_tests() -> void:
 		var sfd: Dictionary = sf_cap[0]
 		var sf_pred := ShuttleSolver.predict_landing(sfd["cpos"] as Vector3, sfd["vel"] as Vector3, singles, physics, float(sfd["dsc"]))
 		_assert(not bool(sf_pred["hit_net"]) and (sf_pred["pos"] as Vector3).z < -2.0, "Safe defensive LMB clear from exhausted low-scoop clears net cleanly")
+
+	# 10. Deceptive / Delayed Landing-X Perception System (Delayed Reveal + Uncertainty Zone + False/Drifting X + No IN/OUT Spoil!)
+	sh_test.deceptive_mode_practice = false
+	# 10a. Hidden while shuttle is still on striker's side of the net
+	var s10_start := Vector3(0.4, 2.40, 4.1)
+	var s10_solved := ShuttleSolver.solve_guaranteed_skill_velocity(s10_start, Vector2(-1.65, -1.60), 0.58, physics, singles, 0.78, -11.5, 0.42, 2.20, -1.0, -1.0, 1.0, 0.13, false)
+	var s10_vel: Vector3 = s10_solved["vel"]
+	var s10_pbt: float = float(s10_solved["phantom_brake_time"])
+	sh_test.global_position = s10_start
+	sh_test.launch(s10_vel, &"drop", 0.78, &"", -11.5, s10_pbt, 2.20, -1.0, -1.0, 1.0, true, "GIẢ ĐẬP BỎ NHỎ!")
+	sh_test.step_physics(1.0 / 60.0, singles, r_tm)
+	_assert(not sh_test.has_crossed_net() and sh_test.landing_reveal_alpha <= 0.001, "Landing X stays completely hidden before crossing net")
+
+	# 10b. Air Feint Drop projects a deeper false landing BEFORE air-brake fires, then snaps tight AFTER air-brake!
+	var saw_false_deep := false
+	var saw_low_clarity_pre_brake := false
+	var saw_post_brake_snap := false
+	var saw_final_lock := false
+	for _k: int in range(180):
+		if not sh_test.active_in_flight:
+			break
+		sh_test.step_physics(1.0 / 60.0, singles, r_tm)
+		if not sh_test._phantom_brake_fired:
+			if sh_test.get_perceived_landing().z < sh_test.predicted_landing.z - 0.55:
+				saw_false_deep = true
+			if sh_test.landing_clarity <= 0.35:
+				saw_low_clarity_pre_brake = true
+		else:
+			if sh_test.get_perceived_landing().distance_to(sh_test.predicted_landing) < 0.25:
+				saw_post_brake_snap = true
+			if sh_test.time_to_land <= 0.12 and sh_test.landing_clarity >= 0.75 and sh_test.landing_reveal_alpha >= 0.9:
+				saw_final_lock = true
+	_assert(saw_false_deep and saw_low_clarity_pre_brake, "Air Feint Drop shows deeper false landing & low clarity before air-brake")
+	_assert(saw_post_brake_snap and saw_final_lock, "Air Feint Drop snaps perceived landing to true spot after brake and locks into crisp X near impact")
+
+	# 10c. Weak off-balance RƯỚN CỨU! lob reveals immediately upon crossing net with zero uncertainty offset
+	var ob_start := Vector3(0.0, 0.90, 4.4)
+	var ob_v := ShuttleSolver.solve_shot_velocity(ob_start, Vector3(0.2, physics.shuttle_radius, -4.5), 1.56, physics, 1.0)
+	ob_v = ShuttleSolver.ensure_net_clearance(ob_start, Vector3(0.2, physics.shuttle_radius, -4.5), ob_v, 1.56, physics, singles, 1.0, 0.34)
+	sh_test.global_position = ob_start
+	sh_test.launch(ob_v, &"clear", 1.0, &"", 0.0, -1.0, 1.0, -1.0, -1.0, 1.0, false, "RƯỚN CỨU!")
+	_assert(sh_test._visual_offset_xz.length_squared() < 0.0001, "Weak RƯỚN CỨU! lob has zero uncertainty center offset")
+	var revealed_fast := false
+	for _k2: int in range(90):
+		if not sh_test.active_in_flight:
+			break
+		sh_test.step_physics(1.0 / 60.0, singles, r_tm)
+		if sh_test.has_crossed_net() and sh_test._post_net_age <= 0.06 and sh_test.landing_reveal_alpha > 0.05:
+			revealed_fast = true
+			break
+	_assert(revealed_fast, "Weak RƯỚN CỨU! lob reveals immediately upon crossing the net")
+
+	# 10d. Uniform X color (NO IN/OUT color spoil!)
+	var out_v := ShuttleSolver.solve_shot_velocity(Vector3(0.0, 1.8, 3.0), Vector3(3.4, physics.shuttle_radius, -5.0), 0.95, physics, 1.0)
+	sh_test.global_position = Vector3(0.0, 1.8, 3.0)
+	sh_test.launch(out_v, &"clear", 1.0)
+	for _k3: int in range(45):
+		if not sh_test.active_in_flight:
+			break
+		sh_test.step_physics(1.0 / 60.0, singles, r_tm)
+	var col_out: Color = sh_test._landing_mat.get_shader_parameter("ring_color")
+	var in_v := ShuttleSolver.solve_shot_velocity(Vector3(0.0, 1.8, 3.0), Vector3(0.4, physics.shuttle_radius, -5.0), 0.95, physics, 1.0)
+	sh_test.global_position = Vector3(0.0, 1.8, 3.0)
+	sh_test.launch(in_v, &"clear", 1.0)
+	for _k4: int in range(45):
+		if not sh_test.active_in_flight:
+			break
+		sh_test.step_physics(1.0 / 60.0, singles, r_tm)
+	var col_in: Color = sh_test._landing_mat.get_shader_parameter("ring_color")
+	_assert(col_out.is_equal_approx(col_in), "Landing X uses identical color for IN and OUT shots (no IN/OUT spoil)")
+
 	var scorch_host := Node3D.new()
 	root.add_child(scorch_host)
 	SwingVFX.spawn_court_scorch(scorch_host, Vector3(0.0, 0.0, -2.5), Color(1.0, 0.56, 0.18))

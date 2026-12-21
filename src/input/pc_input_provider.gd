@@ -2,26 +2,20 @@ class_name PCInputProvider
 extends InputProvider
 
 # Pure Desktop PC input provider (zero mobile/touch logic):
-#   WASD / Arrows        -> 8-way court movement (Double-Tap direction = instant Athletic Dash!)
-#   Shift / Mouse4-5     -> Athletic Quick-Step Dash / Diving Save Lunge!
-#   Mouse                -> 1:1 unshaken court raycast (zero shake jitter!)
-#   Space                -> Athletic Jump (click LMB/RMB in mid-air for Jump Smash / Jump Drop!)
-#   LMB / J              -> Clear / Net Kill on ground (auto Rescue-Dash if stretching far!) · Jump Smash in mid-air!
-#   RMB / K              -> Drop on ground (auto Rescue-Dash if stretching far!) · Jump Drop in mid-air!
-#   Q / E / MMB          -> HERO ULTIMATE SKILL!
-
-const DOUBLE_TAP_WINDOW_MS: int = 240
-const DOUBLE_TAP_COOLDOWN_MS: int = 260
+#   WASD / Arrows          -> 8-way court movement
+#   Custom Key (SHIFT) / Mouse4-5 -> Athletic Quick-Step Dash / Diving Save Lunge!
+#   Mouse                  -> 1:1 unshaken court raycast (zero shake jitter!)
+#   Space                  -> Athletic Jump (click LMB/RMB in mid-air for Jump Smash / Jump Drop!)
+#   LMB / J                -> Clear / Net Kill on ground (auto Rescue-Dash if stretching far!) · Jump Smash in mid-air!
+#   RMB / K                -> Drop on ground (auto Rescue-Dash if stretching far!) · Jump Drop in mid-air!
+#   Q / E / MMB            -> HERO ULTIMATE SKILL!
 
 var viewer_team: int = 0
-var dash_mode: String = "double_tap" # "shift" | "double_tap"
+var dash_mode: String = "shift" # Always single-key Quick Dash (customizable via dash_keycode, default SHIFT)
+var dash_keycode: int = KEY_SHIFT
 var _frame: InputFrame = InputFrame.new()
 var _aim_world: Vector2 = Vector2(0.0, -4.0)
 var _aim_target: Vector2 = Vector2(0.0, -4.0)
-var _last_dir_key: StringName = &""
-var _last_dir_tap_ms: int = 0
-var _last_dt_dash_ms: int = 0
-var _pending_dash_dir: Vector2 = Vector2.ZERO
 var _prev_space_down: bool = false
 
 
@@ -34,59 +28,31 @@ func set_viewer_team(team_idx: int) -> void:
 
 func clear_pending_inputs() -> void:
 	_frame.clear_edges()
-	_pending_dash_dir = Vector2.ZERO
-	_last_dir_key = &""
-	_last_dir_tap_ms = 0
 	_prev_space_down = false
 
 
-func _register_dir_tap(dir_key: StringName, screen_dir: Vector2) -> void:
-	var now := Time.get_ticks_msec()
-	if dir_key == _last_dir_key and _last_dir_tap_ms > 0 and (now - _last_dir_tap_ms) <= DOUBLE_TAP_WINDOW_MS and (now - _last_dt_dash_ms) >= DOUBLE_TAP_COOLDOWN_MS:
-		_last_dir_key = &""
-		_last_dir_tap_ms = 0
-		_last_dt_dash_ms = now
-		_frame.action_bits |= InputFrame.ACTION_DASH
-		_pending_dash_dir = (-screen_dir) if viewer_team == 1 else screen_dir
-	else:
-		_last_dir_key = dir_key
-		_last_dir_tap_ms = now
-
-
-func _resolve_dash_mode() -> String:
+func _resolve_dash_keycode() -> int:
 	var ml := Engine.get_main_loop()
 	if ml is SceneTree:
 		var us := (ml as SceneTree).root.get_node_or_null("/root/UserSettings")
 		if us != null:
-			var m := str(us.get("dash_mode"))
-			if m == "shift" or m == "double_tap":
-				dash_mode = m
-	return dash_mode
+			var dk_v = us.get("dash_keycode")
+			if dk_v != null and int(dk_v) > 0:
+				dash_keycode = int(dk_v)
+	return dash_keycode
 
 
 func handle_desktop_event(event: InputEvent) -> void:
-	var dm := _resolve_dash_mode()
+	var dk := _resolve_dash_keycode()
 	if event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
+			if ke.keycode == dk:
+				_frame.action_bits |= InputFrame.ACTION_DASH
+				return
 			match ke.keycode:
-				KEY_W, KEY_UP:
-					if dm == "double_tap":
-						_register_dir_tap(&"up", Vector2(0.0, -1.0))
-				KEY_S, KEY_DOWN:
-					if dm == "double_tap":
-						_register_dir_tap(&"down", Vector2(0.0, 1.0))
-				KEY_A, KEY_LEFT:
-					if dm == "double_tap":
-						_register_dir_tap(&"left", Vector2(-1.0, 0.0))
-				KEY_D, KEY_RIGHT:
-					if dm == "double_tap":
-						_register_dir_tap(&"right", Vector2(1.0, 0.0))
 				KEY_SPACE:
 					_frame.action_bits |= InputFrame.ACTION_JUMP
-				KEY_SHIFT:
-					if dm == "shift":
-						_frame.action_bits |= InputFrame.ACTION_DASH
 				KEY_J:
 					_frame.action_bits |= InputFrame.ACTION_CLEAR
 				KEY_K:
@@ -150,9 +116,6 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		# Team 1 looks toward +Z from -Z behind-court camera: mirror X and Z screen inputs to world coords!
 		kb = -kb
 	var mv := kb.normalized() if kb.length_squared() > 0.01 else Vector2.ZERO
-	if mv.length_squared() < 0.01 and _pending_dash_dir.length_squared() > 0.01:
-		mv = _pending_dash_dir
-	_pending_dash_dir = Vector2.ZERO
 
 	if viewport != null and mode != null:
 		_aim_target = compute_mouse_aim_target(viewport, camera_rig, mode, rules)
@@ -164,7 +127,10 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 	_frame.move_xz = mv
 	_frame.aim_world = _aim_world
 	_frame.has_aim = true
-	if Input.is_key_pressed(KEY_F) or Input.is_key_pressed(KEY_C):
+	var dk := _resolve_dash_keycode()
+	var focus_f := Input.is_key_pressed(KEY_F) and dk != KEY_F
+	var focus_c := Input.is_key_pressed(KEY_C) and dk != KEY_C
+	if focus_f or focus_c:
 		_frame.action_bits |= InputFrame.ACTION_FOCUS
 	else:
 		_frame.action_bits &= ~InputFrame.ACTION_FOCUS

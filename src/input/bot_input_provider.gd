@@ -106,9 +106,15 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		_move_to(frame, me.global_position, defend_pos, 0.35, 0.48)
 		return frame
 
-	var land := shuttle.predicted_landing
+	# Hold athletic defense stance while incoming shuttle hasn't crossed the net yet (no psychic pre-net sprinting!)
+	if rules.last_hitter_team != me.team and not shuttle.has_crossed_net() and shuttle.time_to_land > 0.34:
+		_move_to(frame, me.global_position, defend_pos, 0.30, 0.56)
+		return frame
+
+	var land := shuttle.get_perceived_landing()
 	var coming_to_me := (me.team == 0 and land.z > -0.1) or (me.team == 1 and land.z < 0.1)
-	if coming_to_me and not shuttle.predicted_in_bounds and not shuttle.is_serve_toss:
+	var out_read_clarity := 0.90 if difficulty == "easy" else (0.64 if difficulty == "pro" else 0.78)
+	if coming_to_me and not shuttle.predicted_in_bounds and not shuttle.is_serve_toss and shuttle.landing_clarity >= out_read_clarity:
 		if rules.is_serve_flight:
 			_move_to(frame, me.global_position, home_pos, 0.30, _speed_cap())
 			return frame

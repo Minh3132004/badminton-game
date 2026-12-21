@@ -14,7 +14,10 @@ var _tab_panels: Dictionary = {}
 
 # Gameplay tab controls
 var _cam_buttons: Dictionary = {}
-var _dash_buttons: Dictionary = {}
+var _dash_key_btn: Button
+var _dash_key_reset_btn: Button
+var _dash_key_status_lbl: Label
+var _listening_dash_key: bool = false
 
 # Audio tab controls
 var _mute_btn: Button
@@ -61,6 +64,7 @@ func _get_settings() -> Node:
 
 func open_modal(initial_tab: String = "") -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_listening_dash_key = false
 	if initial_tab != "" and _tab_panels.has(initial_tab):
 		_select_tab(initial_tab)
 	_sync_from_settings()
@@ -68,8 +72,40 @@ func open_modal(initial_tab: String = "") -> void:
 
 
 func close_modal() -> void:
+	_listening_dash_key = false
 	visible = false
 	closed.emit()
+
+
+func _input(event: InputEvent) -> void:
+	if not visible or not _listening_dash_key:
+		return
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if not ke.pressed or ke.echo:
+			return
+		get_viewport().set_input_as_handled()
+		if ke.keycode == KEY_ESCAPE:
+			_listening_dash_key = false
+			if _dash_key_status_lbl != null:
+				_dash_key_status_lbl.text = "Đã hủy đổi phím."
+				_dash_key_status_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
+			_sync_from_settings()
+			return
+		var us := _get_settings()
+		if us != null and bool(us.call("set_dash_key", ke.keycode)):
+			_listening_dash_key = false
+			_emit_click()
+			var klbl: String = str(us.call("get_dash_key_label", ke.keycode))
+			if _dash_key_status_lbl != null:
+				_dash_key_status_lbl.text = "✓ Đã gán phím [%s] để Lướt nhanh!" % klbl
+				_dash_key_status_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_MINT)
+			_sync_from_settings()
+		else:
+			var bad_name := OS.get_keycode_string(ke.keycode).strip_edges().to_upper()
+			if _dash_key_status_lbl != null:
+				_dash_key_status_lbl.text = "Phím [%s] trùng phím di chuyển/nhảy — hãy chọn phím khác!" % (bad_name if bad_name != "" else "?")
+				_dash_key_status_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_CORAL)
 
 
 func _build_ui() -> void:
@@ -231,24 +267,45 @@ func _build_gameplay_tab(parent: Control) -> void:
 		var dash_box := VBoxContainer.new()
 		dash_box.add_theme_constant_override("separation", 6)
 		v.add_child(dash_box)
-		dash_box.add_child(UIPalette.make_label("Cách kích hoạt Lướt nhanh (Dash)", 13, UIPalette.TEXT_PRIMARY, &"bold"))
-		var dash_row := HBoxContainer.new()
-		dash_row.add_theme_constant_override("separation", 8)
-		dash_box.add_child(dash_row)
-		for d_cfg in [["double_tap", "NHẤN 2 LẦN (2x WASD)"], ["shift", "PHÍM SHIFT"]]:
-			var did: String = d_cfg[0]
-			var db := UIPalette.make_button(str(d_cfg[1]), &"glass", Vector2(0.0, 40.0), 12)
-			db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			db.pressed.connect(func() -> void:
-				var us := _get_settings()
-				if us != null:
-					us.dash_mode = did
-					us.save_settings()
-				_emit_click()
-				_sync_from_settings()
-			)
-			dash_row.add_child(db)
-			_dash_buttons[did] = db
+		dash_box.add_child(UIPalette.make_label("Phím Lướt nhanh (Dash)", 13, UIPalette.TEXT_PRIMARY, &"bold"))
+
+		var dash_key_row := HBoxContainer.new()
+		dash_key_row.add_theme_constant_override("separation", 8)
+		dash_box.add_child(dash_key_row)
+
+		_dash_key_btn = UIPalette.make_button("ĐỔI PHÍM: [ SHIFT ]", &"glass", Vector2(0.0, 40.0), 12)
+		_dash_key_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_dash_key_btn.pressed.connect(func() -> void:
+			_emit_click()
+			_dash_key_btn.release_focus()
+			_listening_dash_key = not _listening_dash_key
+			if _dash_key_status_lbl != null:
+				if _listening_dash_key:
+					_dash_key_status_lbl.text = "Nhấn 1 phím bất kỳ trên bàn phím để gán (ESC để hủy)..."
+					_dash_key_status_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_AMBER)
+				else:
+					_dash_key_status_lbl.text = ""
+			_sync_from_settings()
+		)
+		dash_key_row.add_child(_dash_key_btn)
+
+		_dash_key_reset_btn = UIPalette.make_button("Mặc định (SHIFT)", &"glass", Vector2(138.0, 40.0), 11)
+		_dash_key_reset_btn.pressed.connect(func() -> void:
+			_listening_dash_key = false
+			var us := _get_settings()
+			if us != null:
+				us.call("set_dash_key", KEY_SHIFT)
+			_emit_click()
+			if _dash_key_status_lbl != null:
+				_dash_key_status_lbl.text = "Đã đặt lại phím [SHIFT]."
+				_dash_key_status_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
+			_sync_from_settings()
+		)
+		dash_key_row.add_child(_dash_key_reset_btn)
+
+		_dash_key_status_lbl = UIPalette.make_label("", 11, UIPalette.TEXT_MUTED, &"medium")
+		_dash_key_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dash_box.add_child(_dash_key_status_lbl)
 
 
 func _build_audio_tab(parent: Control) -> void:
@@ -401,6 +458,7 @@ func _build_account_tab(parent: Control) -> void:
 
 
 func _select_tab(tab_id: String) -> void:
+	_listening_dash_key = false
 	_active_tab = tab_id
 	for tid: String in _tab_buttons.keys():
 		var tb: Button = _tab_buttons[tid]
@@ -475,8 +533,14 @@ func _sync_from_settings() -> void:
 	# Gameplay tab
 	for cid: String in _cam_buttons.keys():
 		UIPalette.apply_toggle_style(_cam_buttons[cid] as Button, cid == str(us.camera_preset), UIPalette.ACCENT_CYAN)
-	for did: String in _dash_buttons.keys():
-		UIPalette.apply_toggle_style(_dash_buttons[did] as Button, did == str(us.dash_mode), UIPalette.ACCENT_MINT)
+	var dk_label: String = str(us.call("get_dash_key_label")) if us.has_method("get_dash_key_label") else "SHIFT"
+	if _dash_key_btn != null:
+		if _listening_dash_key:
+			_dash_key_btn.text = "⌨ NHẤN PHÍM MỚI..."
+			UIPalette.apply_toggle_style(_dash_key_btn, true, UIPalette.ACCENT_AMBER)
+		else:
+			_dash_key_btn.text = "ĐỔI PHÍM: [ %s ]" % dk_label
+			UIPalette.apply_toggle_style(_dash_key_btn, true, UIPalette.ACCENT_MINT)
 
 	# Audio tab
 	if _mute_btn != null:

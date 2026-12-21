@@ -312,6 +312,7 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	shuttle.is_floor_grace = false
 	shuttle.shot_seq = 0
 	practice_mode = is_practice
+	shuttle.deceptive_mode_practice = practice_mode
 
 	# Determine Online / Tournament / Offline mode config
 	_is_online_host = online_match and OnlineManager != null and OnlineManager.is_host()
@@ -421,6 +422,7 @@ func _on_user_settings_changed() -> void:
 		hud.refresh_pc_controls_hint()
 	if _pc_provider != null:
 		_pc_provider.dash_mode = UserSettings.dash_mode
+		_pc_provider.dash_keycode = UserSettings.dash_keycode
 		_pc_provider.clear_pending_inputs()
 
 
@@ -819,6 +821,7 @@ func _setup_serve_positions() -> void:
 		OnlineManager.flush_remote_actions()
 	if _pc_provider != null:
 		_pc_provider.dash_mode = UserSettings.dash_mode
+		_pc_provider.dash_keycode = UserSettings.dash_keycode
 		_pc_provider.clear_pending_inputs()
 	if _mobile_provider != null:
 		_mobile_provider.clear_pending_inputs()
@@ -860,6 +863,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
+			var is_custom_dash_key := (
+				_pc_provider != null
+				and not hud.is_modal_blocking()
+				and ke.keycode == UserSettings.dash_keycode
+			)
+			if is_custom_dash_key:
+				_pc_provider.handle_desktop_event(event)
+				return
 			match ke.keycode:
 				KEY_1:
 					_hot_swap_practice_hero(0)
@@ -913,13 +924,13 @@ func _unhandled_input(event: InputEvent) -> void:
 					_cycle_practice_drill()
 					return
 				KEY_V:
-					if not hud.is_modal_blocking():
+					if not hud.is_modal_blocking() and UserSettings.dash_keycode != KEY_V:
 						_cycle_camera_preset()
-					return
+						return
 				KEY_R:
-					if not online_match and not hud.is_modal_blocking():
+					if not online_match and not hud.is_modal_blocking() and UserSettings.dash_keycode != KEY_R:
 						_on_reset_pressed()
-					return
+						return
 				KEY_ESCAPE:
 					if hud.is_settings_open():
 						hud.close_settings()
@@ -1749,17 +1760,17 @@ func _apply_struck_fx_and_rules(
 
 	shuttle.global_position = contact_pos
 	if practice_mode:
-		shuttle.launch(new_vel, shot_kind, drag_sc, skill_id, curve_ax, phantom_brake_t, phantom_brake_d, zigzag_flip_t, gravity_boost_t, gravity_boost_m)
+		shuttle.launch(new_vel, shot_kind, drag_sc, skill_id, curve_ax, phantom_brake_t, phantom_brake_d, zigzag_flip_t, gravity_boost_t, gravity_boost_m, is_perfect, shot_tag)
 	elif rules.phase == MatchRules.Phase.SERVE:
 		rules.on_serve_launched(player.team)
 		court.set_serve_box_highlight(rules.serving_team == _local_team, rules.get_valid_serve_box() if rules.serving_team == _local_team else {}, {})
 		if hud != null:
 			hud.set_serve_controls_hint(false)
-		shuttle.launch(new_vel, shot_kind, drag_sc, skill_id, curve_ax, phantom_brake_t, phantom_brake_d, zigzag_flip_t, gravity_boost_t, gravity_boost_m)
+		shuttle.launch(new_vel, shot_kind, drag_sc, skill_id, curve_ax, phantom_brake_t, phantom_brake_d, zigzag_flip_t, gravity_boost_t, gravity_boost_m, is_perfect, shot_tag)
 	else:
 		rules.on_shuttle_hit(player.team)
 		court.set_serve_box_highlight(false)
-		shuttle.launch(new_vel, shot_kind, drag_sc, skill_id, curve_ax, phantom_brake_t, phantom_brake_d, zigzag_flip_t, gravity_boost_t, gravity_boost_m)
+		shuttle.launch(new_vel, shot_kind, drag_sc, skill_id, curve_ax, phantom_brake_t, phantom_brake_d, zigzag_flip_t, gravity_boost_t, gravity_boost_m, is_perfect, shot_tag)
 
 	GameBus.shuttle_hit.emit(shot_kind, contact_pos, is_local_actor)
 	_rally_hits += 1

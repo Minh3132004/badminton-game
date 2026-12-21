@@ -802,11 +802,8 @@ func refresh_pc_controls_hint() -> void:
 		return
 	_pc_hint_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96, 0.72))
 	var us := get_node_or_null("/root/UserSettings")
-	var dm: String = str(us.get("dash_mode")) if us != null else "double_tap"
-	if dm == "shift":
-		_pc_hint_lbl.text = "WASD Chạy · SHIFT Lướt · SPACE Nhấp Giả / Giữ Gồng Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ"
-	else:
-		_pc_hint_lbl.text = "WASD (2x Lướt) · SPACE Nhấp Giả / Giữ Gồng Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ"
+	var dkl: String = str(us.call("get_dash_key_label")) if (us != null and us.has_method("get_dash_key_label")) else "SHIFT"
+	_pc_hint_lbl.text = "WASD Chạy · %s Lướt · SPACE Nhấp Giả / Giữ Gồng Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ" % dkl
 
 
 func _build_mobile_controls(root: Control) -> void:
