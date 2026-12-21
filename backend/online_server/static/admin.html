@@ -111,25 +111,14 @@
       <h2 style="margin:0;font-size:20px;">🛡️ Badminton Pro Admin</h2>
       <a href="/" class="muted" style="font-size:12px;text-decoration:none;">← Về game</a>
     </div>
-    <p class="muted" style="margin:0 0 16px;font-size:13px;">Đăng nhập bằng Admin Key hoặc tài khoản có quyền <b>[ADMIN]</b>.</p>
+    <p class="muted" style="margin:0 0 16px;font-size:13px;">Đăng nhập bằng tài khoản Quản trị viên (<b>ADMIN</b>).</p>
 
-    <div class="tabs">
-      <button id="tabKey" class="tab active" type="button">Dùng Admin Key</button>
-      <button id="tabAcc" class="tab" type="button">Tài khoản Admin</button>
-    </div>
-
-    <form id="keyForm">
-      <label for="adminKeyInput">X-Admin-Key (BADMINTON_ADMIN_KEY trong .env)</label>
-      <input id="adminKeyInput" type="password" placeholder="Nhập khóa Admin..." autocomplete="off" />
-      <button class="btn btn-primary" style="width:100%;margin-top:14px;" type="submit">Đăng nhập Quản trị</button>
-    </form>
-
-    <form id="accForm" class="hidden">
-      <label for="accUserInput">Tên đăng nhập Admin</label>
-      <input id="accUserInput" type="text" placeholder="vd: minh_admin" autocomplete="username" />
+    <form id="accForm">
+      <label for="accUserInput">Tên đăng nhập</label>
+      <input id="accUserInput" type="text" placeholder="admin" autocomplete="username" autofocus />
       <label for="accPassInput">Mật khẩu</label>
       <input id="accPassInput" type="password" placeholder="••••••" autocomplete="current-password" />
-      <button class="btn btn-primary" style="width:100%;margin-top:14px;" type="submit">Đăng nhập Tài khoản</button>
+      <button class="btn btn-primary" style="width:100%;margin-top:16px;" type="submit">Đăng nhập</button>
     </form>
 
     <div id="loginErr" class="err hidden"></div>
@@ -261,10 +250,8 @@ function showToast(msg, isErr = false) {
 
 function getAuthHeaders() {
   const h = { "Content-Type": "application/json" };
-  const key = sessionStorage.getItem("bp_admin_key");
   const tok = sessionStorage.getItem("bp_admin_token");
-  if (key) h["X-Admin-Key"] = key;
-  else if (tok) h["Authorization"] = "Bearer " + tok;
+  if (tok) h["Authorization"] = "Bearer " + tok;
   return h;
 }
 
@@ -335,9 +322,8 @@ async function refreshAll(silent = false) {
   } catch (err) {
     if (!silent) showToast("Lỗi: " + err.message, true);
     if (String(err.message).includes("401") || String(err.message).includes("403") || String(err.message).includes("quyền")) {
-      sessionStorage.removeItem("bp_admin_key");
       sessionStorage.removeItem("bp_admin_token");
-      showLogin("Phiên quản trị hết hạn hoặc khóa không hợp lệ.");
+      showLogin("Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.");
     }
   }
 }
@@ -480,33 +466,6 @@ window.resetPw = async (username) => {
   } catch (e) { showToast("Lỗi: " + e.message, true); }
 };
 
-$("tabKey").onclick = () => {
-  $("tabKey").classList.add("active"); $("tabAcc").classList.remove("active");
-  $("keyForm").classList.remove("hidden"); $("accForm").classList.add("hidden");
-  $("loginErr").classList.add("hidden");
-};
-$("tabAcc").onclick = () => {
-  $("tabAcc").classList.add("active"); $("tabKey").classList.remove("active");
-  $("accForm").classList.remove("hidden"); $("keyForm").classList.add("hidden");
-  $("loginErr").classList.add("hidden");
-};
-
-$("keyForm").onsubmit = async (e) => {
-  e.preventDefault();
-  const key = $("adminKeyInput").value.trim();
-  if (!key) return;
-  sessionStorage.removeItem("bp_admin_token");
-  sessionStorage.setItem("bp_admin_key", key);
-  try {
-    await api("/v1/admin/online");
-    $("adminKeyInput").value = "";
-    showDashboard("ADMIN KEY");
-  } catch (err) {
-    sessionStorage.removeItem("bp_admin_key");
-    showLogin("Khóa Admin không đúng hoặc chưa cấu hình BADMINTON_ADMIN_KEY.");
-  }
-};
-
 $("accForm").onsubmit = async (e) => {
   e.preventDefault();
   const username = $("accUserInput").value.trim();
@@ -521,8 +480,8 @@ $("accForm").onsubmit = async (e) => {
     const d = await res.json();
     if (!res.ok) throw new Error(d.detail || "Đăng nhập thất bại");
     if (d.profile?.role !== "admin") throw new Error("Tài khoản này không có quyền Admin.");
-    sessionStorage.removeItem("bp_admin_key");
     sessionStorage.setItem("bp_admin_token", d.access_token);
+    sessionStorage.setItem("bp_admin_user", d.profile.username);
     $("accPassInput").value = "";
     showDashboard("ADMIN @" + d.profile.username);
   } catch (err) {
@@ -531,8 +490,8 @@ $("accForm").onsubmit = async (e) => {
 };
 
 $("logoutBtn").onclick = () => {
-  sessionStorage.removeItem("bp_admin_key");
   sessionStorage.removeItem("bp_admin_token");
+  sessionStorage.removeItem("bp_admin_user");
   showLogin();
 };
 $("refreshBtn").onclick = () => refreshAll();
@@ -543,10 +502,9 @@ $("searchInput").addEventListener("input", () => {
 });
 
 (async () => {
-  if (sessionStorage.getItem("bp_admin_key")) {
-    showDashboard("ADMIN KEY");
-  } else if (sessionStorage.getItem("bp_admin_token")) {
-    showDashboard("ADMIN");
+  if (sessionStorage.getItem("bp_admin_token")) {
+    const u = sessionStorage.getItem("bp_admin_user");
+    showDashboard(u ? ("ADMIN @" + u) : "ADMIN");
   }
 })();
 </script>
