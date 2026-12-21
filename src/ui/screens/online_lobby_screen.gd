@@ -24,15 +24,25 @@ var _lan_view: HBoxContainer
 var _room_view: HBoxContainer
 
 # Cloud View Controls
-var _srv_bar: PanelContainer
-var _cloud_url_edit: LineEdit
 var _cloud_dot_lbl: Label
+var _cloud_ranked: bool = false
+var _btn_type_casual: Button
+var _btn_type_ranked: Button
+var _casual_cols: HBoxContainer
+var _ranked_view: CenterContainer
+var _ranked_icon: TextureRect
+var _ranked_tier_lbl: Label
+var _ranked_pts_lbl: Label
+var _rk_1v1_btn: Button
+var _rk_2v2_btn: Button
+var _create_c_btn: Button
 var _qm_1v1_btn: Button
 var _qm_2v2_btn: Button
 var _qm_coop_btn: Button
 var _qm_panel: PanelContainer
 var _qm_lbl: Label
 var _qm_elapsed: float = 0.0
+var _qm_is_ranked: bool = false
 
 var _c_name_edit: LineEdit
 var _c_mode_idx: int = 0
@@ -87,7 +97,7 @@ const POINTS: Array[int] = [7, 11, 21]
 static func _mode_label(mode_id: String) -> String:
 	match mode_id:
 		"2v2_coop":
-			return "2P vs 2 AI"
+			return "2P vs 2 MÁY"
 		"2v2":
 			return "2v2"
 		_:
@@ -97,11 +107,11 @@ static func _mode_label(mode_id: String) -> String:
 static func _ai_diff_label(diff: String) -> String:
 	match diff:
 		"easy":
-			return "AI DỄ"
+			return "MÁY DỄ"
 		"pro":
-			return "AI CAO THỦ"
+			return "MÁY CAO THỦ"
 		_:
-			return "AI CHUẨN"
+			return "MÁY CHUẨN"
 
 
 func _ready() -> void:
@@ -116,8 +126,6 @@ func _ready() -> void:
 		_refresh_view_mode()
 	elif not OnlineManager.is_cloud_connected() and OnlineManager.transport != OnlineManager.Transport.LAN_ENET:
 		OnlineManager.connect_cloud(UserSettings.online_relay_url)
-		if _cloud_url_edit != null:
-			_cloud_url_edit.text = UserSettings.online_relay_url
 	else:
 		OnlineManager.cloud_refresh_rooms()
 		_refresh_view_mode()
@@ -136,13 +144,13 @@ func _process(delta: float) -> void:
 	if OnlineManager.is_quickmatching and _qm_lbl != null:
 		_qm_elapsed += delta
 		var secs := int(_qm_elapsed)
-		_qm_lbl.text = "🔍 Đang tìm đối thủ Toàn Cầu... (%02d:%02d)" % [secs / 60, secs % 60]
+		var q_tag := "Xếp Hạng" if _qm_is_ranked else "Đấu Thường"
+		_qm_lbl.text = "🔍 Đang tìm đối thủ %s... (%02d:%02d)" % [q_tag, secs / 60, secs % 60]
 
 
 func _connect_signals() -> void:
 	OnlineManager.connection_state_changed.connect(_on_conn_state)
 	OnlineManager.cloud_status_changed.connect(_on_cloud_status)
-	OnlineManager.connected_url_changed.connect(_on_connected_url_changed)
 	OnlineManager.cloud_rooms_updated.connect(_refresh_cloud_rooms)
 	OnlineManager.quickmatch_status_changed.connect(_on_quickmatch_status)
 	OnlineManager.roster_updated.connect(_on_roster_updated)
@@ -161,8 +169,6 @@ func _disconnect_signals() -> void:
 		OnlineManager.connection_state_changed.disconnect(_on_conn_state)
 	if OnlineManager.cloud_status_changed.is_connected(_on_cloud_status):
 		OnlineManager.cloud_status_changed.disconnect(_on_cloud_status)
-	if OnlineManager.connected_url_changed.is_connected(_on_connected_url_changed):
-		OnlineManager.connected_url_changed.disconnect(_on_connected_url_changed)
 	if OnlineManager.cloud_rooms_updated.is_connected(_refresh_cloud_rooms):
 		OnlineManager.cloud_rooms_updated.disconnect(_refresh_cloud_rooms)
 	if OnlineManager.quickmatch_status_changed.is_connected(_on_quickmatch_status):
@@ -260,14 +266,6 @@ func _build_layout() -> void:
 	_ping_lbl.visible = false
 	st_row.add_child(_ping_lbl)
 
-	var srv_toggle := UIPalette.make_button("⚙ MÁY CHỦ", &"glass", Vector2(114.0, 38.0), 12)
-	srv_toggle.pressed.connect(func() -> void:
-		GameBus.ui_clicked.emit()
-		if _srv_bar != null:
-			_srv_bar.visible = not _srv_bar.visible
-	)
-	top.add_child(srv_toggle)
-
 	_auth_btn = UIPalette.make_button("🔐 ĐĂNG NHẬP", &"glass", Vector2(130.0, 38.0), 12)
 	_auth_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
@@ -328,11 +326,12 @@ func _build_layout() -> void:
 
 func _on_auth_state_changed(logged_in: bool, _uname: String) -> void:
 	_refresh_auth_btn()
+	_refresh_match_type_ui()
 	if not logged_in and OnlineManager.transport == OnlineManager.Transport.CLOUD_WS:
 		if OnlineManager.is_quickmatching:
 			OnlineManager.cloud_cancel_quickmatch()
 		if OnlineManager.is_in_room():
-			OnlineManager.leave_room()
+			OnlineManager.cloud_leave_room()
 		_refresh_view_mode()
 
 
@@ -348,42 +347,6 @@ func _refresh_auth_btn() -> void:
 
 
 func _build_cloud_view() -> void:
-	# Collapsible Server URL Settings Bar (hidden by default so the Online Lobby stays clean for players!)
-	_srv_bar = PanelContainer.new()
-	_srv_bar.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.20, 0.88, 1.0, 0.35), 14))
-	_srv_bar.visible = false
-	_cloud_view.add_child(_srv_bar)
-	var sp := MarginContainer.new()
-	sp.add_theme_constant_override("margin_left", 14)
-	sp.add_theme_constant_override("margin_right", 14)
-	sp.add_theme_constant_override("margin_top", 8)
-	sp.add_theme_constant_override("margin_bottom", 8)
-	_srv_bar.add_child(sp)
-	var sr := HBoxContainer.new()
-	sr.add_theme_constant_override("separation", 10)
-	sp.add_child(sr)
-
-	sr.add_child(UIPalette.make_label("Máy chủ:", 12, UIPalette.TEXT_MUTED, &"bold"))
-	_cloud_url_edit = _make_input(UserSettings.online_relay_url)
-	_cloud_url_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cloud_url_edit.placeholder_text = "wss://domain-cua-ban/ws"
-	_cloud_url_edit.text_submitted.connect(func(_t: String) -> void: _on_cloud_connect_pressed())
-	sr.add_child(_cloud_url_edit)
-
-	var conn_btn := UIPalette.make_button("↻ KẾT NỐI", &"mint", Vector2(106.0, 36.0), 12)
-	conn_btn.pressed.connect(_on_cloud_connect_pressed)
-	sr.add_child(conn_btn)
-
-	var web_btn := UIPalette.make_button("📋 COPY LINK", &"glass", Vector2(114.0, 36.0), 12)
-	web_btn.pressed.connect(func() -> void:
-		GameBus.ui_clicked.emit()
-		var web_url := OnlineManager.derive_http_base(OnlineManager.get_active_ws_url())
-		DisplayServer.clipboard_set(web_url)
-		_status_lbl.text = "Đã sao chép đường dẫn mời bạn bè!"
-		_status_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_MINT)
-	)
-	sr.add_child(web_btn)
-
 	# Quick-Match Live Searching Banner (hidden unless searching)
 	_qm_panel = PanelContainer.new()
 	_qm_panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(UIPalette.ACCENT_AMBER, 14))
@@ -408,17 +371,108 @@ func _build_cloud_view() -> void:
 	)
 	qr.add_child(cancel_qm)
 
-	# Split 2 Columns: Left (Quick Match + Create Code Room) | Right (Join by Code + Public Global Rooms)
-	var cols := HBoxContainer.new()
-	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 16)
-	_cloud_view.add_child(cols)
+	# Match Type Switcher: ĐẤU THƯỜNG (Casual) vs ĐẤU XẾP HẠNG (Ranked)!
+	var t_row := HBoxContainer.new()
+	t_row.add_theme_constant_override("separation", 10)
+	_cloud_view.add_child(t_row)
+
+	_btn_type_casual = UIPalette.make_button("🎮 ĐẤU THƯỜNG", &"glass", Vector2(0.0, 40.0), 13)
+	_btn_type_casual.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_type_casual.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		_set_cloud_ranked(false)
+	)
+	t_row.add_child(_btn_type_casual)
+
+	_btn_type_ranked = UIPalette.make_button("🏆 ĐẤU XẾP HẠNG", &"glass", Vector2(0.0, 40.0), 13)
+	_btn_type_ranked.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_type_ranked.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		_set_cloud_ranked(true)
+	)
+	t_row.add_child(_btn_type_ranked)
+
+	# --- A. Ranked Matchmaking View (ONLY Rank + Points & Quick-Match 1v1 / 2v2 — NO custom rooms!) ---
+	_ranked_view = CenterContainer.new()
+	_ranked_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_ranked_view.visible = false
+	_cloud_view.add_child(_ranked_view)
+
+	var rk_card := PanelContainer.new()
+	rk_card.custom_minimum_size = Vector2(540.0, 0.0)
+	rk_card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 0.78, 0.24, 0.58), 22))
+	_ranked_view.add_child(rk_card)
+	var rkp := MarginContainer.new()
+	rkp.add_theme_constant_override("margin_left", 28)
+	rkp.add_theme_constant_override("margin_right", 28)
+	rkp.add_theme_constant_override("margin_top", 24)
+	rkp.add_theme_constant_override("margin_bottom", 24)
+	rk_card.add_child(rkp)
+	var rkv := VBoxContainer.new()
+	rkv.add_theme_constant_override("separation", 16)
+	rkp.add_child(rkv)
+
+	var rk_badge_row := HBoxContainer.new()
+	rk_badge_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	rk_badge_row.add_theme_constant_override("separation", 14)
+	rkv.add_child(rk_badge_row)
+
+	_ranked_icon = TextureRect.new()
+	_ranked_icon.custom_minimum_size = Vector2(72.0, 72.0)
+	_ranked_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_ranked_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rk_badge_row.add_child(_ranked_icon)
+
+	var rk_txt := VBoxContainer.new()
+	rk_txt.alignment = BoxContainer.ALIGNMENT_CENTER
+	rk_txt.add_theme_constant_override("separation", 4)
+	rk_badge_row.add_child(rk_txt)
+	_ranked_tier_lbl = UIPalette.make_label("ĐỒNG", 24, UIPalette.ACCENT_GOLD, &"extrabold")
+	_ranked_pts_lbl = UIPalette.make_label("1000 điểm", 15, UIPalette.TEXT_PRIMARY, &"bold")
+	rk_txt.add_child(_ranked_tier_lbl)
+	rk_txt.add_child(_ranked_pts_lbl)
+
+	rkv.add_child(_make_hero_switcher_box())
+
+	var rk_btns := HBoxContainer.new()
+	rk_btns.add_theme_constant_override("separation", 14)
+	rkv.add_child(rk_btns)
+
+	_rk_1v1_btn = UIPalette.make_button("🏆 GHÉP RANK 1v1", &"primary", Vector2(0.0, 56.0), 16)
+	_rk_1v1_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rk_1v1_btn.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		if not _require_online_login():
+			return
+		_qm_elapsed = 0.0
+		_qm_is_ranked = true
+		OnlineManager.cloud_quickmatch("1v1", "normal", true)
+	)
+	rk_btns.add_child(_rk_1v1_btn)
+
+	_rk_2v2_btn = UIPalette.make_button("🏆 GHÉP RANK 2v2", &"amber", Vector2(0.0, 56.0), 16)
+	_rk_2v2_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rk_2v2_btn.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		if not _require_online_login():
+			return
+		_qm_elapsed = 0.0
+		_qm_is_ranked = true
+		OnlineManager.cloud_quickmatch("2v2", "normal", true)
+	)
+	rk_btns.add_child(_rk_2v2_btn)
+
+	# --- B. Casual View: Split 2 Columns (Quick Match + Create Custom Room | Join by Code + Public Rooms) ---
+	_casual_cols = HBoxContainer.new()
+	_casual_cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_casual_cols.add_theme_constant_override("separation", 16)
+	_cloud_view.add_child(_casual_cols)
 
 	# --- Left Column ---
 	var left_card := PanelContainer.new()
 	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.20, 0.88, 1.0, 0.45), 18))
-	cols.add_child(left_card)
+	_casual_cols.add_child(left_card)
 	var lp := MarginContainer.new()
 	lp.add_theme_constant_override("margin_left", 20)
 	lp.add_theme_constant_override("margin_right", 20)
@@ -441,7 +495,8 @@ func _build_cloud_view() -> void:
 		if not _require_online_login():
 			return
 		_qm_elapsed = 0.0
-		OnlineManager.cloud_quickmatch("1v1")
+		_qm_is_ranked = false
+		OnlineManager.cloud_quickmatch("1v1", "normal", false)
 	)
 	qm_row.add_child(_qm_1v1_btn)
 
@@ -452,18 +507,20 @@ func _build_cloud_view() -> void:
 		if not _require_online_login():
 			return
 		_qm_elapsed = 0.0
-		OnlineManager.cloud_quickmatch("2v2")
+		_qm_is_ranked = false
+		OnlineManager.cloud_quickmatch("2v2", "normal", false)
 	)
 	qm_row.add_child(_qm_2v2_btn)
 
-	_qm_coop_btn = UIPalette.make_button("🤝 2P vs 2 AI", &"amber", Vector2(0.0, 48.0), 13)
+	_qm_coop_btn = UIPalette.make_button("🤝 2P vs 2 MÁY", &"amber", Vector2(0.0, 48.0), 13)
 	_qm_coop_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_qm_coop_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		if not _require_online_login():
 			return
 		_qm_elapsed = 0.0
-		OnlineManager.cloud_quickmatch("2v2_coop", AI_DIFFS[_c_ai_idx])
+		_qm_is_ranked = false
+		OnlineManager.cloud_quickmatch("2v2_coop", AI_DIFFS[_c_ai_idx], false)
 	)
 	qm_row.add_child(_qm_coop_btn)
 
@@ -534,15 +591,16 @@ func _build_cloud_view() -> void:
 
 	lv.add_child(_make_hero_switcher_box())
 
-	var create_c_btn := UIPalette.make_button("TẠO PHÒNG", &"primary", Vector2(0.0, 46.0), 15)
-	create_c_btn.pressed.connect(_on_cloud_create_pressed)
-	lv.add_child(create_c_btn)
+	_create_c_btn = UIPalette.make_button("TẠO PHÒNG", &"primary", Vector2(0.0, 46.0), 15)
+	_create_c_btn.pressed.connect(_on_cloud_create_pressed)
+	lv.add_child(_create_c_btn)
+	_refresh_match_type_ui()
 
 	# --- Right Column ---
 	var right_card := PanelContainer.new()
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.16), 18))
-	cols.add_child(right_card)
+	_casual_cols.add_child(right_card)
 	var rp := MarginContainer.new()
 	rp.add_theme_constant_override("margin_left", 20)
 	rp.add_theme_constant_override("margin_right", 20)
@@ -813,7 +871,7 @@ func _build_room_left_panel() -> void:
 	)
 	s_bar.add_child(_room_pts_btn)
 
-	_room_ai_btn = UIPalette.make_button("AI CHUẨN", &"glass", Vector2(104.0, 34.0), 12)
+	_room_ai_btn = UIPalette.make_button("MÁY CHUẨN", &"glass", Vector2(104.0, 34.0), 12)
 	_room_ai_btn.visible = false
 	_room_ai_btn.pressed.connect(func() -> void:
 		if not OnlineManager.is_host():
@@ -1042,24 +1100,42 @@ func _refresh_hero_preview() -> void:
 		_backdrop.refresh_loadout()
 
 
-func _on_connected_url_changed(active_ws_url: String) -> void:
-	if _cloud_url_edit != null and active_ws_url != "":
-		_cloud_url_edit.text = active_ws_url
+func _set_cloud_ranked(ranked: bool) -> void:
+	_cloud_ranked = ranked
+	_refresh_match_type_ui()
 
 
-func _on_cloud_connect_pressed() -> void:
-	GameBus.ui_clicked.emit()
-	OnlineManager.connect_cloud(_cloud_url_edit.text, true, true)
+func _refresh_match_type_ui() -> void:
+	if _btn_type_casual != null:
+		UIPalette.apply_toggle_style(_btn_type_casual, not _cloud_ranked, UIPalette.ACCENT_CYAN)
+	if _btn_type_ranked != null:
+		UIPalette.apply_toggle_style(_btn_type_ranked, _cloud_ranked, UIPalette.ACCENT_GOLD)
+	if _casual_cols != null:
+		_casual_cols.visible = not _cloud_ranked
+	if _ranked_view != null:
+		_ranked_view.visible = _cloud_ranked
+	if _cloud_ranked:
+		var mmr := int(ProfileStore.data.get("mmr", 1000))
+		var tier := ProfileStore.get_rank_tier(mmr)
+		if _ranked_tier_lbl != null:
+			_ranked_tier_lbl.text = str(tier["name"])
+			_ranked_tier_lbl.add_theme_color_override("font_color", tier["color"] as Color)
+		if _ranked_pts_lbl != null:
+			_ranked_pts_lbl.text = "%d điểm" % mmr
+		if _ranked_icon != null:
+			var ipath := str(tier.get("icon", ""))
+			if ipath != "" and ResourceLoader.exists(ipath):
+				_ranked_icon.texture = load(ipath) as Texture2D
+				_ranked_icon.visible = true
+			else:
+				_ranked_icon.visible = false
 
 
 func _require_online_login() -> bool:
 	if ProfileStore.is_logged_in:
 		return true
-	if _status_lbl != null:
-		_status_lbl.text = "🔒 Vui lòng ĐĂNG NHẬP tài khoản để tham gia Đấu Online!"
-		_status_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_AMBER)
 	if _auth_modal != null:
-		_auth_modal.open_modal("login", "Bắt buộc đăng nhập tài khoản để tạo phòng, vào phòng hoặc ghép trận Online!")
+		_auth_modal.open_modal("login")
 	return false
 
 
@@ -1127,14 +1203,20 @@ func _on_cloud_status(connected: bool, online_count: int, msg: String) -> void:
 		_qm_2v2_btn.disabled = not connected
 	if _qm_coop_btn != null:
 		_qm_coop_btn.disabled = not connected
+	if _rk_1v1_btn != null:
+		_rk_1v1_btn.disabled = not connected
+	if _rk_2v2_btn != null:
+		_rk_2v2_btn.disabled = not connected
 	_ping_lbl.visible = connected
 
 
-func _on_quickmatch_status(queued: bool, mode_id: String, in_q: int, needed: int) -> void:
+func _on_quickmatch_status(queued: bool, mode_id: String, in_q: int, needed: int, is_ranked: bool = false) -> void:
+	_qm_is_ranked = is_ranked
 	if _qm_panel != null:
 		_qm_panel.visible = queued
 	if queued and _qm_lbl != null:
-		_qm_lbl.text = "🔍 Đang ghép trận %s (%d/%d) — Đủ %d người sẽ vào sân ngay!" % [_mode_label(mode_id), in_q, needed, needed]
+		var q_tag := "XẾP HẠNG" if is_ranked else "ĐẤU THƯỜNG"
+		_qm_lbl.text = "🔍 Đang ghép %s %s (%d/%d) — Đủ %d người sẽ vào sân ngay!" % [q_tag, _mode_label(mode_id), in_q, needed, needed]
 
 
 func _refresh_cloud_rooms(rooms: Array, _online_count: int) -> void:
@@ -1302,7 +1384,7 @@ func _on_roster_updated(_roster: Dictionary) -> void:
 		for r: int in range(2):
 			var pinfo := OnlineManager.find_peer_for_slot(0, r)
 			_roster_box.add_child(_make_roster_slot(pinfo, UIPalette.ACCENT_CYAN, true))
-		_roster_box.add_child(UIPalette.make_label("ĐỘI ĐỎ · 2 MÁY AI (%s)" % _ai_diff_label(ai_diff), 12, UIPalette.ACCENT_CORAL, &"extrabold"))
+		_roster_box.add_child(UIPalette.make_label("ĐỘI ĐỎ · 2 MÁY (%s)" % _ai_diff_label(ai_diff), 12, UIPalette.ACCENT_CORAL, &"extrabold"))
 		for r: int in range(2):
 			_roster_box.add_child(_make_coop_bot_slot(r + 1, ai_diff))
 	else:
@@ -1336,7 +1418,7 @@ func _make_coop_bot_slot(bot_idx: int, ai_diff: String) -> PanelContainer:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	p.add_child(h)
-	var name_lbl := UIPalette.make_label("🤖 MÁY AI #%d  •  Đối thủ Co-op" % bot_idx, 13, UIPalette.TEXT_PRIMARY, &"extrabold")
+	var name_lbl := UIPalette.make_label("🤖 MÁY #%d  •  Đối thủ Co-op" % bot_idx, 13, UIPalette.TEXT_PRIMARY, &"extrabold")
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(name_lbl)
 	h.add_child(UIPalette.make_label(_ai_diff_label(ai_diff), 12, UIPalette.ACCENT_AMBER, &"extrabold"))
@@ -1363,7 +1445,7 @@ func _make_roster_slot(pinfo: Dictionary, team_col: Color, is_coop: bool = false
 
 	if pinfo.is_empty():
 		var is_2v2 := str(OnlineManager.room_settings.get("mode_id", "1v1")) == "2v2"
-		var msg := "⏳ Đang chờ đồng đội tham gia..." if is_coop else ("🤖 AI Bot sẽ tự động điền nếu bắt đầu ngay" if (is_2v2 and OnlineManager.roster.size() >= 2) else "⏳ Đang chờ người chơi tham gia...")
+		var msg := "⏳ Đang chờ đồng đội tham gia..." if is_coop else ("🤖 Máy sẽ tự động điền nếu bắt đầu ngay" if (is_2v2 and OnlineManager.roster.size() >= 2) else "⏳ Đang chờ người chơi tham gia...")
 		h.add_child(UIPalette.make_label(msg, 12, UIPalette.ACCENT_CYAN if ((is_2v2 and OnlineManager.roster.size() >= 2) or is_coop) else UIPalette.TEXT_MUTED, &"medium"))
 		return card
 

@@ -7,7 +7,9 @@ const PLAYER_SCENE: PackedScene = preload("res://src/gameplay/player/player_unit
 const SHUTTLE_SCENE: PackedScene = preload("res://src/gameplay/shuttle/shuttlecock.tscn")
 
 var _court: CourtArena
+var _court_cache: Dictionary = {}
 var _hero: PlayerUnit
+var _hero_cache: Dictionary = {}
 var _shuttle: Shuttlecock
 var _camera: Camera3D
 var _world_env: WorldEnvironment
@@ -17,13 +19,15 @@ var _time: float = 0.0
 var _loaded_court_id: String = ""
 var _loaded_outfit_id: String = ""
 var _loaded_racket_id: String = ""
+var _preload_started: bool = false
+var _warmup_court_queue: Array[String] = []
+var _warmup_hero_queue: Array[String] = []
+var _warmup_cooldown: float = 0.45
+static var _threaded_requested: Dictionary = {}
 
 
 func _ready() -> void:
 	_setup_env()
-	_court = COURT_SCENE.instantiate() as CourtArena
-	add_child(_court)
-
 	_shuttle = SHUTTLE_SCENE.instantiate() as Shuttlecock
 	add_child(_shuttle)
 	_shuttle.configure(CatalogDB.physics, CatalogDB.get_racket(ProfileStore.get_equipped_racket_id()))
@@ -35,6 +39,42 @@ func _ready() -> void:
 	UserSettings.settings_changed.connect(_on_settings_changed)
 	refresh_loadout()
 	_on_settings_changed()
+	_kickoff_background_preloads()
+
+
+func _kickoff_background_preloads() -> void:
+	if _preload_started or DisplayServer.get_name() == "headless":
+		return
+	_preload_started = true
+	# Queue all arena floor materials, anime panoramas, and hero textures onto Godot's background I/O thread (0ms main-thread stall!)
+	for cid: String in CatalogDB.court_order:
+		var ccfg := CatalogDB.get_court(cid)
+		_req_threaded(str(ccfg.get("floor_material", "")))
+		_req_threaded(str(ccfg.get("preview_texture", "")))
+		_req_threaded(str(CourtArena.ARENA_BACKDROPS.get(cid, "")))
+		if cid != _loaded_court_id:
+			_warmup_court_queue.append(cid)
+	for oid: String in CatalogDB.outfit_order:
+		var ocfg := CatalogDB.get_outfit(oid)
+		_req_threaded(str(ocfg.get("preview_texture", "")))
+		var sk := HeroSkillDB.get_skill_for_outfit(oid)
+		var hk := str(sk.get("hero_key", "yuna"))
+		_req_threaded("res://assets/textures/face_%s.png" % hk)
+		_req_threaded("res://assets/textures/face_%s_action.png" % hk)
+		_req_threaded("res://assets/textures/jersey_%s.png" % hk)
+		if _mode != &"arena" and oid != _loaded_outfit_id:
+			_warmup_hero_queue.append(oid)
+	for rid: String in CatalogDB.racket_order:
+		var rcfg := CatalogDB.get_racket(rid)
+		_req_threaded(str(rcfg.get("preview_texture", "")))
+
+
+static func _req_threaded(path: String) -> void:
+	if path == "" or _threaded_requested.has(path):
+		return
+	if ResourceLoader.exists(path):
+		_threaded_requested[path] = true
+		ResourceLoader.load_threaded_request(path)
 
 
 func _exit_tree() -> void:
@@ -44,8 +84,9 @@ func _exit_tree() -> void:
 
 func _on_settings_changed() -> void:
 	var smooth := UserSettings.is_smooth_graphics()
-	if _court != null:
-		_court.set_smooth_quality(smooth)
+	for c_node in _court_cache.values():
+		if is_instance_valid(c_node):
+			(c_node as CourtArena).set_smooth_quality(smooth)
 	if _world_env != null and _world_env.environment != null:
 		_world_env.environment.glow_bloom = 0.10 if smooth else 0.16
 	if _sun != null:
@@ -83,35 +124,72 @@ func _snap_framing() -> void:
 			_camera.look_at(Vector3(0.50, 1.12, 0.90), Vector3.UP)
 
 
+func _get_or_build_court(court_id: String) -> CourtArena:
+	if _court_cache.has(court_id) and is_instance_valid(_court_cache[court_id]):
+		return _court_cache[court_id] as CourtArena
+	var arena := COURT_SCENE.instantiate() as CourtArena
+	add_child(arena)
+	var mode_data := CatalogDB.build_mode_data(&"1v1")
+	var court_cfg := CatalogDB.get_court(court_id)
+	arena.rebuild(mode_data, court_cfg, CatalogDB.physics)
+	arena.set_smooth_quality(UserSettings.is_smooth_graphics())
+	if str(court_cfg.get("id", "")) == "christmas_concert":
+		arena.update_jumbotron(20, 26, "WINTER CHRISTMAS CONCERT", "★ MERRY CHRISTMAS ★", Color(1.0, 0.84, 0.28))
+	_court_cache[court_id] = arena
+	return arena
+
+
+func _get_or_build_hero(outfit_id: String, racket_id: String) -> PlayerUnit:
+	var key := "%s|%s" % [outfit_id, racket_id]
+	if _hero_cache.has(key) and is_instance_valid(_hero_cache[key]):
+		return _hero_cache[key] as PlayerUnit
+	var outfit_cfg := CatalogDB.get_outfit(outfit_id)
+	var racket_cfg := CatalogDB.get_racket(racket_id)
+	var h := PLAYER_SCENE.instantiate() as PlayerUnit
+	add_child(h)
+	h.setup(0, 0, 0, false, CatalogDB.physics, outfit_cfg, racket_cfg)
+	var sk := h.get_hero_skill_cfg()
+	h.set_aura_state(0.32, sk["primary_color"] as Color)
+	# Cap cache to 16 hero variants to keep menu RAM lean if player cycles every racket x hero combo
+	if _hero_cache.size() >= 16:
+		for old_k: String in _hero_cache.keys():
+			if _hero_cache[old_k] != _hero:
+				var old_n := _hero_cache[old_k] as Node
+				_hero_cache.erase(old_k)
+				if is_instance_valid(old_n):
+					old_n.queue_free()
+				break
+	_hero_cache[key] = h
+	return h
+
+
 func refresh_loadout() -> void:
+	_warmup_cooldown = maxf(_warmup_cooldown, 0.25)
 	var court_id := ProfileStore.get_equipped_court_id()
 	var racket_id := ProfileStore.get_equipped_racket_id()
 	var outfit_id := ProfileStore.get_equipped_outfit_id()
 	var racket_cfg := CatalogDB.get_racket(racket_id)
 
-	if court_id != _loaded_court_id:
+	if court_id != _loaded_court_id or _court == null:
 		_loaded_court_id = court_id
-		var mode_data := CatalogDB.build_mode_data(&"1v1")
 		var court_cfg := CatalogDB.get_court(court_id)
 		_apply_sky(str(court_cfg.get("id", "christmas_concert")), court_cfg)
-		_court.rebuild(mode_data, court_cfg, CatalogDB.physics)
-		_court.set_smooth_quality(UserSettings.is_smooth_graphics())
-		if str(court_cfg.get("id", "")) == "christmas_concert":
-			_court.update_jumbotron(20, 26, "WINTER CHRISTMAS CONCERT", "★ MERRY CHRISTMAS ★", Color(1.0, 0.84, 0.28))
+		if _court != null and is_instance_valid(_court):
+			_court.visible = false
+		_court = _get_or_build_court(court_id)
+		_court.visible = true
 
 	_shuttle.apply_trail_color(racket_cfg)
 
-	if _hero == null or outfit_id != _loaded_outfit_id or racket_id != _loaded_racket_id:
+	if _mode != &"arena" and (_hero == null or outfit_id != _loaded_outfit_id or racket_id != _loaded_racket_id):
 		_loaded_outfit_id = outfit_id
 		_loaded_racket_id = racket_id
-		var outfit_cfg := CatalogDB.get_outfit(outfit_id)
-		if _hero != null:
-			_hero.queue_free()
-		_hero = PLAYER_SCENE.instantiate() as PlayerUnit
-		add_child(_hero)
-		_hero.setup(0, 0, 0, false, CatalogDB.physics, outfit_cfg, racket_cfg)
-		var sk := _hero.get_hero_skill_cfg()
-		_hero.set_aura_state(0.32, sk["primary_color"] as Color)
+		if _hero != null and is_instance_valid(_hero):
+			_hero.visible = false
+			_hero.set_process(false)
+		_hero = _get_or_build_hero(outfit_id, racket_id)
+		_hero.visible = true
+		_hero.set_process(true)
 	_snap_framing()
 	if _hero != null and _shuttle != null:
 		_shuttle.hold_at(_hero.position + Vector3(0.56, 1.12, 0.10))
@@ -162,20 +240,27 @@ func _apply_sky(cid: String, court_cfg: Dictionary) -> void:
 		env.glow_intensity = 0.68
 		env.glow_bloom = 0.16 if not UserSettings.is_smooth_graphics() else 0.10
 		_sun.light_color = Color(1.0, 0.94, 0.84)
-	elif cid == "tokyo_night" or cid == "cyber_dome":
+	elif cid == "tokyo_night":
 		sm.sky_top_color = Color(0.03, 0.05, 0.15)
 		sm.sky_horizon_color = Color(0.14, 0.14, 0.38)
 		env.fog_light_color = Color(0.10, 0.15, 0.34)
-		env.fog_density = 0.006
+		env.fog_density = 0.0038
 		env.glow_intensity = 0.65
 		_sun.light_color = Color(0.86, 0.93, 1.0)
 	elif cid == "kyoto_sakura":
-		sm.sky_top_color = Color(0.28, 0.20, 0.48)
-		sm.sky_horizon_color = Color(0.98, 0.68, 0.78)
-		env.fog_light_color = Color(0.92, 0.72, 0.82)
-		env.fog_density = 0.0055
-		env.glow_intensity = 0.54
-		_sun.light_color = Color(1.0, 0.90, 0.94)
+		sm.sky_top_color = Color(0.32, 0.58, 0.90)
+		sm.sky_horizon_color = Color(1.00, 0.86, 0.80)
+		env.fog_light_color = Color(0.98, 0.86, 0.84)
+		env.fog_density = 0.0024
+		env.glow_intensity = 0.56
+		_sun.light_color = Color(1.0, 0.95, 0.86)
+	elif cid == "cyber_dome":
+		sm.sky_top_color = Color(0.10, 0.14, 0.34)
+		sm.sky_horizon_color = Color(0.34, 0.38, 0.62)
+		env.fog_light_color = Color(0.18, 0.22, 0.42)
+		env.fog_density = 0.0028
+		env.glow_intensity = 0.64
+		_sun.light_color = Color(0.84, 0.95, 1.0)
 	elif cid == "sunset_beach":
 		sm.sky_top_color = Color(0.20, 0.50, 0.92)
 		sm.sky_horizon_color = Color(1.00, 0.72, 0.44)
@@ -197,6 +282,30 @@ func _apply_sky(cid: String, court_cfg: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	# Staggered idle pre-warming (1 lightweight hero or court every ~0.22s once background thread finished loading!)
+	if _warmup_cooldown > 0.0:
+		_warmup_cooldown -= delta
+	elif not _warmup_hero_queue.is_empty():
+		var next_oid: String = _warmup_hero_queue[0]
+		var r_id := _loaded_racket_id if _loaded_racket_id != "" else ProfileStore.get_equipped_racket_id()
+		var key := "%s|%s" % [next_oid, r_id]
+		_warmup_hero_queue.pop_front()
+		if not _hero_cache.has(key):
+			var h := _get_or_build_hero(next_oid, r_id)
+			h.visible = false
+			h.set_process(false)
+			_warmup_cooldown = 0.12
+	elif not _warmup_court_queue.is_empty():
+		var next_cid: String = _warmup_court_queue[0]
+		var bpath := str(CourtArena.ARENA_BACKDROPS.get(next_cid, ""))
+		var ready := bpath == "" or ResourceLoader.load_threaded_get_status(bpath) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
+		if ready:
+			_warmup_court_queue.pop_front()
+			if not _court_cache.has(next_cid):
+				var c := _get_or_build_court(next_cid)
+				c.visible = false
+				_warmup_cooldown = 0.22
+
 	if _mode == &"arena":
 		if _court != null:
 			_court.step_arena(delta, Vector3(0.0, 1.5, 0.0), 0)

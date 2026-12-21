@@ -403,54 +403,73 @@ func _build_bob_hair_mesh() -> ArrayMesh:
 	return st.commit()
 
 
+static var _shared_head_mesh: SphereMesh = null
+static var _shared_torso_mesh: CapsuleMesh = null
+static var _shared_hand_mesh: SphereMesh = null
+static var _shared_foot_mesh: SphereMesh = null
+static var _shared_hair_meshes: Array[Mesh] = []
+static var _shared_stick_mesh: CapsuleMesh = null
+
+
+func _ensure_shared_meshes() -> void:
+	if _shared_head_mesh != null:
+		return
+	_shared_head_mesh = SphereMesh.new()
+	_shared_head_mesh.radius = 0.24
+	_shared_head_mesh.height = 0.46
+	_shared_head_mesh.radial_segments = 16
+	_shared_head_mesh.rings = 10
+
+	_shared_torso_mesh = CapsuleMesh.new()
+	_shared_torso_mesh.radius = 0.175
+	_shared_torso_mesh.height = 0.48
+	_shared_torso_mesh.radial_segments = 12
+	_shared_torso_mesh.rings = 4
+
+	_shared_hand_mesh = SphereMesh.new()
+	_shared_hand_mesh.radius = 0.072
+	_shared_hand_mesh.height = 0.144
+	_shared_hand_mesh.radial_segments = 10
+	_shared_hand_mesh.rings = 6
+
+	_shared_foot_mesh = SphereMesh.new()
+	_shared_foot_mesh.radius = 0.078
+	_shared_foot_mesh.height = 0.12
+	_shared_foot_mesh.radial_segments = 8
+	_shared_foot_mesh.rings = 5
+
+	_shared_hair_meshes = [_build_spiky_hair_mesh(), _build_bob_hair_mesh(), _build_ponytail_hair_mesh()]
+
+	_shared_stick_mesh = CapsuleMesh.new()
+	_shared_stick_mesh.radius = 0.036
+	_shared_stick_mesh.height = 0.42
+	_shared_stick_mesh.radial_segments = 8
+	_shared_stick_mesh.rings = 3
+
+
 func _build_multimeshes() -> void:
+	_ensure_shared_meshes()
 	# 1. Heads (with crisp shader face + black ink outline!)
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.24
-	head_mesh.height = 0.46
-	head_mesh.radial_segments = 16
-	head_mesh.rings = 10
 	_head_mat = _make_crowd_mat(true, 0.020)
-	_mm_heads = _create_mm_node(head_mesh, _count, _head_mat, "CrowdHeads")
+	_mm_heads = _create_mm_node(_shared_head_mesh, _count, _head_mat, "CrowdHeads")
 
 	# 2. Rounded Chibi Torsos / Jerseys
-	var torso_mesh := CapsuleMesh.new()
-	torso_mesh.radius = 0.175
-	torso_mesh.height = 0.48
-	torso_mesh.radial_segments = 12
-	torso_mesh.rings = 4
-	_mm_torsos = _create_mm_node(torso_mesh, _count, _make_crowd_mat(false, 0.018), "CrowdTorsos")
+	_mm_torsos = _create_mm_node(_shared_torso_mesh, _count, _make_crowd_mat(false, 0.018), "CrowdTorsos")
 
 	# 3. Floating Chibi Hands (2 per spectator — no expensive outline pass on tiny distant spheres!)
-	var hand_mesh := SphereMesh.new()
-	hand_mesh.radius = 0.072
-	hand_mesh.height = 0.144
-	hand_mesh.radial_segments = 10
-	hand_mesh.rings = 6
-	_mm_hands = _create_mm_node(hand_mesh, _count * 2, _make_crowd_mat(false, 0.0, false), "CrowdHands")
+	_mm_hands = _create_mm_node(_shared_hand_mesh, _count * 2, _make_crowd_mat(false, 0.0, false), "CrowdHands")
 
 	# 4. Chibi Feet/Shoes (2 per spectator — no outline pass needed at stadium distance!)
-	var foot_mesh := SphereMesh.new()
-	foot_mesh.radius = 0.078
-	foot_mesh.height = 0.12
-	foot_mesh.radial_segments = 8
-	foot_mesh.rings = 5
-	_mm_feet = _create_mm_node(foot_mesh, _count * 2, _make_crowd_mat(false, 0.0, false), "CrowdFeet")
+	_mm_feet = _create_mm_node(_shared_foot_mesh, _count * 2, _make_crowd_mat(false, 0.0, false), "CrowdFeet")
 
-	# 5. Three distinct Chibi Hairstyles (Spiky, Bob, Ponytail!)
-	var hair_meshes: Array[Mesh] = [_build_spiky_hair_mesh(), _build_bob_hair_mesh(), _build_ponytail_hair_mesh()]
+	# 5. Three distinct Chibi Hairstyles (Spiky, Bob, Ponytail — built ONCE per session!)
 	var hair_mat := _make_crowd_mat(false, 0.018, true)
 	for h: int in range(3):
 		var bucket: Array = _hair_indices[h]
-		var mm_h := _create_mm_node(hair_meshes[h], bucket.size(), hair_mat, "CrowdHair_%d" % h)
+		var mm_h := _create_mm_node(_shared_hair_meshes[h], bucket.size(), hair_mat, "CrowdHair_%d" % h)
 		_mm_hairs.append(mm_h)
 
 	# 6. Colorful Thundersticks / Christmas Concert Glowing Lightsticks (2 sticks per cheering fan!)
-	var stick_mesh := CapsuleMesh.new()
-	stick_mesh.radius = 0.036
-	stick_mesh.height = 0.42
-	stick_mesh.radial_segments = 8
-	stick_mesh.rings = 3
 	var prop_mat: Material
 	if _is_christmas_concert:
 		var glow_mat := StandardMaterial3D.new()
@@ -459,7 +478,7 @@ func _build_multimeshes() -> void:
 		prop_mat = glow_mat
 	else:
 		prop_mat = _make_crowd_mat(false, 0.0, false)
-	_mm_props = _create_mm_node(stick_mesh, _prop_indices.size() * 2, prop_mat, "CrowdCheerSticks")
+	_mm_props = _create_mm_node(_shared_stick_mesh, _prop_indices.size() * 2, prop_mat, "CrowdCheerSticks")
 
 	# Assign diverse per-spectator colors (gently dimmed in darkened indoor stands so center court pops!)
 	var dim := 0.62 if _is_indoor_clean else 1.0

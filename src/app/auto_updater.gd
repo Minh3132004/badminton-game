@@ -40,10 +40,10 @@ var _worker_status: String = ""
 # UI Overlay Controls
 var _root: Control = null
 var _title_lbl: Label = null
-var _sub_lbl: Label = null
 var _status_lbl: Label = null
 var _bar_bg: ColorRect = null
 var _bar_fill: ColorRect = null
+var _open_web_btn: Button = null
 var _cancel_btn: Button = null
 
 
@@ -160,7 +160,6 @@ func _on_version_checked(result: int, response_code: int, _headers: PackedString
 	_expected_zip_size = int(d.get("zip_size", 0))
 
 	_build_overlay()
-	_sub_lbl.text = "Phiên bản %s  →  %s" % [_local_ver, _remote_ver]
 
 	if not _can_write_to_exe_dir():
 		_show_manual_fallback("Thư mục chứa game không cho phép ghi đè tự động.\nHãy bấm nút bên dưới để tải trực tiếp bản mới!")
@@ -174,7 +173,6 @@ func _on_version_checked(result: int, response_code: int, _headers: PackedString
 func _start_download(url: String) -> void:
 	_downloading = true
 	_cancelled = false
-	_status_lbl.text = "Đang kết nối máy chủ tải bản cập nhật..."
 	_dl_http = HTTPRequest.new()
 	_dl_http.download_file = _zip_tmp_path
 	_dl_http.download_chunk_size = 65536
@@ -195,10 +193,7 @@ func _process(_delta: float) -> void:
 		var done := _worker_done
 		var ok := _worker_ok
 		var err_msg := _worker_err
-		var st_msg := _worker_status
 		_worker_mutex.unlock()
-		if _status_lbl != null and st_msg != "":
-			_status_lbl.text = st_msg
 		if done:
 			_worker_active = false
 			if _worker_thread != null and _worker_thread.is_started():
@@ -215,13 +210,6 @@ func _process(_delta: float) -> void:
 	if total > 0:
 		var frac := clampf(float(got) / float(total), 0.0, 1.0)
 		_bar_fill.offset_right = _bar_bg.size.x * frac
-		_status_lbl.text = "Đang tải bản mới... %.1f / %.1f MB (%d%%)" % [
-			float(got) / 1048576.0,
-			float(total) / 1048576.0,
-			int(round(frac * 100.0)),
-		]
-	elif got > 0:
-		_status_lbl.text = "Đang tải bản mới... %.1f MB" % (float(got) / 1048576.0)
 
 
 func _set_worker_status(msg: String) -> void:
@@ -249,11 +237,10 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 	if _bar_bg != null and _bar_fill != null:
 		_bar_fill.offset_right = _bar_bg.size.x
 
-	_status_lbl.text = "Đang kiểm tra toàn vẹn & giải nén trên luồng nền..."
 	_worker_done = false
 	_worker_ok = false
 	_worker_err = ""
-	_worker_status = "Đang kiểm tra mã toàn vẹn SHA-256..."
+	_worker_status = ""
 	_worker_active = true
 	_worker_thread = Thread.new()
 	var start_err := _worker_thread.start(_worker_verify_and_extract)
@@ -332,7 +319,6 @@ func _on_worker_finished(ok: bool, err_msg: String) -> void:
 		_cleanup_temp_files()
 		_show_manual_fallback(err_msg if err_msg != "" else "Cập nhật thất bại.")
 		return
-	_status_lbl.text = "Cập nhật xong! Đang khởi động lại game..."
 	print("[AutoUpdater] Verified & extracted OK -> launching swapper to restart into %s" % _remote_ver)
 	await get_tree().process_frame
 	if _launch_swap_and_restart():
@@ -413,6 +399,9 @@ func _show_manual_fallback(reason: String) -> void:
 		_title_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_AMBER)
 	if _status_lbl != null:
 		_status_lbl.text = reason
+		_status_lbl.visible = true
+	if _open_web_btn != null:
+		_open_web_btn.visible = true
 	if _cancel_btn != null:
 		_cancel_btn.disabled = false
 		_cancel_btn.text = "TIẾP TỤC VÀO GAME"
@@ -434,7 +423,7 @@ func _build_overlay() -> void:
 	_root.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(460.0, 0.0)
+	card.custom_minimum_size = Vector2(440.0, 0.0)
 	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.22, 0.88, 1.0, 0.65), 22))
 	center.add_child(card)
 
@@ -446,16 +435,12 @@ func _build_overlay() -> void:
 	card.add_child(pad)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 16)
 	pad.add_child(v)
 
 	_title_lbl = UIPalette.make_label("⚡ ĐANG CẬP NHẬT PHIÊN BẢN MỚI", 20, UIPalette.ACCENT_CYAN, &"extrabold")
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_title_lbl)
-
-	_sub_lbl = UIPalette.make_label("Đang kiểm tra...", 13, UIPalette.ACCENT_GOLD, &"bold")
-	_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_sub_lbl)
 
 	_bar_bg = ColorRect.new()
 	_bar_bg.custom_minimum_size = Vector2(0.0, 12.0)
@@ -468,9 +453,10 @@ func _build_overlay() -> void:
 	_bar_fill.color = UIPalette.ACCENT_MINT
 	_bar_bg.add_child(_bar_fill)
 
-	_status_lbl = UIPalette.make_label("Đang chuẩn bị tải...", 12, UIPalette.TEXT_PRIMARY, &"medium")
+	_status_lbl = UIPalette.make_label("", 12, UIPalette.TEXT_PRIMARY, &"medium")
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_lbl.visible = false
 	v.add_child(_status_lbl)
 
 	var btn_row := HBoxContainer.new()
@@ -478,11 +464,12 @@ func _build_overlay() -> void:
 	btn_row.add_theme_constant_override("separation", 10)
 	v.add_child(btn_row)
 
-	var open_web := UIPalette.make_button("TẢI THỦ CÔNG (.EXE)", &"glass", Vector2(180.0, 38.0), 12)
-	open_web.pressed.connect(func() -> void:
+	_open_web_btn = UIPalette.make_button("TẢI THỦ CÔNG (.EXE)", &"glass", Vector2(180.0, 38.0), 12)
+	_open_web_btn.visible = false
+	_open_web_btn.pressed.connect(func() -> void:
 		OS.shell_open(_base_url + "/download")
 	)
-	btn_row.add_child(open_web)
+	btn_row.add_child(_open_web_btn)
 
 	_cancel_btn = UIPalette.make_button("BỎ QUA LẦN NÀY", &"glass", Vector2(160.0, 38.0), 12)
 	_cancel_btn.pressed.connect(func() -> void:

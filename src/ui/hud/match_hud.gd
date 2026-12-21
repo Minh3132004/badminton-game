@@ -125,6 +125,9 @@ var _res_title_lbl: Label
 var _res_score_lbl: Label
 var _res_stats_lbl: Label
 var _res_reward_lbl: Label
+var _res_rank_row: HBoxContainer
+var _res_rank_icon: TextureRect
+var _res_rank_lbl: Label
 var _res_rematch_btn: Button
 var _settings_modal: SettingsModal
 
@@ -910,6 +913,23 @@ func _build_result_modal(root: Control) -> void:
 	_res_reward_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_res_reward_lbl)
 
+	_res_rank_row = HBoxContainer.new()
+	_res_rank_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_res_rank_row.add_theme_constant_override("separation", 8)
+	_res_rank_row.visible = false
+	v.add_child(_res_rank_row)
+
+	_res_rank_icon = TextureRect.new()
+	_res_rank_icon.custom_minimum_size = Vector2(30.0, 30.0)
+	_res_rank_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_res_rank_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_res_rank_icon.visible = false
+	_res_rank_row.add_child(_res_rank_icon)
+
+	_res_rank_lbl = UIPalette.make_label("", 14, UIPalette.ACCENT_GOLD, &"extrabold")
+	_res_rank_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_res_rank_row.add_child(_res_rank_lbl)
+
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
 	v.add_child(row)
@@ -960,7 +980,37 @@ func show_match_result(summary: Dictionary) -> void:
 		int(summary.get("skills", 0)),
 		spd_str,
 	]
-	_res_reward_lbl.text = "+%d XU   •   +%d XP" % [int(summary.get("coins_gain", 25)), int(summary.get("xp_gain", 35))]
+	var ps := get_node_or_null("/root/ProfileStore")
+	var logged_in := ps != null and bool(ps.get("is_logged_in"))
+	if logged_in:
+		_res_reward_lbl.text = "+%d XU   •   +%d XP" % [int(summary.get("coins_gain", 25)), int(summary.get("xp_gain", 35))]
+	else:
+		_res_reward_lbl.text = "+%d XU" % int(summary.get("coins_gain", 25))
+
+	if _res_rank_row != null and _res_rank_lbl != null:
+		var is_ranked := bool(summary.get("is_ranked", false))
+		if is_ranked and logged_in and ps != null:
+			var delta := int(summary.get("mmr_delta", 0))
+			var mmr_after := int(summary.get("mmr_after", 1000))
+			var tier: Dictionary = ps.call("get_rank_tier", mmr_after)
+			var sign_str := "+%d" % delta if delta >= 0 else "%d" % delta
+			_res_rank_lbl.text = "XẾP HẠNG: %s điểm  →  %s (%d)" % [sign_str, str(tier["name"]), mmr_after]
+			_res_rank_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_MINT if delta >= 0 else UIPalette.ACCENT_CORAL)
+			var ipath := str(tier.get("icon", ""))
+			if _res_rank_icon != null and ipath != "" and ResourceLoader.exists(ipath):
+				_res_rank_icon.texture = load(ipath) as Texture2D
+				_res_rank_icon.visible = true
+			elif _res_rank_icon != null:
+				_res_rank_icon.visible = false
+			_res_rank_row.visible = true
+		elif is_onl:
+			_res_rank_lbl.text = "🎮 ĐẤU THƯỜNG  •  Không tính điểm Rank"
+			_res_rank_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
+			if _res_rank_icon != null:
+				_res_rank_icon.visible = false
+			_res_rank_row.visible = true
+		else:
+			_res_rank_row.visible = false
 	_result_overlay.visible = true
 
 

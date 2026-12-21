@@ -10,6 +10,7 @@ extends Control
 var _backdrop: MenuBackdrop3D
 var _snow_overlay: FestiveSnowOverlay
 var _avatar_tex: TextureRect
+var _rank_icon: TextureRect
 var _player_lbl: Label
 var _coins_lbl: Label
 var _auth_btn: Button
@@ -33,8 +34,10 @@ var _lb_overlay: Control
 var _lb_rows_box: VBoxContainer
 var _lb_tab_1v1: Button
 var _lb_tab_2v2: Button
+var _lb_tab_ranks: Button
 var _lb_tab_ach: Button
 var _lb_mode: String = "1v1"
+var _tex_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -110,8 +113,15 @@ func _build_layout() -> void:
 	_avatar_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	p_row.add_child(_avatar_tex)
 
-	_player_lbl = UIPalette.make_label("YunaPlayer  •  LV.1", 13, UIPalette.TEXT_PRIMARY, &"extrabold")
-	_coins_lbl = UIPalette.make_label("1500 XU", 13, UIPalette.ACCENT_GOLD, &"extrabold")
+	_rank_icon = TextureRect.new()
+	_rank_icon.custom_minimum_size = Vector2(26.0, 26.0)
+	_rank_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_rank_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_rank_icon.visible = false
+	p_row.add_child(_rank_icon)
+
+	_player_lbl = UIPalette.make_label("Khách", 13, UIPalette.TEXT_PRIMARY, &"extrabold")
+	_coins_lbl = UIPalette.make_label("200 XU", 13, UIPalette.ACCENT_GOLD, &"extrabold")
 	p_row.add_child(_player_lbl)
 	var p_div := ColorRect.new()
 	p_div.custom_minimum_size = Vector2(1.0, 18.0)
@@ -230,7 +240,7 @@ func _build_layout() -> void:
 	var diff_row := HBoxContainer.new()
 	diff_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(diff_row)
-	for d_cfg in [["easy", "AI DỄ"], ["normal", "AI CHUẨN"], ["pro", "CAO THỦ"]]:
+	for d_cfg in [["easy", "MÁY DỄ"], ["normal", "MÁY CHUẨN"], ["pro", "MÁY CAO THỦ"]]:
 		var did: String = d_cfg[0]
 		var db := UIPalette.make_button(str(d_cfg[1]), &"glass", Vector2(0.0, 32.0), 11)
 		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -323,8 +333,7 @@ func _build_layout() -> void:
 		if not ProfileStore.is_logged_in:
 			_pending_open_online = true
 			if _auth_modal != null:
-				_auth_modal.open_modal("login", "Vui lòng đăng nhập tài khoản để Đấu Online! (Đấu với máy & Tập luyện chơi tự do không cần đăng nhập)")
-			_show_notice("🔒 Cần đăng nhập tài khoản để tham gia Đấu Online!")
+				_auth_modal.open_modal("login")
 			return
 		GameBus.request_open_online_lobby.emit()
 	)
@@ -446,7 +455,7 @@ func _build_leaderboard_modal() -> void:
 	_lb_overlay.add_child(center)
 
 	var modal := PanelContainer.new()
-	modal.custom_minimum_size = Vector2(460.0, 0.0)
+	modal.custom_minimum_size = Vector2(520.0, 0.0)
 	modal.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.24, 0.90, 0.72, 0.55), 22))
 	center.add_child(modal)
 
@@ -479,23 +488,28 @@ func _build_leaderboard_modal() -> void:
 	tabs.add_theme_constant_override("separation", 8)
 	v.add_child(tabs)
 
-	_lb_tab_1v1 = UIPalette.make_button("ĐƠN 1v1", &"primary", Vector2(0.0, 38.0), 13)
+	_lb_tab_1v1 = UIPalette.make_button("ĐƠN 1v1", &"primary", Vector2(0.0, 38.0), 12)
 	_lb_tab_1v1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_1v1.pressed.connect(func() -> void: _switch_lb_mode("1v1"))
 	tabs.add_child(_lb_tab_1v1)
 
-	_lb_tab_2v2 = UIPalette.make_button("ĐÔI 2v2", &"glass", Vector2(0.0, 38.0), 13)
+	_lb_tab_2v2 = UIPalette.make_button("ĐÔI 2v2", &"glass", Vector2(0.0, 38.0), 12)
 	_lb_tab_2v2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_2v2.pressed.connect(func() -> void: _switch_lb_mode("2v2"))
 	tabs.add_child(_lb_tab_2v2)
 
-	_lb_tab_ach = UIPalette.make_button("🏆 THÀNH TÍCH", &"glass", Vector2(0.0, 38.0), 12)
+	_lb_tab_ranks = UIPalette.make_button("🏅 MỐC RANK", &"glass", Vector2(0.0, 38.0), 12)
+	_lb_tab_ranks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lb_tab_ranks.pressed.connect(func() -> void: _switch_lb_mode("ranks"))
+	tabs.add_child(_lb_tab_ranks)
+
+	_lb_tab_ach = UIPalette.make_button("🏆 THÀNH TÍCH", &"glass", Vector2(0.0, 38.0), 11)
 	_lb_tab_ach.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_ach.pressed.connect(func() -> void: _switch_lb_mode("achievements"))
 	tabs.add_child(_lb_tab_ach)
 
 	var lb_scroll := ScrollContainer.new()
-	lb_scroll.custom_minimum_size = Vector2(0.0, 310.0)
+	lb_scroll.custom_minimum_size = Vector2(0.0, 330.0)
 	v.add_child(lb_scroll)
 
 	_lb_rows_box = VBoxContainer.new()
@@ -507,7 +521,7 @@ func _build_leaderboard_modal() -> void:
 func _open_leaderboard() -> void:
 	GameBus.ui_clicked.emit()
 	_lb_overlay.visible = true
-	_load_leaderboard(_lb_mode)
+	_switch_lb_mode(_lb_mode)
 
 
 func _switch_lb_mode(mode_id: String) -> void:
@@ -515,12 +529,116 @@ func _switch_lb_mode(mode_id: String) -> void:
 	_lb_mode = mode_id
 	UIPalette.apply_toggle_style(_lb_tab_1v1, mode_id == "1v1", UIPalette.ACCENT_CYAN)
 	UIPalette.apply_toggle_style(_lb_tab_2v2, mode_id == "2v2", UIPalette.ACCENT_MINT)
+	if _lb_tab_ranks != null:
+		UIPalette.apply_toggle_style(_lb_tab_ranks, mode_id == "ranks", UIPalette.ACCENT_AMBER)
 	if _lb_tab_ach != null:
 		UIPalette.apply_toggle_style(_lb_tab_ach, mode_id == "achievements", UIPalette.ACCENT_GOLD)
 	if mode_id == "achievements":
 		_render_achievements_tab()
+	elif mode_id == "ranks":
+		_render_rank_tiers_tab()
 	else:
 		_load_leaderboard(mode_id)
+
+
+func _render_rank_tiers_tab() -> void:
+	for c in _lb_rows_box.get_children():
+		c.queue_free()
+
+	var my_mmr := int(ProfileStore.data.get("mmr", 1000))
+	var my_tier := ProfileStore.get_rank_tier(my_mmr)
+
+	var summary := PanelContainer.new()
+	var sum_bdr: Color = (my_tier["color"] as Color) if ProfileStore.is_logged_in else Color(1.0, 1.0, 1.0, 0.16)
+	summary.add_theme_stylebox_override("panel", _make_pill_style(Color(0.08, 0.14, 0.25, 0.92), sum_bdr, 12))
+	var sp := MarginContainer.new()
+	sp.add_theme_constant_override("margin_left", 14)
+	sp.add_theme_constant_override("margin_right", 14)
+	sp.add_theme_constant_override("margin_top", 9)
+	sp.add_theme_constant_override("margin_bottom", 9)
+	summary.add_child(sp)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 3)
+	sp.add_child(sv)
+	if ProfileStore.is_logged_in:
+		var next_mmr := int(my_tier.get("next_mmr", -1))
+		var prog_txt := (
+			"Cần thêm %d điểm lên %s" % [maxi(0, next_mmr - my_mmr), str(my_tier.get("next_name", ""))]
+			if next_mmr > 0
+			else "Bạn đang ở bậc Rank cao nhất!"
+		)
+		var sum_row := HBoxContainer.new()
+		sum_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		sum_row.add_theme_constant_override("separation", 10)
+		sv.add_child(sum_row)
+		var cur_ico := _make_rank_icon(str(my_tier.get("icon", "")), 38.0)
+		if cur_ico != null:
+			sum_row.add_child(cur_ico)
+		var sum_txt := VBoxContainer.new()
+		sum_txt.alignment = BoxContainer.ALIGNMENT_CENTER
+		sum_txt.add_theme_constant_override("separation", 2)
+		sum_row.add_child(sum_txt)
+		var l1 := UIPalette.make_label("HẠNG HIỆN TẠI: %s  •  %d ĐIỂM" % [str(my_tier["name"]), my_mmr], 13, my_tier["color"] as Color, &"extrabold")
+		var l2 := UIPalette.make_label("%s  ·  Đấu Xếp Hạng: Thắng +25 / Thua -15" % prog_txt, 11, UIPalette.TEXT_MUTED, &"bold")
+		sum_txt.add_child(l1)
+		sum_txt.add_child(l2)
+	else:
+		var l_g := UIPalette.make_label("Đăng nhập tài khoản và chơi Online Xếp Hạng để tích điểm & lên Rank!", 12, UIPalette.ACCENT_CYAN, &"bold")
+		l_g.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l_g.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sv.add_child(l_g)
+	_lb_rows_box.add_child(summary)
+
+	for t: Dictionary in ProfileStore.RANK_TIERS:
+		var is_cur := ProfileStore.is_logged_in and str(t["id"]) == str(my_tier.get("id", ""))
+		var t_col: Color = t["color"] as Color
+		var row := PanelContainer.new()
+		var bg := Color(t_col.r * 0.24, t_col.g * 0.24, t_col.b * 0.24, 0.88) if is_cur else Color(0.08, 0.12, 0.22, 0.78)
+		var bdr := t_col if is_cur else Color(t_col.r, t_col.g, t_col.b, 0.35)
+		row.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 12))
+		var rp := MarginContainer.new()
+		rp.add_theme_constant_override("margin_left", 12)
+		rp.add_theme_constant_override("margin_right", 14)
+		rp.add_theme_constant_override("margin_top", 6)
+		rp.add_theme_constant_override("margin_bottom", 6)
+		row.add_child(rp)
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 10)
+		rp.add_child(rh)
+		var ico := _make_rank_icon(str(t.get("icon", "")), 32.0)
+		if ico != null:
+			rh.add_child(ico)
+		var b_lbl := UIPalette.make_label(str(t["name"]) + ("  (HIỆN TẠI)" if is_cur else ""), 13, t_col, &"extrabold")
+		b_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rh.add_child(b_lbl)
+		var r_lbl := UIPalette.make_label(str(t["range_text"]), 12, UIPalette.TEXT_PRIMARY if is_cur else UIPalette.TEXT_MUTED, &"extrabold")
+		rh.add_child(r_lbl)
+		_lb_rows_box.add_child(row)
+
+
+func _load_tex_cached(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if _tex_cache.has(path):
+		return _tex_cache[path] as Texture2D
+	if not ResourceLoader.exists(path):
+		return null
+	var st := ResourceLoader.load_threaded_get_status(path)
+	var tex: Texture2D = (ResourceLoader.load_threaded_get(path) if st == ResourceLoader.THREAD_LOAD_LOADED else load(path)) as Texture2D
+	_tex_cache[path] = tex
+	return tex
+
+
+func _make_rank_icon(icon_path: String, px: float) -> TextureRect:
+	var tex := _load_tex_cached(icon_path)
+	if tex == null:
+		return null
+	var tr := TextureRect.new()
+	tr.custom_minimum_size = Vector2(px, px)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.texture = tex
+	return tr
 
 
 func _render_achievements_tab() -> void:
@@ -595,7 +713,7 @@ func _load_leaderboard(mode_id: String) -> void:
 			entries = raw
 
 	# Top up with seasonal AI showcase rivals if DB currently only has 1-2 test accounts
-	var my_name := str(ProfileStore.data.get("display_name", "YunaPlayer"))
+	var my_name := str(ProfileStore.data.get("display_name", "Khách"))
 	if entries.size() < 5:
 		var showcase := [
 			{"display_name": "Kento_S", "mmr": 1420, "wins": 18, "losses": 3},
@@ -627,7 +745,7 @@ func _load_leaderboard(mode_id: String) -> void:
 		var mmr := int(e.get("mmr", 1000))
 		var wins := int(e.get("wins", 0))
 		var losses := int(e.get("losses", 0))
-		var is_me := pname == my_name
+		var is_me := ProfileStore.is_logged_in and pname == my_name
 		_lb_rows_box.add_child(_make_lb_row(rank, pname, mmr, wins, losses, is_me))
 		rank += 1
 
@@ -658,11 +776,18 @@ func _make_lb_row(rank: int, pname: String, mmr: int, wins: int, losses: int, is
 	n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(n_lbl)
 
-	var wl_lbl := UIPalette.make_label("%dW-%dL" % [wins, losses], 12, UIPalette.TEXT_MUTED, &"medium")
+	var tier := ProfileStore.get_rank_tier(mmr)
+	var t_ico := _make_rank_icon(str(tier.get("icon", "")), 24.0)
+	if t_ico != null:
+		h.add_child(t_ico)
+	var t_lbl := UIPalette.make_label(str(tier["name"]), 11, tier["color"] as Color, &"extrabold")
+	h.add_child(t_lbl)
+
+	var wl_lbl := UIPalette.make_label("%dW-%dL" % [wins, losses], 11, UIPalette.TEXT_MUTED, &"medium")
 	h.add_child(wl_lbl)
 
 	var m_lbl := UIPalette.make_label("%d" % mmr, 15, UIPalette.ACCENT_CYAN, &"extrabold")
-	m_lbl.custom_minimum_size = Vector2(54.0, 0.0)
+	m_lbl.custom_minimum_size = Vector2(50.0, 0.0)
 	m_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	h.add_child(m_lbl)
 	return row_panel
@@ -706,13 +831,22 @@ func _cycle_hero(step: int) -> void:
 
 func _refresh_header() -> void:
 	if _player_lbl != null:
-		var pname := str(ProfileStore.data.get("display_name", "YunaPlayer"))
-		var lv := int(ProfileStore.data.get("level", 1))
-		var mmr := int(ProfileStore.data.get("mmr", 1000))
-		var tier := ProfileStore.get_rank_tier(mmr)
-		_player_lbl.text = "%s  •  %s (%d)  •  LV.%d" % [pname, str(tier["badge"]), mmr, lv]
+		var pname := str(ProfileStore.data.get("display_name", "Khách"))
+		if ProfileStore.is_logged_in:
+			var lv := int(ProfileStore.data.get("level", 1))
+			var mmr := int(ProfileStore.data.get("mmr", 1000))
+			var tier := ProfileStore.get_rank_tier(mmr)
+			_player_lbl.text = "%s  •  %s (%d)  •  LV.%d" % [pname, str(tier["name"]), mmr, lv]
+			if _rank_icon != null:
+				var rtex := _load_tex_cached(str(tier.get("icon", "")))
+				_rank_icon.texture = rtex
+				_rank_icon.visible = rtex != null
+		else:
+			_player_lbl.text = pname
+			if _rank_icon != null:
+				_rank_icon.visible = false
 	if _coins_lbl != null:
-		_coins_lbl.text = "%d XU" % int(ProfileStore.data.get("coins", 600))
+		_coins_lbl.text = "%d XU" % int(ProfileStore.data.get("coins", ProfileStore.GUEST_START_COINS))
 	if _auth_btn != null:
 		if ProfileStore.is_logged_in:
 			_auth_btn.text = "✓ @" + ProfileStore.username
@@ -722,9 +856,8 @@ func _refresh_header() -> void:
 			UIPalette.apply_toggle_style(_auth_btn, false, UIPalette.ACCENT_CYAN)
 	var eq_oid := ProfileStore.get_equipped_outfit_id()
 	var sk := HeroSkillDB.get_skill_for_outfit(eq_oid)
-	var p_path := str(sk.get("portrait", ""))
-	if p_path != "" and ResourceLoader.exists(p_path):
-		var ptex := load(p_path) as Texture2D
+	var ptex := _load_tex_cached(str(sk.get("portrait", "")))
+	if ptex != null:
 		if _hero_portrait != null:
 			_hero_portrait.texture = ptex
 		if _avatar_tex != null:

@@ -101,7 +101,7 @@ func equip_item(category: String, item_id: String) -> Dictionary:
 	}, true)
 
 
-func report_match(mode_id: String, court_id: String, score_a: int, score_b: int, won: bool, smashes: int, drops: int, duration_sec: int, match_uid: String = "") -> Dictionary:
+func report_match(mode_id: String, court_id: String, score_a: int, score_b: int, won: bool, smashes: int, drops: int, duration_sec: int, match_uid: String = "", is_ranked: bool = false) -> Dictionary:
 	return await _request_json(HTTPClient.METHOD_POST, "/v1/matches/report", {
 		"mode_id": mode_id,
 		"court_id": court_id,
@@ -112,6 +112,7 @@ func report_match(mode_id: String, court_id: String, score_a: int, score_b: int,
 		"drops": drops,
 		"duration_sec": duration_sec,
 		"match_uid": match_uid,
+		"is_ranked": is_ranked,
 	}, true)
 
 

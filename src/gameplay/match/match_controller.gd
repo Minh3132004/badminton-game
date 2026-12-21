@@ -383,8 +383,8 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 			if not t0_b.is_empty():
 				n0 = "%s & %s" % [n0, str(t0_b.get("name", "ĐỒNG ĐỘI"))]
 			var ad := str(online_config.get("ai_diff", "normal"))
-			var ad_lbl := "DỄ" if ad == "easy" else ("CAO THỦ" if ad == "pro" else "CHUẨN")
-			n1 = "2 MÁY AI (%s)" % ad_lbl
+			var ad_lbl := "MÁY DỄ" if ad == "easy" else ("MÁY CAO THỦ" if ad == "pro" else "MÁY CHUẨN")
+			n1 = "2 %s" % ad_lbl
 		hud.set_online_banner(true, n0, n1, _local_team, OnlineManager.current_ping_ms)
 		ProfileStore.unlock_achievement("online_warrior")
 	elif not tournament_config.is_empty():
@@ -476,20 +476,20 @@ func _apply_lighting() -> void:
 				env.fog_light_color = Color(0.06, 0.08, 0.16)
 				env.fog_density = 0.0040
 			elif cid == "sunset_beach":
-				sky_mat.sky_top_color = Color(0.20, 0.50, 0.92)
+				sky_mat.sky_top_color = Color(0.24, 0.52, 0.92)
 				sky_mat.sky_horizon_color = Color(1.00, 0.72, 0.44)
 				env.fog_light_color = Color(0.98, 0.80, 0.62)
-				env.fog_density = 0.0065
+				env.fog_density = 0.0030
 			elif cid == "kyoto_sakura":
-				sky_mat.sky_top_color = Color(0.22, 0.14, 0.38)
-				sky_mat.sky_horizon_color = Color(1.00, 0.66, 0.78)
-				env.fog_light_color = Color(0.96, 0.72, 0.80)
-				env.fog_density = 0.0060
+				sky_mat.sky_top_color = Color(0.32, 0.58, 0.90)
+				sky_mat.sky_horizon_color = Color(1.00, 0.86, 0.80)
+				env.fog_light_color = Color(0.98, 0.86, 0.84)
+				env.fog_density = 0.0024
 			elif cid == "cyber_dome":
-				sky_mat.sky_top_color = Color(0.02, 0.03, 0.08)
-				sky_mat.sky_horizon_color = Color(0.04, 0.12, 0.22)
-				env.fog_light_color = Color(0.04, 0.10, 0.18)
-				env.fog_density = 0.0042
+				sky_mat.sky_top_color = Color(0.10, 0.14, 0.34)
+				sky_mat.sky_horizon_color = Color(0.34, 0.38, 0.62)
+				env.fog_light_color = Color(0.18, 0.22, 0.42)
+				env.fog_density = 0.0028
 			elif cid == "christmas_concert":
 				sky_mat.sky_top_color = Color(0.02, 0.04, 0.10)
 				sky_mat.sky_horizon_color = Color(0.06, 0.10, 0.20)
@@ -513,7 +513,7 @@ func _apply_lighting() -> void:
 		elif cid == "tokyo_night":
 			sun_light.light_color = Color(0.84, 0.92, 1.0)
 		elif cid == "kyoto_sakura":
-			sun_light.light_color = Color(1.0, 0.88, 0.92)
+			sun_light.light_color = Color(1.0, 0.95, 0.86)
 		elif cid == "christmas_concert":
 			sun_light.light_color = Color(1.0, 0.94, 0.84)
 		elif cid == "cyber_dome":
@@ -1846,15 +1846,23 @@ func _apply_post_point_visuals_and_rewards() -> void:
 		var my_sets := rules.sets[_local_team]
 		var opp_sets := rules.sets[1 - _local_team]
 
+		var is_ranked_match := online_match and bool(online_config.get("is_ranked", false)) and mode != null and (mode.mode_id == &"1v1" or mode.mode_id == &"2v2")
+		var mmr_key := "mmr_2v2" if (mode != null and mode.mode_id == &"2v2") else "mmr"
+		var mmr_before := int(ProfileStore.data.get(mmr_key, 1000))
+		var mmr_delta := (25 if human_won else -15) if (is_ranked_match and ProfileStore.is_logged_in) else 0
+		var mmr_after := maxi(0, mmr_before + mmr_delta)
+
 		var tour_res := {}
 		if not _match_recorded and not _is_dedicated_host:
 			_match_recorded = true
-			ProfileStore.record_match_result(String(mode.mode_id), str(court_cfg.get("id", "indoor_maple")), my_score, opp_score, human_won)
+			ProfileStore.record_match_result(String(mode.mode_id), str(court_cfg.get("id", "indoor_maple")), my_score, opp_score, human_won, is_ranked_match)
 			if not tournament_config.is_empty():
 				tour_res = TournamentManager.report_player_match_result(human_won, my_score, opp_score)
 
-		var coins_gain := (75 if human_won else 25) + int(tour_res.get("coins_bonus", 0))
-		var xp_gain := (95 if human_won else 35) + int(tour_res.get("xp_bonus", 0))
+		var base_coins := (100 if human_won else 35) if is_ranked_match else (75 if human_won else 25)
+		var base_xp := (120 if human_won else 45) if is_ranked_match else (95 if human_won else 35)
+		var coins_gain := base_coins + int(tour_res.get("coins_bonus", 0))
+		var xp_gain := base_xp + int(tour_res.get("xp_bonus", 0))
 		hud.show_match_result({
 			"won": human_won,
 			"sets_home": my_sets,
@@ -1871,6 +1879,9 @@ func _apply_post_point_visuals_and_rewards() -> void:
 			"is_tournament": not tournament_config.is_empty(),
 			"is_champion": bool(tour_res.get("champion", false)),
 			"is_online": online_match,
+			"is_ranked": is_ranked_match and ProfileStore.is_logged_in,
+			"mmr_delta": mmr_delta,
+			"mmr_after": mmr_after,
 		})
 	elif rules.phase == MatchRules.Phase.SET_OVER:
 		var win_roster: Array = _team_players[rules.last_point_winner]
@@ -1969,13 +1980,14 @@ func _trigger_vs_intro() -> void:
 		if mode != null and mode.mode_id == &"2v2_coop":
 			if not lp2.is_empty():
 				left_name = "%s & %s" % [left_name, str(lp2.get("name", "ĐỒNG ĐỘI"))]
-			right_name = "2 MÁY AI"
+			right_name = "2 MÁY"
 		elif not rp.is_empty():
 			right_name = str(rp.get("name", right_name))
 	elif not tournament_config.is_empty():
 		right_name = str(tournament_config.get("opponent_name", right_name))
 	var c_name := str(court_cfg.get("display_name", "ARENA"))
-	var sub_tag := ("CO-OP 2P vs 2 AI" if (mode != null and mode.mode_id == &"2v2_coop") else "ONLINE PvP 60Hz") if online_match else (str(tournament_config.get("round_name", "CÚP GRAND SLAM")) if not tournament_config.is_empty() else ("ĐẤU ĐÔI 2v2" if mode.is_doubles() else "ĐẤU ĐƠN 1v1"))
+	var is_ranked_intro := online_match and bool(online_config.get("is_ranked", false)) and mode != null and mode.mode_id != &"2v2_coop"
+	var sub_tag := ("CO-OP 2P vs 2 MÁY" if (mode != null and mode.mode_id == &"2v2_coop") else ("🏆 ĐẤU XẾP HẠNG • 60Hz" if is_ranked_intro else "🎮 ĐẤU THƯỜNG • 60Hz")) if online_match else (str(tournament_config.get("round_name", "CÚP GRAND SLAM")) if not tournament_config.is_empty() else ("ĐẤU ĐÔI 2v2" if mode.is_doubles() else "ĐẤU ĐƠN 1v1"))
 	hud.show_vs_intro(left_p.get_hero_skill_cfg(), right_p.get_hero_skill_cfg(), left_name, right_name, "%s  •  %s" % [c_name, sub_tag], 1.65)
 	camera_rig.start_vs_intro(1.50)
 
@@ -2430,6 +2442,13 @@ func _on_online_peer_left(peer_name: String) -> void:
 				rules.phase = MatchRules.Phase.MATCH_OVER
 			# If local connection dropped -> loss; if opponent (even the Host!) rage-quit -> remaining player wins!
 			var local_won := not lost_server
+			var is_ranked_dc := online_match and bool(online_config.get("is_ranked", false)) and mode != null and (mode.mode_id == &"1v1" or mode.mode_id == &"2v2")
+			var dc_mmr_key := "mmr_2v2" if (mode != null and mode.mode_id == &"2v2") else "mmr"
+			var dc_mmr_before := int(ProfileStore.data.get(dc_mmr_key, 1000))
+			var dc_mmr_delta := (25 if local_won else -15) if (is_ranked_dc and ProfileStore.is_logged_in) else 0
+			if not _match_recorded:
+				_match_recorded = true
+				ProfileStore.record_match_result(String(mode.mode_id), str(court_cfg.get("id", "indoor_maple")), rules.scores[_local_team] if rules != null else 0, rules.scores[1 - _local_team] if rules != null else 0, local_won, is_ranked_dc)
 			hud.show_match_result({
 				"won": local_won,
 				"sets_home": rules.sets[_local_team] if rules != null else 0,
@@ -2441,11 +2460,14 @@ func _on_online_peer_left(peer_name: String) -> void:
 				"max_rally": _max_rally_hits,
 				"skills": _skills_used,
 				"peak_speed": _peak_speed_kmh,
-				"coins_gain": 60 if local_won else 25,
-				"xp_gain": 75 if local_won else 30,
+				"coins_gain": (100 if local_won else 35) if is_ranked_dc else (60 if local_won else 25),
+				"xp_gain": (120 if local_won else 45) if is_ranked_dc else (75 if local_won else 30),
 				"is_tournament": false,
 				"is_champion": false,
 				"is_online": true,
+				"is_ranked": is_ranked_dc and ProfileStore.is_logged_in,
+				"mmr_delta": dc_mmr_delta,
+				"mmr_after": maxi(0, dc_mmr_before + dc_mmr_delta),
 			})
 
 

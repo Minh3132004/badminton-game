@@ -21,6 +21,7 @@ var _err_lbl: Label
 var _submit_btn: Button
 
 # Logged-in controls
+var _acc_rank_icon: TextureRect
 var _acc_badge_lbl: Label
 var _acc_stats_lbl: Label
 var _acc_name_edit: LineEdit
@@ -221,11 +222,22 @@ func _build_ui() -> void:
 	ip.add_theme_constant_override("margin_top", 10)
 	ip.add_theme_constant_override("margin_bottom", 10)
 	info_card.add_child(ip)
+	var irow := HBoxContainer.new()
+	irow.add_theme_constant_override("separation", 12)
+	ip.add_child(irow)
+	_acc_rank_icon = TextureRect.new()
+	_acc_rank_icon.custom_minimum_size = Vector2(40.0, 40.0)
+	_acc_rank_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_acc_rank_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_acc_rank_icon.visible = false
+	irow.add_child(_acc_rank_icon)
 	var iv := VBoxContainer.new()
+	iv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	iv.alignment = BoxContainer.ALIGNMENT_CENTER
 	iv.add_theme_constant_override("separation", 4)
-	ip.add_child(iv)
+	irow.add_child(iv)
 	_acc_badge_lbl = UIPalette.make_label("👤 @username", 16, UIPalette.ACCENT_MINT, &"extrabold")
-	_acc_stats_lbl = UIPalette.make_label("MMR 1000 • LV.1 • 1500 XU", 12, UIPalette.TEXT_MUTED, &"bold")
+	_acc_stats_lbl = UIPalette.make_label("1000 điểm • LV.1 • 1500 XU", 12, UIPalette.TEXT_MUTED, &"bold")
 	iv.add_child(_acc_badge_lbl)
 	iv.add_child(_acc_stats_lbl)
 
@@ -296,31 +308,36 @@ func _refresh_view() -> void:
 
 	if logged:
 		_title_lbl.text = "QUẢN LÝ TÀI KHOẢN"
+		_sub_lbl.visible = true
 		_sub_lbl.text = "Tài khoản đã xác thực — tiến độ & xếp hạng tự động đồng bộ."
+		_sub_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
 		var role_tag := "  [ADMIN]" if str(ps.get("account_role")) == "admin" else ""
 		_acc_badge_lbl.text = "✓ @%s%s" % [str(ps.get("username")), role_tag]
 		var pdata: Dictionary = ps.get("data") if ps.get("data") is Dictionary else {}
 		var mmr := int(pdata.get("mmr", 1000))
 		var tier: Dictionary = ps.call("get_rank_tier", mmr)
-		_acc_stats_lbl.text = "%s (%d MMR)  •  LV.%d  •  %d XU" % [
-			str(tier["badge"]),
+		_acc_stats_lbl.text = "%s (%d điểm)  •  LV.%d  •  %d XU" % [
+			str(tier["name"]),
 			mmr,
 			int(pdata.get("level", 1)),
 			int(pdata.get("coins", 0)),
 		]
+		if _acc_rank_icon != null:
+			var ipath := str(tier.get("icon", ""))
+			if ipath != "" and ResourceLoader.exists(ipath):
+				_acc_rank_icon.texture = load(ipath) as Texture2D
+				_acc_rank_icon.visible = true
+			else:
+				_acc_rank_icon.visible = false
 		_acc_name_edit.text = str(pdata.get("display_name", ""))
 	else:
 		_title_lbl.text = "ĐĂNG NHẬP" if _mode == "login" else "TẠO TÀI KHOẢN MỚI"
 		if _custom_hint != "":
+			_sub_lbl.visible = true
 			_sub_lbl.text = _custom_hint
 			_sub_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD)
 		else:
-			_sub_lbl.text = (
-				"Đăng nhập để tiếp tục tài khoản & bảng xếp hạng của bạn."
-				if _mode == "login"
-				else "Đăng ký sẽ tự động giữ nguyên Xu, cấp độ & tủ đồ hiện tại trên máy!"
-			)
-			_sub_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
+			_sub_lbl.visible = false
 		UIPalette.apply_toggle_style(_tab_login_btn, _mode == "login", UIPalette.ACCENT_CYAN)
 		UIPalette.apply_toggle_style(_tab_reg_btn, _mode == "register", UIPalette.ACCENT_MINT)
 		_name_row.visible = _mode == "register"

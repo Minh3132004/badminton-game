@@ -9,10 +9,36 @@ const PALM_COLORMAP: Texture2D = preload("res://assets/models/courts/Textures/co
 const NET_ALPHA_TEX: Texture2D = preload("res://assets/textures/net_mesh_alpha.png")
 const NET_RIPPLE_SHADER: Shader = preload("res://assets/shaders/net_ripple.gdshader")
 const LIGHT_BEAM_SHADER: Shader = preload("res://assets/shaders/light_beam.gdshader")
+const CYCLORAMA_SHADER: Shader = preload("res://assets/shaders/arena_backdrop_cyclorama.gdshader")
+
+const ARENA_BACKDROPS: Dictionary = {
+	"christmas_concert": "res://assets/textures/backdrops/backdrop_christmas_concert.jpg",
+	"indoor_maple": "res://assets/textures/backdrops/backdrop_indoor_maple.jpg",
+	"sunset_beach": "res://assets/textures/backdrops/backdrop_sunset_beach.jpg",
+	"tokyo_night": "res://assets/textures/backdrops/backdrop_tokyo_night.jpg",
+	"kyoto_sakura": "res://assets/textures/backdrops/backdrop_kyoto_sakura.jpg",
+	"cyber_dome": "res://assets/textures/backdrops/backdrop_cyber_dome.jpg",
+}
 
 const INDOOR_PERIM_PAD_X: float = 5.65
 const INDOOR_PERIM_PAD_Z: float = 4.20
 const INDOOR_CHAMFER: float = 2.75
+
+static var _res_cache: Dictionary = {}
+
+
+static func _load_res_cached(path: String) -> Resource:
+	if path == "":
+		return null
+	if _res_cache.has(path):
+		return _res_cache[path] as Resource
+	if not ResourceLoader.exists(path):
+		return null
+	var st := ResourceLoader.load_threaded_get_status(path)
+	var res: Resource = ResourceLoader.load_threaded_get(path) if st == ResourceLoader.THREAD_LOAD_LOADED else load(path)
+	_res_cache[path] = res
+	return res
+
 
 var _geometry_root: Node3D
 var _crowd: CrowdManager
@@ -268,8 +294,9 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	floor_inst.mesh = floor_mesh
 	floor_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat_path := str(court_cfg.get("floor_material", "res://assets/materials/mat_court_badminton.tres"))
-	if ResourceLoader.exists(mat_path):
-		floor_inst.material_override = load(mat_path) as Material
+	var floor_mat := _load_res_cached(mat_path) as Material
+	if floor_mat != null:
+		floor_inst.material_override = floor_mat
 	floor_inst.position = Vector3(0.0, 0.010, 0.0)
 	_geometry_root.add_child(floor_inst)
 
@@ -493,20 +520,20 @@ func _build_clean_octagonal_indoor_shell(
 		step_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_geometry_root.add_child(step_mmi)
 
-	# 3. Recessed Dark Outer Stadium Enclosure Walls (strictly behind far & side stands — NEVER blocks Team 0 or Team 1!)
+	# 3. Low Recessed Outer Stadium Backing Skirt (flushes at top of 5th bleacher tier so the luminous Anime Panorama shines above!)
 	var far_wall_z := far_sign * (perim_z + 6.9)
-	_add_box(Vector3(perim_x * 3.8, 10.5, 0.45), Vector3(0.0, 5.25, far_wall_z), wall_dark, 0.90)
+	_add_box(Vector3(perim_x * 3.8, 3.65, 0.45), Vector3(0.0, 1.825, far_wall_z), wall_dark, 0.90)
 	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.45, 10.5, perim_z * 3.2), Vector3(sx * (perim_x + 6.8), 5.25, 0.0), wall_dark, 0.90)
+		_add_box(Vector3(0.45, 3.65, perim_z * 3.2), Vector3(sx * (perim_x + 6.8), 1.825, 0.0), wall_dark, 0.90)
 
 	# 4. Sleek Low-Profile Recessed Stadium Jumbo-Tron tucked cleanly at top of far stands!
 	var j_z := far_wall_z + in_z * 0.36
-	var j_y := 5.10
-	_add_box(Vector3(7.4, 2.25, 0.36), Vector3(0.0, j_y, j_z), Color(0.04, 0.06, 0.11), 0.38)
-	_add_led_strip(Vector3(7.6, 0.10, 0.40), Vector3(0.0, j_y + 1.16, j_z + in_z * 0.02), trim_col, 1.55)
-	_add_led_strip(Vector3(7.6, 0.10, 0.40), Vector3(0.0, j_y - 1.16, j_z + in_z * 0.02), trim_col, 1.55)
-	_add_emissive_box(Vector3(6.9, 1.85, 0.10), Vector3(0.0, j_y, j_z + in_z * 0.18), Color(0.04, 0.08, 0.16), 0.80)
-	_attach_jumbotron_labels(Vector3(0.0, j_y, j_z + in_z * 0.30), 0.76, far_sign)
+	var j_y := 4.70
+	_add_box(Vector3(6.6, 1.95, 0.34), Vector3(0.0, j_y, j_z), Color(0.04, 0.06, 0.11), 0.38)
+	_add_led_strip(Vector3(6.8, 0.09, 0.38), Vector3(0.0, j_y + 1.00, j_z + in_z * 0.02), trim_col, 1.55)
+	_add_led_strip(Vector3(6.8, 0.09, 0.38), Vector3(0.0, j_y - 1.00, j_z + in_z * 0.02), trim_col, 1.55)
+	_add_emissive_box(Vector3(6.1, 1.60, 0.10), Vector3(0.0, j_y, j_z + in_z * 0.18), Color(0.04, 0.08, 0.16), 0.80)
+	_attach_jumbotron_labels(Vector3(0.0, j_y, j_z + in_z * 0.28), 0.68, far_sign)
 	if _jumbo_sub_lbl != null:
 		_jumbo_sub_lbl.text = jumbo_title
 
@@ -515,7 +542,7 @@ func _build_clean_octagonal_indoor_shell(
 
 func _build_indoor_gym(hw: float, hl: float, is_night: bool, far_sign: float = -1.0) -> void:
 	if is_night:
-		# Tokyo Neon Hall: sleek dark octagonal indoor hall with crisp cyan/magenta stand accents!
+		# Tokyo Neon Hall: sleek dark octagonal indoor hall + curved anime neon arena panorama (1 draw call!)
 		var shell := _build_clean_octagonal_indoor_shell(
 			hw, hl, far_sign,
 			Color(0.06, 0.10, 0.22),
@@ -529,9 +556,14 @@ func _build_indoor_gym(hw: float, hl: float, is_night: bool, far_sign: float = -
 		var perim_x: float = float(shell["perim_x"])
 		for sx: float in [-1.0, 1.0]:
 			for pz: float in [far_sign * 8.5, far_sign * 1.5, -far_sign * 5.5]:
-				_add_led_strip(Vector3(0.14, 7.6, 0.34), Vector3(sx * (perim_x + 6.35), 4.6, pz), Color(0.18, 0.92, 1.0) if int(absf(pz)) % 2 == 1 else Color(0.98, 0.26, 0.64), 1.65)
+				_add_led_strip(Vector3(0.14, 3.4, 0.34), Vector3(sx * (perim_x + 6.35), 2.1, pz), Color(0.18, 0.92, 1.0) if int(absf(pz)) % 2 == 1 else Color(0.98, 0.26, 0.64), 1.65)
+		_add_anime_cyclorama_backdrop(
+			str(ARENA_BACKDROPS["tokyo_night"]), far_sign,
+			23.5, 112.0, 1.6, 17.8, far_sign * -4.2,
+			Color(0.04, 0.06, 0.14), Color(0.03, 0.05, 0.12), 1.08, 0.045
+		)
 	else:
-		# BWF Maple Arena: clean emerald-green tournament boards + darkened pro stadium stands spotlighting the court!
+		# BWF Maple Arena: clean emerald-green tournament boards + luminous championship stadium anime panorama!
 		_build_clean_octagonal_indoor_shell(
 			hw, hl, far_sign,
 			Color(0.08, 0.42, 0.28),
@@ -541,6 +573,11 @@ func _build_indoor_gym(hw: float, hl: float, is_night: bool, far_sign: float = -
 			Color(0.12, 0.16, 0.23),
 			Color(0.09, 0.13, 0.19),
 			"BWF MAPLE ARENA"
+		)
+		_add_anime_cyclorama_backdrop(
+			str(ARENA_BACKDROPS["indoor_maple"]), far_sign,
+			23.5, 112.0, 1.6, 17.8, far_sign * -4.2,
+			Color(0.07, 0.10, 0.14), Color(0.08, 0.12, 0.18), 1.06, 0.025
 		)
 
 
@@ -584,57 +621,71 @@ func _build_beach_scenery(hw: float, hl: float, far_sign: float = -1.0) -> void:
 		_apply_mat(palm, palm_mat)
 		_geometry_root.add_child(palm)
 
+	# Luminous Anime Sunset Ocean & Palm Skybox Panorama (1 draw call, zero lag!)
+	_add_anime_cyclorama_backdrop(
+		str(ARENA_BACKDROPS["sunset_beach"]), far_sign,
+		23.0, 110.0, -0.45, 15.2, far_sign * 0.5,
+		Color(0.08, 0.54, 0.78), Color(0.92, 0.48, 0.38), 1.05, 0.035
+	)
+
 
 func _build_kyoto_sakura_scenery(hw: float, hl: float, far_sign: float = -1.0) -> void:
-	# Kyoto Sakura Shrine: Vermilion Torii gate, glowing shoji lanterns, timber walls & pink blossom canopies!
-	_led_base_color = Color(1.0, 0.56, 0.76)
-	var perim_x := hw + 3.3
-	var perim_z := hl + 4.2
+	# Kyoto Sakura Shrine: Luminous anime shrine & 3-story pagoda cyclorama framed by a grand wide Vermilion Torii arch,
+	# traditional stone tōrō lanterns, warm cedar rails, layered blossom boughs & 32 GPU-instanced drifting sakura petals!
+	_led_base_color = Color(1.0, 0.62, 0.80)
+	var perim_x := hw + 3.4
+	var perim_z := hl + 4.0
 	var in_z := -far_sign
-	var vermilion := Color(0.84, 0.18, 0.16)
-	var timber := Color(0.28, 0.16, 0.12)
-	var lantern_col := Color(1.0, 0.84, 0.54)
+	var vermilion := Color(0.84, 0.20, 0.18)
+	var timber := Color(0.32, 0.18, 0.13)
+	var stone := Color(0.60, 0.58, 0.56)
+	var slate := Color(0.18, 0.20, 0.24)
+	var lantern_col := Color(1.0, 0.88, 0.60)
 
-	# Low wooden shrine courtyard railing + glowing pink LED strips
-	_add_box(Vector3(perim_x * 2.3, 0.72, 0.24), Vector3(0.0, 0.36, far_sign * perim_z), timber, 0.65)
-	_add_led_strip(Vector3(perim_x * 2.3, 0.09, 0.28), Vector3(0.0, 0.74, far_sign * perim_z), _led_base_color, 1.65)
+	# 1. Curved Luminous Kyoto Sakura Shrine Anime Panorama right behind courtyard (1 draw call, 64 tris!)
+	_add_anime_cyclorama_backdrop(
+		str(ARENA_BACKDROPS["kyoto_sakura"]), far_sign,
+		21.0, 108.0, -0.35, 13.4, far_sign * -2.2,
+		Color(0.55, 0.36, 0.29), Color(0.45, 0.68, 0.94), 1.06, 0.030
+	)
+
+	# 2. Low cedar shrine courtyard railing + soft sakura-rose LED rim
+	_add_box(Vector3(perim_x * 2.2, 0.64, 0.22), Vector3(0.0, 0.32, far_sign * perim_z), timber, 0.68)
+	_add_led_strip(Vector3(perim_x * 2.2, 0.07, 0.26), Vector3(0.0, 0.66, far_sign * perim_z), _led_base_color, 1.35)
 	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.24, 0.72, perim_z * 2.2), Vector3(sx * perim_x, 0.36, 0.0), timber, 0.65)
-		_add_led_strip(Vector3(0.28, 0.09, perim_z * 2.2), Vector3(sx * perim_x, 0.74, 0.0), _led_base_color, 1.65)
+		_add_box(Vector3(0.22, 0.64, perim_z * 2.2), Vector3(sx * perim_x, 0.32, 0.0), timber, 0.68)
+		_add_led_strip(Vector3(0.26, 0.07, perim_z * 2.2), Vector3(sx * perim_x, 0.66, 0.0), _led_base_color, 1.35)
 
-	# Iconic Grand Vermilion Torii Gate framing the far court!
-	var torii_z := far_sign * (perim_z + 2.8)
+	# 3. Wide Grand Vermilion Torii Archway (framed wide at x=±5.8 so the painted Shrine Hall & Pagoda shine straight through!)
+	var torii_z := far_sign * (perim_z + 1.8)
 	for sx: float in [-1.0, 1.0]:
-		_add_cylinder(0.32, 7.2, Vector3(sx * 4.4, 3.6, torii_z), vermilion)
-		_add_box(Vector3(0.95, 0.55, 0.95), Vector3(sx * 4.4, 0.27, torii_z), Color(0.14, 0.14, 0.18), 0.7)
-	_add_box(Vector3(11.4, 0.48, 0.58), Vector3(0.0, 7.1, torii_z), vermilion, 0.45)
-	_add_box(Vector3(12.2, 0.22, 0.70), Vector3(0.0, 7.45, torii_z), Color(0.12, 0.12, 0.16), 0.55)
-	_add_box(Vector3(9.4, 0.34, 0.38), Vector3(0.0, 5.7, torii_z), vermilion, 0.45)
-	_add_emissive_box(Vector3(1.15, 1.25, 0.24), Vector3(0.0, 6.4, torii_z + in_z * 0.18), Color(1.0, 0.84, 0.30), 1.45)
+		_add_cylinder(0.28, 6.2, Vector3(sx * 5.8, 3.1, torii_z), vermilion)
+		_add_box(Vector3(0.84, 0.48, 0.84), Vector3(sx * 5.8, 0.24, torii_z), slate, 0.72)
+	_add_box(Vector3(14.2, 0.42, 0.50), Vector3(0.0, 6.1, torii_z), vermilion, 0.48)
+	_add_box(Vector3(15.0, 0.22, 0.62), Vector3(0.0, 6.42, torii_z), slate, 0.58)
+	_add_box(Vector3(12.2, 0.30, 0.34), Vector3(0.0, 5.05, torii_z), vermilion, 0.48)
+	_add_emissive_box(Vector3(0.95, 0.92, 0.20), Vector3(0.0, 5.58, torii_z + in_z * 0.16), Color(1.0, 0.84, 0.34), 1.30)
 
-	# Glowing Shoji Paper Lanterns + Sakura Blossom Canopies flanking the arena!
+	# 4. Traditional Japanese Stone Lanterns (Tōrō) flanking both sidelines!
 	for sx: float in [-1.0, 1.0]:
-		for pz: float in [far_sign * 8.5, far_sign * 2.5, -far_sign * 3.5]:
-			_add_cylinder(0.10, 3.4, Vector3(sx * (perim_x + 1.4), 1.7, pz), timber)
-			_add_emissive_box(Vector3(0.46, 0.68, 0.46), Vector3(sx * (perim_x + 1.4), 3.65, pz), lantern_col, 2.0)
-			# Stylized lush pink sakura tree clusters!
-			var canopy := SphereMesh.new()
-			canopy.radius = 2.1; canopy.height = 3.2
-			var cmat := StandardMaterial3D.new()
-			cmat.albedo_color = Color(1.0, 0.68, 0.84)
-			cmat.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-			var cinst := MeshInstance3D.new()
-			cinst.mesh = canopy; cinst.material_override = cmat
-			cinst.position = Vector3(sx * (perim_x + 3.6), 4.2, pz + far_sign * 1.2)
-			_geometry_root.add_child(cinst)
+		for pz: float in [far_sign * 8.2, far_sign * 2.0, -far_sign * 4.2]:
+			var lx := sx * (perim_x + 1.15)
+			_add_box(Vector3(0.62, 0.24, 0.62), Vector3(lx, 0.12, pz), stone, 0.85)
+			_add_cylinder(0.15, 1.45, Vector3(lx, 0.92, pz), stone)
+			_add_box(Vector3(0.56, 0.14, 0.56), Vector3(lx, 1.70, pz), stone, 0.82)
+			_add_emissive_box(Vector3(0.38, 0.46, 0.38), Vector3(lx, 2.00, pz), lantern_col, 1.75)
+			_add_box(Vector3(0.76, 0.16, 0.76), Vector3(lx, 2.30, pz), slate, 0.68)
+			_add_box(Vector3(0.46, 0.14, 0.46), Vector3(lx, 2.44, pz), slate, 0.68)
 
-	_add_spotlight_beam(Vector3(-6.0, 11.0, far_sign * 7.0), Vector3(-1.2, 0.0, far_sign * 1.0), Color(1.0, 0.78, 0.88, 0.085))
-	_add_spotlight_beam(Vector3(6.0, 11.0, far_sign * 7.0), Vector3(1.2, 0.0, far_sign * 1.0), Color(1.0, 0.78, 0.88, 0.085))
+	# Warm golden-pink spring light shafts
+	_add_spotlight_beam(Vector3(-6.5, 11.0, far_sign * 7.5), Vector3(-1.4, 0.0, far_sign * 1.0), Color(1.0, 0.86, 0.82, 0.075))
+	_add_spotlight_beam(Vector3(6.5, 11.0, far_sign * 7.5), Vector3(1.4, 0.0, far_sign * 1.0), Color(1.0, 0.86, 0.82, 0.075))
 
-	# Shrine Digital Scoreboard mounted cleanly below Torii upper beam!
-	_add_box(Vector3(5.6, 2.1, 0.28), Vector3(0.0, 3.4, torii_z + in_z * 0.40), Color(0.08, 0.05, 0.12), 0.45)
-	_add_led_strip(Vector3(5.8, 0.09, 0.32), Vector3(0.0, 4.46, torii_z + in_z * 0.42), _led_base_color, 1.8)
-	_attach_jumbotron_labels(Vector3(0.0, 3.4, torii_z + in_z * 0.60), 0.66, far_sign)
+	# Compact Shrine Timber Scoreboard cleanly set low on the far rail so the temple & pagoda remain unobstructed!
+	var sb_z := far_sign * (perim_z + 0.55)
+	_add_box(Vector3(4.6, 1.45, 0.24), Vector3(0.0, 1.48, sb_z), Color(0.14, 0.08, 0.10), 0.50)
+	_add_led_strip(Vector3(4.8, 0.07, 0.28), Vector3(0.0, 2.22, sb_z), _led_base_color, 1.45)
+	_attach_jumbotron_labels(Vector3(0.0, 1.48, sb_z + in_z * 0.20), 0.52, far_sign)
 
 	# 32 Drifting Pink Sakura Blossoms batched into 1 GPU-Instanced MultiMesh draw call!
 	var pmesh := PlaneMesh.new()
@@ -683,10 +734,15 @@ func _build_cyber_dome_scenery(hw: float, hl: float, far_sign: float = -1.0) -> 
 	var far_wall_z: float = float(shell["far_wall_z"])
 	var in_z: float = float(shell["in_z"])
 	# Clean outer cyber-light rails tucked behind the upper dark stands!
-	_add_led_strip(Vector3(perim_x * 2.6, 0.12, 0.18), Vector3(0.0, 7.6, far_wall_z + in_z * 0.22), Color(0.22, 0.92, 1.0), 1.8)
+	_add_led_strip(Vector3(perim_x * 2.6, 0.10, 0.18), Vector3(0.0, 3.6, far_wall_z + in_z * 0.22), Color(0.22, 0.92, 1.0), 1.8)
 	for sx: float in [-1.0, 1.0]:
-		_add_led_strip(Vector3(0.18, 0.12, 22.0), Vector3(sx * (perim_x + 6.45), 6.2, 0.0), Color(0.22, 0.92, 1.0), 1.6)
-		_add_led_strip(Vector3(0.18, 0.10, 22.0), Vector3(sx * (perim_x + 6.45), 7.2, 0.0), Color(1.0, 0.78, 0.24), 1.4)
+		_add_led_strip(Vector3(0.18, 0.10, 22.0), Vector3(sx * (perim_x + 6.45), 3.6, 0.0), Color(0.22, 0.92, 1.0), 1.6)
+	# Luminous Curved Glass-Dome Twilight Clouds & Holographic Rings Anime Panorama (1 draw call!)
+	_add_anime_cyclorama_backdrop(
+		str(ARENA_BACKDROPS["cyber_dome"]), far_sign,
+		23.5, 112.0, 1.4, 17.6, far_sign * -4.2,
+		Color(0.04, 0.09, 0.20), Color(0.10, 0.16, 0.36), 1.08, 0.045
+	)
 
 
 func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1.0) -> void:
@@ -716,6 +772,12 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 	var in_z: float = float(shell["in_z"])
 	if _jumbo_sub_lbl != null:
 		_jumbo_sub_lbl.modulate = gold
+	# Luminous Winter Christmas Concert Hall Panorama behind the live 3D trees & equalizer (1 draw call!)
+	_add_anime_cyclorama_backdrop(
+		str(ARENA_BACKDROPS["christmas_concert"]), far_sign,
+		23.5, 112.0, 1.6, 17.8, far_sign * -4.2,
+		Color(0.05, 0.08, 0.18), Color(0.04, 0.08, 0.18), 1.08, 0.045
+	)
 
 	# Compact 10 Animated 3D Concert Equalizer Pillars cleanly flanking the recessed far Jumbo-Tron!
 	var eq_xs: Array[float] = [-6.35, -5.85, -5.35, -4.85, -4.35, 4.35, 4.85, 5.35, 5.85, 6.35]
@@ -912,6 +974,71 @@ func _attach_jumbotron_labels(center_pos: Vector3, scale_factor: float, far_sign
 	_jumbo_banner_lbl.rotation.y = lbl_yaw
 	_jumbo_banner_lbl.visible = false
 	_geometry_root.add_child(_jumbo_banner_lbl)
+
+
+func _add_anime_cyclorama_backdrop(
+	tex_path: String,
+	far_sign: float,
+	radius: float,
+	arc_deg: float,
+	y_bot: float,
+	y_top: float,
+	center_z: float,
+	bot_fade_col: Color,
+	top_fade_col: Color,
+	brightness: float = 1.05,
+	shimmer: float = 0.035
+) -> void:
+	# Ultra-lightweight 1-draw-call (64-tri, unshaded, shadowless) curved anime scenic mural!
+	# Strictly placed on the FAR side (far_sign) so BOTH Team 0 and Team 1 cameras have 100% clear sightlines!
+	var tex := _load_res_cached(tex_path) as Texture2D
+	if tex == null:
+		return
+
+	var segs: int = 32
+	var half_arc := deg_to_rad(arc_deg * 0.5)
+	var anchor_z := far_sign * (absf(center_z) + radius * 0.75)
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i: int in range(segs):
+		var t0 := float(i) / float(segs)
+		var t1 := float(i + 1) / float(segs)
+		var a0 := lerpf(-half_arc, half_arc, t0)
+		var a1 := lerpf(-half_arc, half_arc, t1)
+		var x0 := -far_sign * sin(a0) * radius
+		var z0 := center_z + far_sign * cos(a0) * radius - anchor_z
+		var x1 := -far_sign * sin(a1) * radius
+		var z1 := center_z + far_sign * cos(a1) * radius - anchor_z
+
+		var p00 := Vector3(x0, y_top, z0)
+		var p01 := Vector3(x0, y_bot, z0)
+		var p10 := Vector3(x1, y_top, z1)
+		var p11 := Vector3(x1, y_bot, z1)
+
+		st.set_uv(Vector2(t0, 0.0)); st.add_vertex(p00)
+		st.set_uv(Vector2(t1, 0.0)); st.add_vertex(p10)
+		st.set_uv(Vector2(t1, 1.0)); st.add_vertex(p11)
+
+		st.set_uv(Vector2(t0, 0.0)); st.add_vertex(p00)
+		st.set_uv(Vector2(t1, 1.0)); st.add_vertex(p11)
+		st.set_uv(Vector2(t0, 1.0)); st.add_vertex(p01)
+
+	var mat := ShaderMaterial.new()
+	mat.shader = CYCLORAMA_SHADER
+	mat.set_shader_parameter("backdrop_tex", tex)
+	mat.set_shader_parameter("bottom_fade_color", bot_fade_col)
+	mat.set_shader_parameter("top_fade_color", top_fade_col)
+	mat.set_shader_parameter("brightness", brightness)
+	mat.set_shader_parameter("shimmer_strength", shimmer)
+
+	var mi := MeshInstance3D.new()
+	mi.name = "AnimeScenicCyclorama"
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(0.0, 0.0, anchor_z)
+	_geometry_root.add_child(mi)
 
 
 func _add_spotlight_beam(from_pos: Vector3, to_pos: Vector3, col: Color) -> void:

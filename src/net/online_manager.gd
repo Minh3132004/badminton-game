@@ -33,7 +33,7 @@ enum NetPkt {
 signal connection_state_changed(state: String, message: String)
 signal cloud_status_changed(connected: bool, online_count: int, message: String)
 signal cloud_rooms_updated(rooms: Array, online_count: int)
-signal quickmatch_status_changed(queued: bool, mode_id: String, in_queue: int, needed: int)
+signal quickmatch_status_changed(queued: bool, mode_id: String, in_queue: int, needed: int, is_ranked: bool)
 signal roster_updated(roster: Dictionary)
 signal room_settings_updated(settings: Dictionary)
 signal chat_received(sender_name: String, text: String, team: int)
@@ -348,7 +348,8 @@ func cloud_create_room(room_name: String, mode_id: String = "1v1", court_id: Str
 		"match_points": match_points,
 		"ai_diff": ai_diff,
 		"is_public": is_public,
-		"name": str(ProfileStore.data.get("display_name", "YunaPlayer")),
+		"is_ranked": false,
+		"name": str(ProfileStore.data.get("display_name", "Khách")),
 		"outfit_id": ProfileStore.get_equipped_outfit_id(),
 		"racket_id": ProfileStore.get_equipped_racket_id(),
 	})
@@ -386,16 +387,18 @@ func cloud_leave_room() -> void:
 	roster_updated.emit(roster)
 
 
-func cloud_quickmatch(mode_id: String = "1v1", ai_diff: String = "normal") -> void:
+func cloud_quickmatch(mode_id: String = "1v1", ai_diff: String = "normal", is_ranked: bool = false) -> void:
 	if not is_cloud_connected():
 		connection_state_changed.emit("error", "Chưa kết nối máy chủ Cloud Online!")
 		return
+	var eff_ranked := is_ranked and (mode_id == "1v1" or mode_id == "2v2")
 	is_quickmatching = true
 	_ws_send_json({
 		"t": "quickmatch",
 		"mode_id": mode_id,
 		"ai_diff": ai_diff,
-		"name": str(ProfileStore.data.get("display_name", "YunaPlayer")),
+		"is_ranked": eff_ranked,
+		"name": str(ProfileStore.data.get("display_name", "Khách")),
 		"outfit_id": ProfileStore.get_equipped_outfit_id(),
 		"racket_id": ProfileStore.get_equipped_racket_id(),
 		"mmr": int(ProfileStore.data.get("mmr", 1000)),
@@ -406,7 +409,7 @@ func cloud_cancel_quickmatch() -> void:
 	is_quickmatching = false
 	if is_cloud_connected():
 		_ws_send_json({"t": "cancel_quickmatch"})
-	quickmatch_status_changed.emit(false, "1v1", 0, 2)
+	quickmatch_status_changed.emit(false, "1v1", 0, 2, false)
 
 
 func _ws_send_json(payload: Dictionary) -> void:
@@ -699,7 +702,7 @@ func _handle_ws_text(text: String) -> void:
 
 		"queue_status":
 			is_quickmatching = bool(d.get("queued", false))
-			quickmatch_status_changed.emit(is_quickmatching, str(d.get("mode_id", "1v1")), int(d.get("in_queue", 0)), int(d.get("needed", 2)))
+			quickmatch_status_changed.emit(is_quickmatching, str(d.get("mode_id", "1v1")), int(d.get("in_queue", 0)), int(d.get("needed", 2)), bool(d.get("is_ranked", false)))
 
 		"room_state":
 			var prev_count := roster.size()
@@ -1321,6 +1324,7 @@ func host_start_match() -> bool:
 		"court_id": str(room_settings.get("court_id", "indoor_maple")),
 		"match_points": int(room_settings.get("match_points", 11)),
 		"ai_diff": str(room_settings.get("ai_diff", "normal")),
+		"is_ranked": false,
 		"roster": roster.duplicate(true),
 		"dedicated": is_dedicated_server,
 	}

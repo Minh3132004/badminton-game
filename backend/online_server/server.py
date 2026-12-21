@@ -55,6 +55,27 @@ MATCH_REPORT_COOLDOWN_SEC = float(os.getenv("BADMINTON_MATCH_COOLDOWN_SEC", "12.
 MAX_ROOMS = 200
 MAX_PEERS = 2000
 TOKEN_TTL_SEC = 30 * 86400
+GUEST_START_COINS = 200
+ACCOUNT_START_COINS = 1500
+
+RANK_TIERS: list[dict[str, Any]] = [
+    {"id": "bronze", "name": "ĐỒNG", "badge": "🥉 ĐỒNG", "min_mmr": 0, "max_mmr": 1049, "range_text": "0 – 1049 điểm"},
+    {"id": "silver", "name": "BẠC", "badge": "🥈 BẠC", "min_mmr": 1050, "max_mmr": 1199, "range_text": "1050 – 1199 điểm"},
+    {"id": "gold", "name": "VÀNG", "badge": "🥇 VÀNG", "min_mmr": 1200, "max_mmr": 1399, "range_text": "1200 – 1399 điểm"},
+    {"id": "platinum", "name": "BẠCH KIM", "badge": "💎 BẠCH KIM", "min_mmr": 1400, "max_mmr": 1599, "range_text": "1400 – 1599 điểm"},
+    {"id": "diamond", "name": "KIM CƯƠNG", "badge": "💠 KIM CƯƠNG", "min_mmr": 1600, "max_mmr": 1799, "range_text": "1600 – 1799 điểm"},
+    {"id": "master", "name": "CAO THỦ", "badge": "🔥 CAO THỦ", "min_mmr": 1800, "max_mmr": 1999, "range_text": "1800 – 1999 điểm"},
+    {"id": "grandmaster", "name": "ĐẠI CAO THỦ", "badge": "👑 ĐẠI CAO THỦ", "min_mmr": 2000, "max_mmr": 2299, "range_text": "2000 – 2299 điểm"},
+    {"id": "challenger", "name": "THÁCH ĐẤU", "badge": "⚡ THÁCH ĐẤU", "min_mmr": 2300, "max_mmr": None, "range_text": "Từ 2300 điểm trở lên"},
+]
+
+
+def _get_rank_tier(mmr: int) -> dict[str, Any]:
+    tier = RANK_TIERS[0]
+    for t in RANK_TIERS:
+        if mmr >= int(t["min_mmr"]):
+            tier = t
+    return dict(tier)
 
 ALLOWED_DOWNLOADS = {
     "BadmintonPro.exe",
@@ -101,16 +122,16 @@ CATALOG_DATA: dict[str, list[dict[str, Any]]] = {
     ],
     "courts": [
         {"id": "christmas_concert", "display_name": "Christmas Concert Dome", "rarity": "legendary", "price_coins": 0, "floor_material": "res://assets/materials/mat_court_christmas.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_christmas.png", "surround_color": "#0b162c", "line_color": "#fff5dc", "ambient_energy": 0.42, "sun_energy": 0.86},
-        {"id": "indoor_maple", "display_name": "BWF Maple Arena", "rarity": "starter", "price_coins": 0, "floor_material": "res://assets/materials/mat_court_badminton.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/court_badminton_green.png", "surround_color": "#d4a46a", "line_color": "#ffffff", "ambient_energy": 0.44, "sun_energy": 0.88},
-        {"id": "sunset_beach", "display_name": "Sunset Beach Open", "rarity": "starter", "price_coins": 0, "floor_material": "res://assets/materials/mat_court_beach.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/court_beach_sand_albedo.png", "surround_color": "#c4944e", "line_color": "#ffffff", "ambient_energy": 0.42, "sun_energy": 0.82},
-        {"id": "tokyo_night", "display_name": "Tokyo Neon Hall", "rarity": "rare", "price_coins": 300, "floor_material": "res://assets/materials/mat_court_night.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/court_tokyo_night_albedo.png", "surround_color": "#13223b", "line_color": "#42f0ff", "ambient_energy": 0.36, "sun_energy": 0.74},
-        {"id": "kyoto_sakura", "display_name": "Kyoto Sakura Shrine", "rarity": "epic", "price_coins": 400, "floor_material": "res://assets/materials/mat_court_sakura.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/court_kyoto_sakura.png", "surround_color": "#6a3c32", "line_color": "#fff2f6", "ambient_energy": 0.42, "sun_energy": 0.82},
-        {"id": "cyber_dome", "display_name": "Cyber Sky Dome", "rarity": "legendary", "price_coins": 550, "floor_material": "res://assets/materials/mat_court_cyber.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/court_cyber_dome.png", "surround_color": "#091428", "line_color": "#52f6ff", "ambient_energy": 0.38, "sun_energy": 0.78},
+        {"id": "indoor_maple", "display_name": "BWF Maple Arena", "rarity": "starter", "price_coins": 0, "floor_material": "res://assets/materials/mat_court_badminton.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_maple.png", "surround_color": "#d4a46a", "line_color": "#ffffff", "ambient_energy": 0.44, "sun_energy": 0.88},
+        {"id": "sunset_beach", "display_name": "Sunset Beach Open", "rarity": "starter", "price_coins": 0, "floor_material": "res://assets/materials/mat_court_beach.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_beach.png", "surround_color": "#c4944e", "line_color": "#ffffff", "ambient_energy": 0.42, "sun_energy": 0.82},
+        {"id": "tokyo_night", "display_name": "Tokyo Neon Hall", "rarity": "rare", "price_coins": 300, "floor_material": "res://assets/materials/mat_court_night.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_tokyo.png", "surround_color": "#13223b", "line_color": "#42f0ff", "ambient_energy": 0.36, "sun_energy": 0.74},
+        {"id": "kyoto_sakura", "display_name": "Kyoto Sakura Shrine", "rarity": "epic", "price_coins": 400, "floor_material": "res://assets/materials/mat_court_sakura.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_kyoto.png", "surround_color": "#8c5947", "line_color": "#fff5f7", "ambient_energy": 0.48, "sun_energy": 0.92},
+        {"id": "cyber_dome", "display_name": "Cyber Sky Dome", "rarity": "legendary", "price_coins": 550, "floor_material": "res://assets/materials/mat_court_cyber.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_cyber.png", "surround_color": "#091428", "line_color": "#52f6ff", "ambient_energy": 0.38, "sun_energy": 0.78},
     ],
     "modes": [
         {"id": "1v1", "display_name": "1v1 Đơn", "players_per_team": 1, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
         {"id": "2v2", "display_name": "2v2 Đôi", "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
-        {"id": "2v2_coop", "display_name": "2P vs 2 AI", "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
+        {"id": "2v2_coop", "display_name": "2P vs 2 MÁY", "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
     ],
 }
 
@@ -487,6 +508,7 @@ class OnlineRoom:
         match_points: int,
         is_public: bool = True,
         ai_diff: str = "normal",
+        is_ranked: bool = False,
     ) -> None:
         self.code = code
         self.host_peer_id = host_peer.peer_id
@@ -496,6 +518,7 @@ class OnlineRoom:
         self.match_points = match_points if match_points in (7, 9, 11, 21) else 11
         self.ai_diff = ai_diff if ai_diff in ("easy", "normal", "pro") else "normal"
         self.is_public = is_public
+        self.is_ranked = bool(is_ranked) and self.mode_id in ("1v1", "2v2")
         self.in_match = False
         self.created_at = time.time()
         self.last_activity_at = time.time()
@@ -535,6 +558,7 @@ class OnlineRoom:
             "match_points": self.match_points,
             "ai_diff": self.ai_diff,
             "is_public": self.is_public,
+            "is_ranked": self.is_ranked,
             "in_match": self.in_match,
             "players": len(self.peers),
             "max_players": self.max_slots,
@@ -549,7 +573,13 @@ class RelayHub:
         self._next_peer_id = 100
         self.peers: dict[int, ConnectedPeer] = {}
         self.rooms: dict[str, OnlineRoom] = {}
-        self.queues: dict[str, list[int]] = {"1v1": [], "2v2": [], "2v2_coop": []}
+        self.queues: dict[str, list[int]] = {
+            "casual:1v1": [],
+            "casual:2v2": [],
+            "casual:2v2_coop": [],
+            "ranked:1v1": [],
+            "ranked:2v2": [],
+        }
         self._lock = asyncio.Lock()
         self._lobby_bcast_task: asyncio.Task[Any] | None = None
         self._lobby_bcast_dirty: bool = False
@@ -831,6 +861,7 @@ class RelayHub:
                     if "racket_id" in data:
                         peer.racket_id = str(data["racket_id"])[:40]
                     code = self._gen_room_code()
+                    # Custom rooms are strictly Casual (unranked) to prevent MMR boosting; Ranked is Quickmatch-only!
                     room = OnlineRoom(
                         code=code,
                         host_peer=peer,
@@ -840,6 +871,7 @@ class RelayHub:
                         match_points=int(data.get("match_points", 11)),
                         is_public=bool(data.get("is_public", True)),
                         ai_diff=str(data.get("ai_diff", "normal")),
+                        is_ranked=False,
                     )
                     peer.room_code = code
                     peer.team = 0
@@ -927,10 +959,12 @@ class RelayHub:
                     peer.racket_id = str(data["racket_id"])[:40]
                 raw_mode = str(data.get("mode_id", "1v1"))
                 mode_id = raw_mode if raw_mode in ("1v1", "2v2", "2v2_coop") else "1v1"
+                is_ranked = bool(data.get("is_ranked", False)) and mode_id in ("1v1", "2v2")
                 needed = 4 if mode_id == "2v2" else 2
-                q = self.queues[mode_id]
+                q_key = f"{'ranked' if is_ranked else 'casual'}:{mode_id}"
+                q = self.queues[q_key]
                 q[:] = [pid for pid in q if pid in self.peers and self.peers[pid].room_code is None]
-                peer.queue_mode = mode_id
+                peer.queue_mode = q_key
                 if peer.peer_id not in q:
                     q.append(peer.peer_id)
 
@@ -941,16 +975,18 @@ class RelayHub:
                         host_p = matched_peers[0]
                         code = self._gen_room_code()
                         arenas = ["christmas_concert", "indoor_maple", "kyoto_sakura", "cyber_dome", "tokyo_night", "sunset_beach"]
-                        mode_lbl = "2P vs 2 AI" if mode_id == "2v2_coop" else mode_id.upper()
+                        mode_lbl = "2P vs 2 MÁY" if mode_id == "2v2_coop" else mode_id.upper()
+                        prefix = "Xếp Hạng" if is_ranked else "Đấu Thường"
                         room = OnlineRoom(
                             code=code,
                             host_peer=host_p,
-                            room_name=f"Ghép Nhanh {mode_lbl}",
+                            room_name=f"{prefix} {mode_lbl}",
                             mode_id=mode_id,
                             court_id=random.choice(arenas),
                             match_points=11,
                             is_public=False,
                             ai_diff=str(data.get("ai_diff", "normal")),
+                            is_ranked=is_ranked,
                         )
                         slots = [(0, 0), (0, 1)] if mode_id == "2v2_coop" else [(0, 0), (1, 0), (0, 1), (1, 1)]
                         for idx, mp in enumerate(matched_peers):
@@ -969,6 +1005,7 @@ class RelayHub:
                                 "court_id": room.court_id,
                                 "match_points": room.match_points,
                                 "ai_diff": room.ai_diff,
+                                "is_ranked": room.is_ranked,
                                 "roster": room.roster_dict(),
                                 "room_code": room.code,
                                 "host_peer_id": room.host_peer_id,
@@ -977,7 +1014,7 @@ class RelayHub:
                             },
                         }
                 if launch_msg is None:
-                    q_status = {"t": "queue_status", "queued": True, "mode_id": mode_id, "in_queue": len(q), "needed": needed}
+                    q_status = {"t": "queue_status", "queued": True, "mode_id": mode_id, "is_ranked": is_ranked, "in_queue": len(q), "needed": needed}
             if old_targets and old_leave:
                 await self._send_json_many(old_targets, old_leave)
             if old_targets and old_state:
@@ -1039,7 +1076,7 @@ class RelayHub:
                 raw_m = str(data.get("mode_id", room.mode_id))
                 new_mode = raw_m if raw_m in ("1v1", "2v2", "2v2_coop") else room.mode_id
                 if new_mode in ("1v1", "2v2_coop") and len(room.peers) > 2:
-                    lbl = "2P vs 2 AI" if new_mode == "2v2_coop" else "1v1"
+                    lbl = "2P vs 2 MÁY" if new_mode == "2v2_coop" else "1v1"
                     targets = [peer]
                     payload = {"t": "error", "msg": f"Không thể đổi sang {lbl} khi phòng đang có hơn 2 người!"}
                     need_lobby = False
@@ -1047,6 +1084,7 @@ class RelayHub:
                     prev_mode = room.mode_id
                     room.mode_id = new_mode
                     if new_mode == "2v2_coop":
+                        room.is_ranked = False
                         slots_coop = [(0, 0), (0, 1)]
                         for idx, rp in enumerate(room.peers.values()):
                             rp.team, rp.slot_role = slots_coop[idx]
@@ -1094,6 +1132,7 @@ class RelayHub:
                         "court_id": room.court_id,
                         "match_points": room.match_points,
                         "ai_diff": room.ai_diff,
+                        "is_ranked": room.is_ranked,
                         "roster": room.roster_dict(),
                         "room_code": room.code,
                         "host_peer_id": room.host_peer_id,
@@ -1266,6 +1305,7 @@ class MatchReportReq(BaseModel):
     drops: int = Field(default=0, ge=0, le=150)
     duration_sec: int = Field(default=60, ge=1, le=7200)
     match_uid: str = Field(default="", max_length=64)
+    is_ranked: bool = False
 
 
 class AdminBanReq(BaseModel):
@@ -1298,9 +1338,11 @@ def health() -> dict[str, Any]:
         "version": "3.0.0",
         "online_players": len(hub.peers),
         "active_rooms": len(hub.rooms),
-        "queue_1v1": len(hub.queues["1v1"]),
-        "queue_2v2": len(hub.queues["2v2"]),
-        "queue_2v2_coop": len(hub.queues["2v2_coop"]),
+        "queue_1v1": len(hub.queues["casual:1v1"]) + len(hub.queues["ranked:1v1"]),
+        "queue_2v2": len(hub.queues["casual:2v2"]) + len(hub.queues["ranked:2v2"]),
+        "queue_2v2_coop": len(hub.queues["casual:2v2_coop"]),
+        "queue_ranked_1v1": len(hub.queues["ranked:1v1"]),
+        "queue_ranked_2v2": len(hub.queues["ranked:2v2"]),
         "web_client_ready": (WEB_DIST_DIR / "index.html").exists(),
         "windows_exe_ready": (RELEASES_DIR / "BadmintonPro.exe").exists(),
         "auth_enabled": True,
@@ -1475,18 +1517,18 @@ def auth_register(req: RegisterReq) -> dict[str, Any]:
             if guest_row:
                 player_key = str(guest_row["device_id"])
                 conn.execute(
-                    "UPDATE players SET account_id = ?, display_name = ?, updated_at = ? WHERE device_id = ?",
-                    (acc_id, clean_display, now, player_key),
+                    "UPDATE players SET account_id = ?, display_name = ?, coins = MAX(coins, ?), updated_at = ? WHERE device_id = ?",
+                    (acc_id, clean_display, ACCOUNT_START_COINS, now, player_key),
                 )
             else:
                 conn.execute(
-                    "INSERT INTO players (device_id, account_id, display_name, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?)",
-                    (player_key, acc_id, clean_display, json.dumps(DEFAULT_UNLOCKED), now),
+                    "INSERT INTO players (device_id, account_id, display_name, coins, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (player_key, acc_id, clean_display, ACCOUNT_START_COINS, json.dumps(DEFAULT_UNLOCKED), now),
                 )
         else:
             conn.execute(
-                "INSERT INTO players (device_id, account_id, display_name, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (player_key, acc_id, clean_display, json.dumps(DEFAULT_UNLOCKED), now),
+                "INSERT INTO players (device_id, account_id, display_name, coins, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (player_key, acc_id, clean_display, ACCOUNT_START_COINS, json.dumps(DEFAULT_UNLOCKED), now),
             )
         conn.commit()
         acc_row = conn.execute("SELECT * FROM accounts WHERE id = ?", (acc_id,)).fetchone()
@@ -1614,24 +1656,29 @@ def auth_update_profile(req: UpdateProfileReq, authorization: str = Header(defau
 @app.post("/v1/auth/guest")
 def auth_guest(req: GuestAuthReq) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
-    clean_name = req.display_name.strip()[:20] or "YunaPlayer"
+    clean_name = req.display_name.strip()[:20] or "Khách"
     with _DB_LOCK, closing(_db_connect()) as conn:
-        row = conn.execute("SELECT * FROM players WHERE device_id = ?", (req.device_id,)).fetchone()
+        guest_key = req.device_id
+        row = conn.execute("SELECT * FROM players WHERE device_id = ?", (guest_key,)).fetchone()
+        # NEVER leak or hand out a guest token for a device_id already bound to a registered account!
+        if row and row["account_id"]:
+            guest_key = f"guest:{req.device_id}"
+            row = conn.execute("SELECT * FROM players WHERE device_id = ?", (guest_key,)).fetchone()
         if not row:
             conn.execute(
-                "INSERT INTO players (device_id, display_name, unlocked_json, updated_at) VALUES (?, ?, ?, ?)",
-                (req.device_id, clean_name, json.dumps(DEFAULT_UNLOCKED), now),
+                "INSERT INTO players (device_id, display_name, coins, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (guest_key, clean_name, GUEST_START_COINS, json.dumps(DEFAULT_UNLOCKED), now),
             )
             conn.commit()
-            row = conn.execute("SELECT * FROM players WHERE device_id = ?", (req.device_id,)).fetchone()
-        elif not row["account_id"] and clean_name != row["display_name"] and (clean_name != "YunaPlayer" or row["display_name"] == ""):
+            row = conn.execute("SELECT * FROM players WHERE device_id = ?", (guest_key,)).fetchone()
+        elif not row["account_id"] and clean_name != row["display_name"] and (clean_name not in ("YunaPlayer", "Khách") or row["display_name"] == ""):
             conn.execute(
                 "UPDATE players SET display_name = ?, updated_at = ? WHERE device_id = ?",
-                (clean_name, now, req.device_id),
+                (clean_name, now, guest_key),
             )
             conn.commit()
-            row = conn.execute("SELECT * FROM players WHERE device_id = ?", (req.device_id,)).fetchone()
-    tok = _issue_token(req.device_id, is_guest=True)
+            row = conn.execute("SELECT * FROM players WHERE device_id = ?", (guest_key,)).fetchone()
+    tok = _issue_token(guest_key, is_guest=True)
     return {"access_token": tok, "token_type": "bearer", "profile": _db_row_to_profile(row)}
 
 
@@ -1669,7 +1716,12 @@ def locker_purchase(req: LockerUpdateReq, authorization: str = Header(default=""
         )
         conn.commit()
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
-    return _db_row_to_profile(row, acc_row)
+    prof = _db_row_to_profile(row, acc_row)
+    cur_mmr = int(prof["mmr_2v2"] if req.mode_id == "2v2" else prof["mmr"])
+    prof["mmr_delta"] = mmr_delta
+    prof["is_ranked"] = eff_ranked
+    prof["rank_tier"] = _get_rank_tier(cur_mmr) if acc_row is not None else None
+    return prof
 
 
 @app.post("/v1/locker/equip")
@@ -1693,7 +1745,12 @@ def locker_equip(req: LockerUpdateReq, authorization: str = Header(default="")) 
         conn.execute(f"UPDATE players SET {col} = ?, updated_at = ? WHERE device_id = ?", (req.item_id[:48], now, player_key))
         conn.commit()
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
-    return _db_row_to_profile(row, acc_row)
+    prof = _db_row_to_profile(row, acc_row)
+    cur_mmr = int(prof["mmr_2v2"] if req.mode_id == "2v2" else prof["mmr"])
+    prof["mmr_delta"] = mmr_delta
+    prof["is_ranked"] = eff_ranked
+    prof["rank_tier"] = _get_rank_tier(cur_mmr) if acc_row is not None else None
+    return prof
 
 
 @app.get("/v1/leaderboard")
@@ -1703,10 +1760,10 @@ def leaderboard(mode_id: str = Query(default="1v1"), limit: int = Query(default=
         rows = conn.execute(
             f"""
             SELECT p.display_name, p.level, p.{col} AS mmr, p.wins, p.losses,
-                   COALESCE(a.username, '') AS username
+                   a.username AS username
             FROM players p
-            LEFT JOIN accounts a ON a.id = p.account_id
-            WHERE COALESCE(a.is_banned, 0) = 0
+            INNER JOIN accounts a ON a.id = p.account_id
+            WHERE a.is_banned = 0
             ORDER BY p.{col} DESC
             LIMIT ?
             """,
@@ -1721,9 +1778,10 @@ def report_match(
     authorization: str = Header(default=""),
 ) -> dict[str, Any]:
     player_key, acc_row, _payload = _resolve_auth_context(authorization)
-    coins_gain = 75 if req.won else 25
-    xp_gain = 95 if req.won else 35
-    mmr_delta = 24 if req.won else -14
+    eff_ranked = bool(req.is_ranked) and acc_row is not None and req.mode_id in ("1v1", "2v2")
+    coins_gain = (100 if req.won else 35) if eff_ranked else (75 if req.won else 25)
+    xp_gain = (120 if req.won else 45) if eff_ranked else (95 if req.won else 35)
+    mmr_delta = (25 if req.won else -15) if eff_ranked else 0
     col = "mmr_2v2" if req.mode_id in ("2v2", "2v2_coop") else "mmr_1v1"
     now_iso = datetime.now(timezone.utc).isoformat()
     now_ts = time.time()
@@ -1778,7 +1836,12 @@ def report_match(
         )
         conn.commit()
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
-    return _db_row_to_profile(row, acc_row)
+    prof = _db_row_to_profile(row, acc_row)
+    cur_mmr = int(prof["mmr_2v2"] if req.mode_id == "2v2" else prof["mmr"])
+    prof["mmr_delta"] = mmr_delta
+    prof["is_ranked"] = eff_ranked
+    prof["rank_tier"] = _get_rank_tier(cur_mmr) if acc_row is not None else None
+    return prof
 
 
 # ==============================================================================

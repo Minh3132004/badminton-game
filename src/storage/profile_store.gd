@@ -7,7 +7,9 @@ signal auth_state_changed(is_logged_in: bool, username: String)
 signal account_banned_notice(reason: String)
 signal achievement_unlocked(ach: Dictionary)
 
-const OFFLINE_SAVE_PATH := "user://badminton_offline_profile.json"
+const GUEST_SAVE_PATH := "user://badminton_guest_profile.json"
+const ACCOUNT_CACHE_PATH := "user://badminton_account_cache.json"
+const GUEST_START_COINS: int = 200
 
 const ACHIEVEMENT_DEFS: Array[Dictionary] = [
 	{"id": "first_win", "title": "Chiến Thắng Đầu Tiên", "desc": "Giành chiến thắng trận cầu lông đầu tiên.", "reward_coins": 150, "icon": "🏅"},
@@ -22,18 +24,33 @@ const ACHIEVEMENT_DEFS: Array[Dictionary] = [
 ]
 
 
+const RANK_TIERS: Array[Dictionary] = [
+	{"id": "bronze", "name": "ĐỒNG", "badge": "🥉 ĐỒNG", "icon": "res://assets/textures/ranks/rank_bronze.png", "min_mmr": 0, "max_mmr": 1049, "range_text": "0 – 1049 điểm", "color": Color(0.90, 0.58, 0.34)},
+	{"id": "silver", "name": "BẠC", "badge": "🥈 BẠC", "icon": "res://assets/textures/ranks/rank_silver.png", "min_mmr": 1050, "max_mmr": 1199, "range_text": "1050 – 1199 điểm", "color": Color(0.84, 0.90, 0.96)},
+	{"id": "gold", "name": "VÀNG", "badge": "🥇 VÀNG", "icon": "res://assets/textures/ranks/rank_gold.png", "min_mmr": 1200, "max_mmr": 1399, "range_text": "1200 – 1399 điểm", "color": Color(1.00, 0.84, 0.28)},
+	{"id": "platinum", "name": "BẠCH KIM", "badge": "💎 BẠCH KIM", "icon": "res://assets/textures/ranks/rank_platinum.png", "min_mmr": 1400, "max_mmr": 1599, "range_text": "1400 – 1599 điểm", "color": Color(0.20, 0.94, 0.98)},
+	{"id": "diamond", "name": "KIM CƯƠNG", "badge": "💠 KIM CƯƠNG", "icon": "res://assets/textures/ranks/rank_diamond.png", "min_mmr": 1600, "max_mmr": 1799, "range_text": "1600 – 1799 điểm", "color": Color(0.56, 0.68, 1.00)},
+	{"id": "master", "name": "CAO THỦ", "badge": "🔥 CAO THỦ", "icon": "res://assets/textures/ranks/rank_master.png", "min_mmr": 1800, "max_mmr": 1999, "range_text": "1800 – 1999 điểm", "color": Color(1.00, 0.48, 0.34)},
+	{"id": "grandmaster", "name": "ĐẠI CAO THỦ", "badge": "👑 ĐẠI CAO THỦ", "icon": "res://assets/textures/ranks/rank_grandmaster.png", "min_mmr": 2000, "max_mmr": 2299, "range_text": "2000 – 2299 điểm", "color": Color(1.00, 0.78, 0.16)},
+	{"id": "challenger", "name": "THÁCH ĐẤU", "badge": "⚡ THÁCH ĐẤU", "icon": "res://assets/textures/ranks/rank_challenger.png", "min_mmr": 2300, "max_mmr": -1, "range_text": "Từ 2300 điểm trở lên", "color": Color(0.82, 0.48, 1.00)},
+]
+
+
 static func get_rank_tier(mmr: int) -> Dictionary:
-	if mmr >= 1900:
-		return {"name": "ĐẠI CAO THỦ", "badge": "👑 ĐẠI CAO THỦ", "color": Color(1.00, 0.78, 0.16)}
-	if mmr >= 1650:
-		return {"name": "KIM CƯƠNG", "badge": "💠 KIM CƯƠNG", "color": Color(0.56, 0.68, 1.00)}
-	if mmr >= 1400:
-		return {"name": "BẠCH KIM", "badge": "💎 BẠCH KIM", "color": Color(0.20, 0.94, 0.98)}
-	if mmr >= 1200:
-		return {"name": "VÀNG", "badge": "🥇 VÀNG", "color": Color(1.00, 0.84, 0.28)}
-	if mmr >= 1050:
-		return {"name": "BẠC", "badge": "🥈 BẠC", "color": Color(0.84, 0.90, 0.96)}
-	return {"name": "ĐỒNG", "badge": "🥉 ĐỒNG", "color": Color(0.90, 0.58, 0.34)}
+	var idx := 0
+	for i: int in range(RANK_TIERS.size()):
+		if mmr >= int(RANK_TIERS[i]["min_mmr"]):
+			idx = i
+	var out: Dictionary = RANK_TIERS[idx].duplicate(true)
+	if idx + 1 < RANK_TIERS.size():
+		out["next_mmr"] = int(RANK_TIERS[idx + 1]["min_mmr"])
+		out["next_badge"] = str(RANK_TIERS[idx + 1]["badge"])
+		out["next_name"] = str(RANK_TIERS[idx + 1]["name"])
+	else:
+		out["next_mmr"] = -1
+		out["next_badge"] = ""
+		out["next_name"] = ""
+	return out
 
 
 var is_online: bool = false
@@ -43,48 +60,84 @@ var account_id: String = ""
 var account_role: String = "player"
 var connection_status: String = "CONNECTING TO CLOUD..."
 
-var data: Dictionary = {
-	"player_id": "",
-	"display_name": "YunaPlayer",
-	"level": 1,
-	"xp": 0,
-	"coins": 1500,
-	"mmr": 1000,
-	"stats": {"matches_played": 0, "wins": 0, "losses": 0, "smashes": 0, "drops": 0, "trophies": 0, "peak_speed_kmh": 0},
-	"achievements": {},
-	"equipped": {"outfit_id": "blaze_red", "racket_id": "solar_flame", "court_id": "christmas_concert"},
-	"unlocked": {
-		"outfits": [
-			"blaze_red", "striker_blue", "phantom_black", "sakura_white",
-			"frost_yuki", "volt_raiden", "sakura_mei", "viper_jin", "nova_sora", "emperor_kuro",
-		],
-		"rackets": [
-			"solar_flame", "aero_swift", "phantom_carbon", "dragon_gold",
-			"glacier_edge", "plasma_volt", "sakura_bloom", "imperial_phoenix",
-		],
-		"courts": [
-			"christmas_concert", "indoor_maple", "sunset_beach", "tokyo_night", "kyoto_sakura", "cyber_dome",
-		],
-	},
-}
+var data: Dictionary = {}
 
 var _match_smashes: int = 0
 var _match_drops: int = 0
 var _match_start_unix: int = 0
 var _match_uid: String = ""
+var _save_dirty: bool = false
+var _save_timer: float = 0.0
+
+
+static func _make_default_guest_data() -> Dictionary:
+	return {
+		"player_id": "",
+		"display_name": "Khách",
+		"level": 1,
+		"xp": 0,
+		"coins": GUEST_START_COINS,
+		"mmr": 1000,
+		"mmr_2v2": 1000,
+		"stats": {"matches_played": 0, "wins": 0, "losses": 0, "smashes": 0, "drops": 0, "trophies": 0, "peak_speed_kmh": 0},
+		"achievements": {},
+		"equipped": {"outfit_id": "blaze_red", "racket_id": "solar_flame", "court_id": "christmas_concert"},
+		"unlocked": {
+			"outfits": [
+				"blaze_red", "striker_blue", "phantom_black", "sakura_white",
+				"frost_yuki", "volt_raiden", "sakura_mei", "viper_jin", "nova_sora", "emperor_kuro",
+			],
+			"rackets": [
+				"solar_flame", "aero_swift", "phantom_carbon", "dragon_gold",
+				"glacier_edge", "plasma_volt", "sakura_bloom", "imperial_phoenix",
+			],
+			"courts": [
+				"christmas_concert", "indoor_maple", "sunset_beach", "tokyo_night", "kyoto_sakura", "cyber_dome",
+			],
+		},
+	}
 
 
 func _ready() -> void:
-	_load_offline_profile()
-	_ensure_expanded_defaults()
+	data = _make_default_guest_data()
 	if UserSettings.is_logged_in and UserSettings.auth_token != "":
 		is_logged_in = true
 		username = UserSettings.account_username
 		account_id = UserSettings.account_id
 		account_role = UserSettings.account_role
 		BackendClient.access_token = UserSettings.auth_token
+		_load_offline_profile(ACCOUNT_CACHE_PATH)
+	else:
+		_load_offline_profile(GUEST_SAVE_PATH)
+	_ensure_expanded_defaults()
 	BackendClient.account_banned.connect(_on_backend_banned)
 	call_deferred("sync_from_server")
+
+
+func _process(delta: float) -> void:
+	if _save_dirty:
+		_save_timer -= delta
+		if _save_timer <= 0.0:
+			_save_dirty = false
+			_save_offline_profile()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if _save_dirty:
+			_save_dirty = false
+			_save_offline_profile()
+
+
+func _exit_tree() -> void:
+	if _save_dirty:
+		_save_dirty = false
+		_save_offline_profile()
+
+
+func _schedule_save(delay: float = 0.45) -> void:
+	_save_dirty = true
+	_save_timer = delay
 
 
 func _on_backend_banned(reason: String) -> void:
@@ -99,6 +152,11 @@ func _clear_local_auth() -> void:
 	account_role = "player"
 	BackendClient.access_token = ""
 	UserSettings.clear_auth_session()
+	if FileAccess.file_exists(ACCOUNT_CACHE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(ACCOUNT_CACHE_PATH))
+	data = _make_default_guest_data()
+	_load_offline_profile(GUEST_SAVE_PATH)
+	_ensure_expanded_defaults()
 	auth_state_changed.emit(false, "")
 	profile_updated.emit()
 
@@ -136,10 +194,10 @@ func _ensure_expanded_defaults() -> void:
 	data["unlocked"] = unlocked
 
 
-func _load_offline_profile() -> void:
-	if not FileAccess.file_exists(OFFLINE_SAVE_PATH):
+func _load_offline_profile(save_path: String = GUEST_SAVE_PATH) -> void:
+	if not FileAccess.file_exists(save_path):
 		return
-	var f := FileAccess.open(OFFLINE_SAVE_PATH, FileAccess.READ)
+	var f := FileAccess.open(save_path, FileAccess.READ)
 	if f == null:
 		return
 	var txt := f.get_as_text().strip_edges()
@@ -154,12 +212,13 @@ func _load_offline_profile() -> void:
 
 
 func _save_offline_profile() -> void:
-	var tmp_path := OFFLINE_SAVE_PATH + ".tmp"
+	var target_path := ACCOUNT_CACHE_PATH if is_logged_in else GUEST_SAVE_PATH
+	var tmp_path := target_path + ".tmp"
 	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f != null:
 		f.store_string(JSON.stringify(data))
 		f.close()
-		DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp_path), ProjectSettings.globalize_path(OFFLINE_SAVE_PATH))
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp_path), ProjectSettings.globalize_path(target_path))
 
 
 func _apply_server_profile(srv: Dictionary, authoritative: bool) -> void:
@@ -174,6 +233,7 @@ func _apply_server_profile(srv: Dictionary, authoritative: bool) -> void:
 		data["xp"] = int(srv.get("xp", data.get("xp", 0)))
 		data["coins"] = int(srv.get("coins", data.get("coins", 1500)))
 		data["mmr"] = int(srv.get("mmr", data.get("mmr", 1000)))
+		data["mmr_2v2"] = int(srv.get("mmr_2v2", data.get("mmr_2v2", 1000)))
 		if srv.has("equipped") and srv["equipped"] is Dictionary:
 			data["equipped"] = (srv["equipped"] as Dictionary).duplicate(true)
 		if srv.has("unlocked") and srv["unlocked"] is Dictionary:
@@ -227,7 +287,7 @@ func sync_from_server() -> void:
 			profile_updated.emit()
 			return
 
-	var auth_res := await BackendClient.authenticate_guest(UserSettings.device_id, str(data.get("display_name", "YunaPlayer")))
+	var auth_res := await BackendClient.authenticate_guest(UserSettings.device_id, str(data.get("display_name", "Khách")))
 	if auth_res["ok"]:
 		_apply_server_profile(auth_res["data"].get("profile", {}) as Dictionary, false)
 		_set_status("ONLINE (Khách)", true)
@@ -341,7 +401,7 @@ func unlock_and_equip(category: String, item_id: String, price: int) -> void:
 		"courts":
 			eq["court_id"] = item_id
 	data["equipped"] = eq
-	_save_offline_profile()
+	_schedule_save()
 	profile_updated.emit()
 
 	if is_online:
@@ -356,13 +416,17 @@ func _sync_locker_to_backend(category: String, item_id: String, was_owned: bool)
 		res = await BackendClient.purchase_item(category, item_id)
 	if res["ok"] and res["data"] is Dictionary:
 		var srv := res["data"] as Dictionary
-		if srv.has("coins"):
+		var changed := false
+		if srv.has("coins") and int(srv["coins"]) != int(data.get("coins", 0)):
 			data["coins"] = int(srv["coins"])
-		if srv.has("unlocked") and srv["unlocked"] is Dictionary:
+			changed = true
+		if not was_owned and srv.has("unlocked") and srv["unlocked"] is Dictionary:
 			data["unlocked"] = (srv["unlocked"] as Dictionary).duplicate(true)
 			_ensure_expanded_defaults()
-		_save_offline_profile()
-		profile_updated.emit()
+			changed = true
+		if changed:
+			_schedule_save()
+			profile_updated.emit()
 
 
 func unlock_achievement(ach_id: String) -> bool:
@@ -453,12 +517,13 @@ func record_shot(kind: StringName) -> void:
 		data["stats"] = stats
 
 
-func record_match_result(mode_id: String, court_id: String, score_a: int, score_b: int, won: bool) -> void:
+func record_match_result(mode_id: String, court_id: String, score_a: int, score_b: int, won: bool, is_ranked: bool = false) -> void:
+	var eff_ranked := is_logged_in and is_ranked and (mode_id == "1v1" or mode_id == "2v2")
 	if won:
 		unlock_achievement("first_win")
 	if is_online:
 		var dur := maxi(1, int(Time.get_unix_time_from_system()) - _match_start_unix)
-		var res := await BackendClient.report_match(mode_id, court_id, score_a, score_b, won, _match_smashes, _match_drops, dur, _match_uid)
+		var res := await BackendClient.report_match(mode_id, court_id, score_a, score_b, won, _match_smashes, _match_drops, dur, _match_uid, eff_ranked)
 		if res["ok"] and res["data"] is Dictionary:
 			var srv := res["data"] as Dictionary
 			# Server is authoritative for coins/xp/level/mmr when online (fixes coin rollback after purchases!)
@@ -466,6 +531,7 @@ func record_match_result(mode_id: String, court_id: String, score_a: int, score_
 			data["xp"] = int(srv.get("xp", data.get("xp", 0)))
 			data["coins"] = int(srv.get("coins", data.get("coins", 0)))
 			data["mmr"] = int(srv.get("mmr", data.get("mmr", 1000)))
+			data["mmr_2v2"] = int(srv.get("mmr_2v2", data.get("mmr_2v2", 1000)))
 			var local_stats: Dictionary = data.get("stats", {})
 			var srv_stats: Dictionary = srv.get("stats", {}) if srv.get("stats", {}) is Dictionary else {}
 			local_stats["matches_played"] = int(srv_stats.get("matches_played", int(local_stats.get("matches_played", 0)) + 1))
@@ -487,11 +553,16 @@ func record_match_result(mode_id: String, court_id: String, score_a: int, score_
 		stats["losses"] = int(stats.get("losses", 0)) + 1
 	data["stats"] = stats
 
-	var coins_gain := 75 if won else 25
-	var xp_gain := 95 if won else 35
+	var coins_gain := (100 if won else 35) if eff_ranked else (75 if won else 25)
+	var xp_gain := (120 if won else 45) if eff_ranked else (95 if won else 35)
 	data["coins"] = int(data.get("coins", 0)) + coins_gain
 	data["xp"] = int(data.get("xp", 0)) + xp_gain
 	data["level"] = 1 + int(data["xp"]) / 200
-	data["mmr"] = maxi(0, int(data.get("mmr", 1000)) + (24 if won else -14))
+	if eff_ranked:
+		var delta := 25 if won else -15
+		if mode_id == "2v2":
+			data["mmr_2v2"] = maxi(0, int(data.get("mmr_2v2", 1000)) + delta)
+		else:
+			data["mmr"] = maxi(0, int(data.get("mmr", 1000)) + delta)
 	_save_offline_profile()
 	profile_updated.emit()

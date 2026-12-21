@@ -123,7 +123,7 @@ func _build_layout() -> void:
 	sp_row.add_child(sp_info)
 
 	_spotlight_title = UIPalette.make_label("VÒNG TỨ KẾT — ĐỐI THỦ TIẾP THEO", 17, UIPalette.TEXT_PRIMARY, &"extrabold")
-	_spotlight_sub = UIPalette.make_label("Sân Indoor Maple · 7 điểm · AI Dễ", 12, UIPalette.ACCENT_CYAN, &"bold")
+	_spotlight_sub = UIPalette.make_label("Sân Indoor Maple · 7 điểm · Máy Dễ", 12, UIPalette.ACCENT_CYAN, &"bold")
 	sp_info.add_child(_spotlight_title)
 	sp_info.add_child(_spotlight_sub)
 
@@ -198,7 +198,7 @@ func _refresh_bracket() -> void:
 		var court := CatalogDB.get_court(str(cfg.get("court_id", "indoor_maple")))
 		_set_portrait(str(opp_sk.get("portrait", "")))
 		var diff_raw := str(cfg.get("ai_diff", "normal"))
-		var diff_vi := "AI Dễ" if diff_raw == "easy" else ("Cao Thủ" if diff_raw == "pro" else "AI Chuẩn")
+		var diff_vi := "Máy Dễ" if diff_raw == "easy" else ("Máy Cao Thủ" if diff_raw == "pro" else "Máy Chuẩn")
 		_spotlight_title.text = "%s  •  vs %s" % [str(cfg.get("round_name", "TỨ KẾT")), str(cfg.get("opponent_name", "RIVAL")).to_upper()]
 		_spotlight_sub.text = "%s  ·  %s  ·  %d điểm  ·  %s" % [
 			str(opp_sk.get("badge", "")),

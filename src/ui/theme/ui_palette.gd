@@ -144,8 +144,13 @@ static func make_button(text: String, variant: StringName = &"primary", min_size
 	btn.custom_minimum_size = min_size
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.add_theme_font_override("font", FONT_EXTRABOLD if variant in [&"primary", &"amber", &"festive", &"gold"] else FONT_BOLD)
 	btn.add_theme_font_size_override("font_size", font_size)
+	apply_button_style(btn, variant)
+	return btn
+
+
+static func apply_button_style(btn: Button, variant: StringName = &"primary") -> void:
+	btn.add_theme_font_override("font", FONT_EXTRABOLD if variant in [&"primary", &"amber", &"festive", &"gold"] else FONT_BOLD)
 
 	var bg: Color
 	var bg_hover: Color
@@ -210,7 +215,6 @@ static func make_button(text: String, variant: StringName = &"primary", min_size
 	var dis_bg := bg.lerp(Color(0.10, 0.14, 0.22), 0.55)
 	dis_bg.a = 0.78
 	btn.add_theme_stylebox_override("disabled", _btn_box(dis_bg, Color(1.0, 1.0, 1.0, 0.14), 1, Color(1.0, 1.0, 1.0, 0.10)))
-	return btn
 
 
 static func _btn_box(bg: Color, border_bot: Color, bot_w: int, border_top: Color = Color(1, 1, 1, 0.18)) -> StyleBoxFlat:

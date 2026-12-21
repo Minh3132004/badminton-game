@@ -13,6 +13,13 @@ signal swing_whiffed(player: PlayerUnit)
 signal skill_blocked(player: PlayerUnit, reason: String)
 
 const DEFAULT_CHARACTER_MODEL: PackedScene = preload("res://assets/models/characters/athlete_yuna.glb")
+const CHAR_MODELS: Dictionary = {
+	"res://assets/models/characters/athlete_yuna.glb": preload("res://assets/models/characters/athlete_yuna.glb"),
+	"res://assets/models/characters/athlete_kai.glb": preload("res://assets/models/characters/athlete_kai.glb"),
+	"res://assets/models/characters/athlete_hana.glb": preload("res://assets/models/characters/athlete_hana.glb"),
+	"res://assets/models/characters/athlete_ren.glb": preload("res://assets/models/characters/athlete_ren.glb"),
+}
+static var _tex_cache: Dictionary = {}
 const RACKET_MODEL: PackedScene = preload("res://assets/models/rackets/racket_pro.glb")
 const RACKET_STRINGS_TEX: Texture2D = preload("res://assets/textures/racket_strings.png")
 const CHIBI_TOON_SHADER: Shader = preload("res://assets/shaders/chibi_toon.gdshader")
@@ -246,6 +253,17 @@ func clear_combat_statuses() -> void:
 		pw.queue_free()
 
 
+static func _load_tex_cached(path: String) -> Texture2D:
+	if _tex_cache.has(path):
+		return _tex_cache[path] as Texture2D
+	if not ResourceLoader.exists(path):
+		return null
+	var st := ResourceLoader.load_threaded_get_status(path)
+	var tex: Texture2D = (ResourceLoader.load_threaded_get(path) if st == ResourceLoader.THREAD_LOAD_LOADED else load(path)) as Texture2D
+	_tex_cache[path] = tex
+	return tex
+
+
 func _hero_key() -> String:
 	var sk := get_hero_skill_cfg()
 	return str(sk.get("hero_key", "yuna"))
@@ -261,7 +279,9 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 	add_child(_visual_root)
 
 	var model_path := str(outfit_cfg.get("model_path", "res://assets/models/characters/athlete_yuna.glb"))
-	var model_scene: PackedScene = load(model_path) as PackedScene if ResourceLoader.exists(model_path) else DEFAULT_CHARACTER_MODEL
+	var model_scene: PackedScene = CHAR_MODELS.get(model_path, null) as PackedScene
+	if model_scene == null:
+		model_scene = load(model_path) as PackedScene if ResourceLoader.exists(model_path) else DEFAULT_CHARACTER_MODEL
 	_chibi_rig = model_scene.instantiate() as Node3D
 	_chibi_rig.name = "ChibiAthlete"
 	_chibi_rig.scale = Vector3.ONE * CHARACTER_SCALE
@@ -278,9 +298,11 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 	var face_n := "res://assets/textures/face_%s.png" % hk
 	var face_a := "res://assets/textures/face_%s_action.png" % hk
 	var jersey_p := "res://assets/textures/jersey_%s.png" % hk
-	_face_tex_normal = load(face_n) as Texture2D if ResourceLoader.exists(face_n) else null
-	_face_tex_action = load(face_a) as Texture2D if ResourceLoader.exists(face_a) else _face_tex_normal
-	var jersey_tex: Texture2D = load(jersey_p) as Texture2D if ResourceLoader.exists(jersey_p) else null
+	_face_tex_normal = _load_tex_cached(face_n)
+	_face_tex_action = _load_tex_cached(face_a)
+	if _face_tex_action == null:
+		_face_tex_action = _face_tex_normal
+	var jersey_tex: Texture2D = _load_tex_cached(jersey_p)
 
 	var sk := get_hero_skill_cfg()
 	_aura_color = sk["primary_color"] as Color

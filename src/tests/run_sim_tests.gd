@@ -327,9 +327,16 @@ func _run_all_tests() -> void:
 	_assert(rd.get_drama_state()["kind"] == &"match_point", "29-29 sudden death cap detected as MATCH POINT")
 
 	var ps_script := load("res://src/storage/profile_store.gd")
-	_assert(str(ps_script.get_rank_tier(950)["name"]) == "ĐỒNG", "Rank tier 950 = ĐỒNG")
+	_assert(str(ps_script.get_rank_tier(0)["name"]) == "ĐỒNG", "Rank tier 0 = ĐỒNG")
+	_assert(str(ps_script.get_rank_tier(1049)["name"]) == "ĐỒNG", "Rank tier 1049 = ĐỒNG")
+	_assert(str(ps_script.get_rank_tier(1050)["name"]) == "BẠC", "Rank tier 1050 = BẠC")
 	_assert(str(ps_script.get_rank_tier(1250)["name"]) == "VÀNG", "Rank tier 1250 = VÀNG")
-	_assert(str(ps_script.get_rank_tier(1950)["name"]) == "ĐẠI CAO THỦ", "Rank tier 1950 = ĐẠI CAO THỦ")
+	_assert(str(ps_script.get_rank_tier(1450)["name"]) == "BẠCH KIM", "Rank tier 1450 = BẠCH KIM")
+	_assert(str(ps_script.get_rank_tier(1650)["name"]) == "KIM CƯƠNG", "Rank tier 1650 = KIM CƯƠNG")
+	_assert(str(ps_script.get_rank_tier(1850)["name"]) == "CAO THỦ", "Rank tier 1850 = CAO THỦ")
+	_assert(str(ps_script.get_rank_tier(2000)["name"]) == "ĐẠI CAO THỦ", "Rank tier 2000 = ĐẠI CAO THỦ")
+	_assert(str(ps_script.get_rank_tier(2299)["name"]) == "ĐẠI CAO THỦ", "Rank tier 2299 = ĐẠI CAO THỦ")
+	_assert(str(ps_script.get_rank_tier(2300)["name"]) == "THÁCH ĐẤU", "Rank tier 2300 = THÁCH ĐẤU")
 
 	# 2. Official BWF SINGLES (1v1) Rules Tests + Strict Serve/Receive Box Enforcement
 	var r1 := MatchRules.new(singles, physics)

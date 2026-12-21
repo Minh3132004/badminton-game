@@ -11,6 +11,10 @@ var _tab_buttons: Dictionary = {}
 var _hero_info_panel: PanelContainer
 var _hero_info_title: Label
 var _hero_info_desc: Label
+var _rendered_tab: String = ""
+var _rendered_count: int = -1
+var _card_widgets: Dictionary = {}
+var _tex_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -167,9 +171,6 @@ func _refresh() -> void:
 			_hero_info_title.add_theme_color_override("font_color", sk_eq["accent_color"] as Color)
 			_hero_info_desc.text = str(sk_eq.get("short_desc", ""))
 
-	for c in _grid.get_children():
-		c.queue_free()
-
 	var order: Array[String]
 	var source: Dictionary
 	var equipped_id: String
@@ -187,8 +188,52 @@ func _refresh() -> void:
 			source = CatalogDB.courts
 			equipped_id = ProfileStore.get_equipped_court_id()
 
+	# Fast-path in-place update when staying on the same tab (ZERO queue_free / ZERO texture re-loads!)
+	if _rendered_tab == _active_tab and _rendered_count == order.size() and not _card_widgets.is_empty():
+		var cur_coins := int(ProfileStore.data.get("coins", 0))
+		for item_id: String in order:
+			if _card_widgets.has(item_id):
+				_update_card_state(_card_widgets[item_id] as Dictionary, item_id, source[item_id], item_id == equipped_id, cur_coins)
+		return
+
+	_rendered_tab = _active_tab
+	_rendered_count = order.size()
+	_card_widgets.clear()
+	for c in _grid.get_children():
+		c.queue_free()
+
 	for item_id: String in order:
 		_grid.add_child(_build_card(item_id, source[item_id], item_id == equipped_id))
+
+
+func _load_preview_tex(tp: String) -> Texture2D:
+	if tp == "":
+		return null
+	if _tex_cache.has(tp):
+		return _tex_cache[tp] as Texture2D
+	if not ResourceLoader.exists(tp):
+		return null
+	var st := ResourceLoader.load_threaded_get_status(tp)
+	var tex: Texture2D = (ResourceLoader.load_threaded_get(tp) if st == ResourceLoader.THREAD_LOAD_LOADED else load(tp)) as Texture2D
+	_tex_cache[tp] = tex
+	return tex
+
+
+func _update_card_state(w: Dictionary, item_id: String, item: Dictionary, is_equipped: bool, cur_coins: int) -> void:
+	var panel: PanelContainer = w["panel"]
+	var btn: Button = w["btn"]
+	var owned := ProfileStore.owns_item(_active_tab, item_id)
+	var price := int(item.get("price_coins", 0))
+	panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(UIPalette.ACCENT_MINT if is_equipped else Color(1.0, 1.0, 1.0, 0.14), 16))
+	if is_equipped:
+		btn.text = "✓ ĐANG DÙNG"
+		btn.disabled = true
+		btn.add_theme_stylebox_override("disabled", UIPalette.make_equipped_badge_style())
+		btn.add_theme_color_override("font_disabled_color", UIPalette.ACCENT_MINT)
+	else:
+		btn.text = "CHỌN" if owned else "%d XU" % price
+		btn.disabled = not owned and cur_coins < price
+		UIPalette.apply_button_style(btn, &"primary" if owned else &"amber")
 
 
 func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Control:
@@ -213,8 +258,7 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var tp := str(item.get("preview_texture", ""))
-	if ResourceLoader.exists(tp):
-		preview.texture = load(tp) as Texture2D
+	preview.texture = _load_preview_tex(tp)
 	vbox.add_child(preview)
 
 	var rarity := str(item.get("rarity", "starter")).to_upper()
@@ -233,23 +277,15 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 		r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vbox.add_child(r_lbl)
 
-	var owned := ProfileStore.owns_item(_active_tab, item_id)
 	var price := int(item.get("price_coins", 0))
-	if is_equipped:
-		var eq_btn := UIPalette.make_button("✓ ĐANG DÙNG", &"glass", Vector2(0.0, 36.0), 12)
-		eq_btn.disabled = true
-		eq_btn.add_theme_stylebox_override("disabled", UIPalette.make_equipped_badge_style())
-		eq_btn.add_theme_color_override("font_disabled_color", UIPalette.ACCENT_MINT)
-		vbox.add_child(eq_btn)
-	else:
-		var variant := &"primary" if owned else &"amber"
-		var btn_text := "CHỌN" if owned else "%d XU" % price
-		var btn := UIPalette.make_button(btn_text, variant, Vector2(0.0, 36.0), 13)
-		btn.disabled = not owned and int(ProfileStore.data.get("coins", 0)) < price
-		var cat_copy := _active_tab
-		btn.pressed.connect(func() -> void:
-			GameBus.ui_clicked.emit()
-			ProfileStore.unlock_and_equip(cat_copy, item_id, price)
-		)
-		vbox.add_child(btn)
+	var btn := UIPalette.make_button("CHỌN", &"primary", Vector2(0.0, 36.0), 13)
+	var cat_copy := _active_tab
+	btn.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		ProfileStore.unlock_and_equip(cat_copy, item_id, price)
+	)
+	vbox.add_child(btn)
+	var w := {"panel": panel, "btn": btn}
+	_card_widgets[item_id] = w
+	_update_card_state(w, item_id, item, is_equipped, int(ProfileStore.data.get("coins", 0)))
 	return panel
