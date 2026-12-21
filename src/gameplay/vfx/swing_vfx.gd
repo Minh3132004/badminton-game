@@ -7,7 +7,7 @@ extends Node3D
 # - Crisp Jump Smash takeoff rings + athletic landing/lunge dust puffs
 # - Colossal Hero Ultimate Skill Aura Pillar + Skill Impact Explosion + Phantom Mirage Rings
 
-enum Kind { CONTACT, ARC, TAKEOFF, FLOOR_SLAM, DUST_PUFF, SKILL_AURA, SKILL_BLAST, MIRAGE_RING }
+enum Kind { CONTACT, ARC, TAKEOFF, FLOOR_SLAM, COURT_SCORCH, DUST_PUFF, SKILL_AURA, SKILL_BLAST, MIRAGE_RING, SPIN_SWIRL }
 
 var _kind: Kind = Kind.CONTACT
 var _life: float = 0.24
@@ -151,12 +151,21 @@ static func spawn_floor_slam(parent: Node3D, ground_pos: Vector3, color: Color) 
 	fx._build_floor_slam(color)
 
 
-static func spawn_dust_puff(parent: Node3D, ground_pos: Vector3, move_dir: Vector3 = Vector3.ZERO) -> void:
+static func spawn_court_scorch(parent: Node3D, ground_pos: Vector3, color: Color) -> void:
+	# Subtle, clean non-obstructive ground scorch ring + crisp 4-point impact mark (fades cleanly, never blocks court visibility!)
+	var fx := SwingVFX.new()
+	fx._kind = Kind.COURT_SCORCH
+	parent.add_child(fx)
+	fx.global_position = Vector3(ground_pos.x, 0.022, ground_pos.z)
+	fx._build_court_scorch(color)
+
+
+static func spawn_dust_puff(parent: Node3D, ground_pos: Vector3, move_dir: Vector3 = Vector3.ZERO, dust_color: Color = Color(0.94, 0.96, 1.0, 0.65)) -> void:
 	var fx := SwingVFX.new()
 	fx._kind = Kind.DUST_PUFF
 	parent.add_child(fx)
 	fx.global_position = Vector3(ground_pos.x, 0.06, ground_pos.z)
-	fx._build_dust_puff(move_dir)
+	fx._build_dust_puff(move_dir, dust_color)
 
 
 static func spawn_skill_aura_burst(parent: Node3D, player_pos: Vector3, primary: Color, accent: Color) -> void:
@@ -184,6 +193,15 @@ static func spawn_mirage_ring(parent: Node3D, world_pos: Vector3, primary: Color
 	parent.add_child(fx)
 	fx.global_position = world_pos
 	fx._build_mirage_ring(primary, accent)
+
+
+static func spawn_spin_swirl(parent: Node3D, world_pos: Vector3, shot_dir: Vector3 = Vector3.FORWARD) -> void:
+	# Tiny, airy translucent white wind-swirl wisp when a curved/spin trick shot bends mid-air (never blocks shuttle!)
+	var fx := SwingVFX.new()
+	fx._kind = Kind.SPIN_SWIRL
+	parent.add_child(fx)
+	fx.global_position = world_pos
+	fx._build_spin_swirl(shot_dir)
 
 
 func _make_cel_mat(col: Color, cull_off: bool = false, priority: int = 0, hdr_boost: float = 1.0) -> StandardMaterial3D:
@@ -398,13 +416,38 @@ func _build_floor_slam(color: Color) -> void:
 		_particle_vels.append(v)
 
 
-func _build_dust_puff(move_dir: Vector3) -> void:
+func _build_court_scorch(color: Color) -> void:
+	_max_life = 1.45
+	_life = _max_life
+	_particle_gravity = 0.0
+
+	# Soft flat translucent energy impact ring + crisp subtle dark burn core + 4 thin radial fracture lines
+	_ring_a_mat = _make_cel_mat(Color(color.r, color.g, color.b, 0.36), false, 1, 1.15)
+	_ring_a = _make_mi(_get_torus(0.38, 0.44, 24), _ring_a_mat)
+	_ring_a.scale = Vector3(0.4, 0.05, 0.4)
+	add_child(_ring_a)
+
+	_ring_b_mat = _make_cel_mat(Color(0.06, 0.08, 0.12, 0.28), false, 0, 1.0)
+	_ring_b = _make_mi(_get_cylinder(0.30, 0.30, 0.008, 16, true), _ring_b_mat)
+	add_child(_ring_b)
+
+	_star_cross = Node3D.new()
+	add_child(_star_cross)
+	_star_mat = _make_cel_mat(Color(color.r, color.g, color.b, 0.30), false, 1, 1.10)
+	var crack := _get_box(Vector3(0.95, 0.006, 0.032))
+	for k: int in range(3):
+		var bi := _make_mi(crack, _star_mat)
+		bi.rotation.y = (float(k) / 3.0) * PI + 0.35
+		_star_cross.add_child(bi)
+
+
+func _build_dust_puff(move_dir: Vector3, dust_color: Color) -> void:
 	_max_life = 0.34
 	_life = _max_life
 	_particle_gravity = -1.2
 
 	var puff := _get_sphere(0.11, 10, 6)
-	var pm := _make_cel_mat(Color(0.94, 0.96, 1.0, 0.68), false, 1, 1.0)
+	var pm := _make_cel_mat(dust_color, false, 1, 1.0)
 	_particle_mats.append(pm)
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
@@ -520,6 +563,38 @@ func _build_mirage_ring(primary: Color, accent: Color) -> void:
 	add_child(_ring_b)
 
 
+func _build_spin_swirl(shot_dir: Vector3) -> void:
+	_max_life = 0.24
+	_life = _max_life
+	_particle_gravity = 0.0
+
+	var dir := shot_dir.normalized() if shot_dir.length_squared() > 0.001 else Vector3.FORWARD
+	var align_basis := _orient_basis_to_dir(dir)
+
+	# Ultra-thin translucent white wind ring (~13cm radius, soft alpha, zero neon glare)
+	_ring_a_mat = _make_cel_mat(Color(0.95, 0.98, 1.0, 0.38), false, 1, 0.85)
+	_ring_a = _make_mi(_get_torus(0.112, 0.132, 20), _ring_a_mat)
+	_ring_a.basis = align_basis * Basis(Vector3.RIGHT, PI * 0.5)
+	_ring_a.scale = Vector3(0.65, 0.35, 0.65)
+	add_child(_ring_a)
+
+	# 3 delicate short white air-wisp ribbons swirling tangentially
+	var wisp := _get_box(Vector3(0.014, 0.014, 0.13))
+	var pm := _make_cel_mat(Color(0.94, 0.98, 1.0, 0.36), false, 1, 0.85)
+	_particle_mats.append(pm)
+	for i: int in range(3):
+		var ang := (float(i) / 3.0) * TAU + 0.35
+		var rad_dir := align_basis.x * cos(ang) + align_basis.y * sin(ang)
+		var tan_dir := -align_basis.x * sin(ang) + align_basis.y * cos(ang)
+		var inst := _make_mi(wisp, pm)
+		inst.position = rad_dir * 0.11
+		var v_dir := (tan_dir * 0.85 + rad_dir * 0.55 - dir * 0.35).normalized()
+		inst.basis = _orient_basis_to_dir(v_dir)
+		add_child(inst)
+		_particles.append(inst)
+		_particle_vels.append(v_dir * 0.85)
+
+
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_usec()
 	var real_dt := clampf((now - _last_usec) / 1000000.0, 0.001, 0.05) if _last_usec > 0 else 0.016
@@ -532,6 +607,37 @@ func _process(_delta: float) -> void:
 	var prog := clampf(1.0 - (_life / _max_life), 0.0, 1.0)
 	var ease_out := 1.0 - pow(1.0 - prog, 3.0)
 	var alpha := clampf(1.0 - prog * prog, 0.0, 1.0)
+
+	if _kind == Kind.COURT_SCORCH:
+		var hold_fade := 1.0 if prog < 0.45 else clampf((1.0 - prog) / 0.55, 0.0, 1.0)
+		var ring_sc := lerpf(0.45, 1.45, minf(1.0, prog * 5.0))
+		if _ring_a != null:
+			_ring_a.scale = Vector3(ring_sc, 0.05, ring_sc)
+			_ring_a_mat.albedo_color.a = hold_fade * 0.34
+		if _ring_b != null:
+			_ring_b_mat.albedo_color.a = hold_fade * 0.26
+		if _star_cross != null:
+			var sc_c := lerpf(0.55, 1.05, minf(1.0, prog * 6.0))
+			_star_cross.scale = Vector3(sc_c, 1.0, sc_c)
+			_star_mat.albedo_color.a = hold_fade * 0.28
+		return
+
+	if _kind == Kind.SPIN_SWIRL:
+		var fade := (1.0 - prog) * (1.0 - prog)
+		if _ring_a != null:
+			var sc_s := lerpf(0.65, 1.45, ease_out)
+			_ring_a.scale = Vector3(sc_s, 0.32, sc_s)
+			_ring_a.rotate_object_local(Vector3.UP, real_dt * 11.0)
+			_ring_a_mat.albedo_color.a = fade * 0.36
+		for i: int in range(_particles.size()):
+			var p := _particles[i]
+			p.position += _particle_vels[i] * real_dt
+			var psc := lerpf(0.95, 0.35, prog)
+			p.scale = Vector3(psc, psc, lerpf(1.0, 0.5, prog))
+		for pm: StandardMaterial3D in _particle_mats:
+			if pm != null:
+				pm.albedo_color.a = fade * 0.34
+		return
 
 	if _flash_orb != null:
 		var fp := clampf(prog / 0.32, 0.0, 1.0)

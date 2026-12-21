@@ -384,6 +384,7 @@ static func solve_guaranteed_skill_velocity(
 	var boost_y := (physics.shuttle_radius + (gravity_boost_mult - 1.0) * 0.85) if gravity_boost_time >= 0.0 else physics.shuttle_radius
 	var best_v := Vector3.ZERO
 	var cur_tf := maxf(flight_time, 0.22)
+	var cur_pbt := maxf(phantom_brake_time, cur_tf * 0.58) if phantom_brake_time >= 0.0 else -1.0
 	# Scale minimum flight time physically for deep-court flat smashes so clearing the 1.55m net never forces an out-of-bounds overshoot!
 	var total_z_dist := absf(gz - start.z)
 	if total_z_dist > 9.0 and cur_tf < 0.34:
@@ -414,22 +415,25 @@ static func solve_guaranteed_skill_velocity(
 		best_v = v
 		var pred := predict_landing(
 			start, v, mode, physics, drag_scale, null,
-			curve_accel_x, -1.0, 1.0, 0.0,
+			curve_accel_x, cur_pbt, phantom_brake_drag, 0.0,
 			zigzag_flip_time, gravity_boost_time, gravity_boost_mult
 		)
 		var lp: Vector3 = pred["pos"]
 		var hit_net: bool = bool(pred["hit_net"])
-		var on_opp_side := (fwd_z < 0.0 and lp.z <= -1.0) or (fwd_z > 0.0 and lp.z >= 1.0)
+		var on_opp_side := (fwd_z < 0.0 and lp.z <= -0.85) or (fwd_z > 0.0 and lp.z >= 0.85)
 		var strictly_in := on_opp_side and absf(lp.x) <= rally_w - 0.10 and absf(lp.z) <= mode.court_half_length - 0.12
 
-		if hit_net:
+		if hit_net or not on_opp_side:
 			cur_margin += 0.16
+			if cur_pbt >= 0.0:
+				cur_pbt += 0.06
+				aim_z = clampf(aim_z + fwd_z * 0.45, -(mode.court_half_length - 0.35) if fwd_z < 0.0 else 1.2, -1.2 if fwd_z < 0.0 else (mode.court_half_length - 0.35))
 			continue
 
 		var err_x := gx - lp.x
 		var err_z := gz - lp.z
 		if strictly_in and absf(err_x) < 0.35 and absf(err_z) < 0.38:
-			return {"vel": v, "phantom_brake_time": phantom_brake_time}
+			return {"vel": v, "phantom_brake_time": cur_pbt}
 
 		# Closed-loop refinement: if overshooting back line, allow a touch more arc time so gravity pulls it sharply IN-BOUNDS!
 		if absf(lp.z) > mode.court_half_length - 0.18:
@@ -444,4 +448,4 @@ static func solve_guaranteed_skill_velocity(
 		if gravity_boost_time >= 0.0 and absf(lp.z) > mode.court_half_length - 0.25:
 			boost_y = maxf(physics.shuttle_radius, boost_y - 0.35)
 
-	return {"vel": best_v, "phantom_brake_time": phantom_brake_time}
+	return {"vel": best_v, "phantom_brake_time": cur_pbt}

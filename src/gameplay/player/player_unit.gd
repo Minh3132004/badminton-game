@@ -162,6 +162,9 @@ var _jump_charge_fill: MeshInstance3D
 var _jump_charge_fill_mat: StandardMaterial3D
 var _aim_reticle: Node3D
 var _aim_reticle_mat: StandardMaterial3D
+var _emote_sprite: Sprite3D
+var _emote_pop_timer: float = 0.0
+var _emote_pop_max: float = 2.35
 
 
 func is_swing_backhand() -> bool:
@@ -192,6 +195,47 @@ func set_point_emote(won: bool) -> void:
 	_emote_time = 0.0
 
 
+func show_overhead_emote(tex_path: String) -> void:
+	var tex := _load_tex_cached(tex_path)
+	if tex == null:
+		return
+	if _emote_sprite == null:
+		_emote_sprite = Sprite3D.new()
+		_emote_sprite.name = "OverheadEmoteSticker"
+		_emote_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_emote_sprite.shaded = false
+		_emote_sprite.pixel_size = 0.0052
+		_emote_sprite.render_priority = 8
+		_emote_sprite.position = Vector3(0.0, 2.15, 0.0)
+		add_child(_emote_sprite)
+	_emote_sprite.texture = tex
+	_emote_sprite.visible = true
+	_emote_sprite.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	_emote_sprite.scale = Vector3.ONE * 0.2
+	_emote_pop_timer = _emote_pop_max
+
+
+func _step_overhead_emote(dt: float) -> void:
+	if _emote_sprite == null or not _emote_sprite.visible:
+		return
+	_emote_pop_timer -= dt
+	if _emote_pop_timer <= 0.0:
+		_emote_sprite.visible = false
+		return
+	var elapsed := _emote_pop_max - _emote_pop_timer
+	# Elastic spring pop-in + gentle float bob + clean fade-out
+	var pop_sc := 1.0
+	if elapsed < 0.16:
+		var u := elapsed / 0.16
+		pop_sc = lerpf(0.25, 1.16, 1.0 - pow(1.0 - u, 3.0))
+	elif elapsed < 0.28:
+		var u2 := (elapsed - 0.16) / 0.12
+		pop_sc = lerpf(1.16, 1.0, u2)
+	_emote_sprite.scale = Vector3.ONE * pop_sc
+	_emote_sprite.position.y = 2.12 + sin(elapsed * 5.2) * 0.08
+	_emote_sprite.modulate.a = clampf(_emote_pop_timer * 2.4, 0.0, 1.0)
+
+
 func setup(p_id: int, p_team: int, p_role: int, human: bool, p_physics: BadmintonPhysics, outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 	player_id = p_id
 	team = p_team
@@ -204,6 +248,7 @@ func setup(p_id: int, p_team: int, p_role: int, human: bool, p_physics: Badminto
 
 
 func _process(delta: float) -> void:
+	_step_overhead_emote(delta)
 	if _chibi_rig != null and not _in_match_sim:
 		_anim_time += delta
 		_animate_chibi(delta, Vector2.ZERO, true)
@@ -741,18 +786,56 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		l_leg_rot = Vector3(lerpf(-0.95, 0.48, wp), 0.0, -0.15)
 		r_leg_rot = Vector3(lerpf(0.46, -0.72, wp), 0.0, 0.15)
 	elif _emote_state != 0 and _swing_state == SwingState.NONE:
-		# Victory fist-pump celebration or brief defeated slump on Point/Set/Match end!
+		# Per-Hero 3D Victory Celebration Styles or brief defeated slump on Point/Set/Match end!
 		if _emote_state > 0:
-			var hop := absf(sin(_emote_time * 9.5))
-			rig_y_off = hop * 0.26
-			rig_scale = Vector3(1.0 - hop * 0.08, 1.0 + hop * 0.12, 1.0 - hop * 0.08) * CHARACTER_SCALE
-			torso_rot = Vector3(0.14, sin(_emote_time * 7.0) * 0.22, 0.0)
-			head_rot = Vector3(0.14, 0.0, sin(_emote_time * 7.0) * 0.10)
-			l_hand_pos = Vector3(-0.38, 1.06 + hop * 0.12, -0.14)
-			r_hand_pos = Vector3(0.40, 1.18 + hop * 0.14, -0.16)
-			racket_rot = Vector3(0.22 + sin(_emote_time * 12.0) * 0.22, 0.15, -0.12)
-			l_leg_rot = Vector3(-hop * 0.42, 0.0, -0.12)
-			r_leg_rot = Vector3(-hop * 0.30, 0.0, 0.12)
+			var style: StringName = get_hero_skill_cfg().get("celebration_style", &"fist_pump")
+			if style == &"racket_spin":
+				# Stylish racket twirl + triumphant lean!
+				var hop := absf(sin(_emote_time * 7.2))
+				rig_y_off = hop * 0.14
+				torso_rot = Vector3(0.08, sin(_emote_time * 5.0) * 0.34, sin(_emote_time * 5.0) * 0.10)
+				head_rot = Vector3(0.10, -sin(_emote_time * 5.0) * 0.16, 0.08)
+				l_hand_pos = Vector3(-0.36, 0.72, -0.06)
+				r_hand_pos = Vector3(0.42, 1.16 + hop * 0.10, -0.14)
+				racket_rot = Vector3(_emote_time * 13.5, 0.25, -0.18)
+				l_leg_rot = Vector3(-0.18, 0.0, -0.10)
+				r_leg_rot = Vector3(0.14, 0.0, 0.10)
+			elif style == &"cool_bow":
+				# Cool championship salute: lifted racket high & confident subtle nod!
+				var settle := minf(1.0, _emote_time * 3.2)
+				var sway := sin(_emote_time * 3.6) * 0.06
+				rig_y_off = sin(_emote_time * 4.5) * 0.04
+				torso_rot = Vector3(0.06 * settle, -0.26 * settle, sway)
+				head_rot = Vector3(0.12 * sin(_emote_time * 4.2), 0.18 * settle, 0.0)
+				l_hand_pos = Vector3(-0.20, 0.70, -0.22)
+				r_hand_pos = Vector3(0.38, 1.24 * settle + 0.20, -0.18)
+				racket_rot = Vector3(0.55 + sway * 2.0, 0.35, -0.20)
+				l_leg_rot = Vector3(0.06, 0.0, -0.10)
+				r_leg_rot = Vector3(-0.06, 0.0, 0.10)
+			elif style == &"twin_cheer":
+				# Double-arm power flex bounce!
+				var hop := absf(sin(_emote_time * 8.4))
+				rig_y_off = hop * 0.22
+				rig_scale = Vector3(1.0 + hop * 0.06, 1.0 + hop * 0.10, 1.0 + hop * 0.06) * CHARACTER_SCALE
+				torso_rot = Vector3(0.18, 0.0, sin(_emote_time * 8.4) * 0.08)
+				head_rot = Vector3(0.16, 0.0, 0.0)
+				l_hand_pos = Vector3(-0.46, 1.16 + hop * 0.12, -0.10)
+				r_hand_pos = Vector3(0.46, 1.16 + hop * 0.12, -0.10)
+				racket_rot = Vector3(0.35, 0.10, -0.45)
+				l_leg_rot = Vector3(-hop * 0.36, 0.0, -0.16)
+				r_leg_rot = Vector3(-hop * 0.36, 0.0, 0.16)
+			else:
+				# Energetic fist-pump victory jump!
+				var hop := absf(sin(_emote_time * 9.5))
+				rig_y_off = hop * 0.26
+				rig_scale = Vector3(1.0 - hop * 0.08, 1.0 + hop * 0.12, 1.0 - hop * 0.08) * CHARACTER_SCALE
+				torso_rot = Vector3(0.14, sin(_emote_time * 7.0) * 0.22, 0.0)
+				head_rot = Vector3(0.14, 0.0, sin(_emote_time * 7.0) * 0.10)
+				l_hand_pos = Vector3(-0.38, 1.06 + hop * 0.12, -0.14)
+				r_hand_pos = Vector3(0.40, 1.18 + hop * 0.14, -0.16)
+				racket_rot = Vector3(0.22 + sin(_emote_time * 12.0) * 0.22, 0.15, -0.12)
+				l_leg_rot = Vector3(-hop * 0.42, 0.0, -0.12)
+				r_leg_rot = Vector3(-hop * 0.30, 0.0, 0.12)
 		else:
 			var slump := minf(1.0, _emote_time * 3.5)
 			torso_rot = Vector3(-0.28 * slump, 0.0, 0.0)
@@ -2071,6 +2154,9 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	var is_jump := _swing_is_jump_smash
 	var is_perfect := (_overdrive_timer > 0.0) or (_last_contact_d_flat <= 1.02 and _last_contact_dy <= 0.74)
 	var shot_tag := ""
+	var trick_curve_ax := 0.0
+	var trick_brake_t := -1.0
+	var trick_brake_d := 1.0
 
 	# Authentic Badminton NET KILL: ONLY on a loose shuttle hovering just above the tape (1.55–2.55m) IN FRONT of player!
 	# High defensive Clears/Lobs sailing over the net-camper's head can NO LONGER be turned into instant Net Kills!
@@ -2083,6 +2169,32 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 		drag_sc = 0.70
 		is_perfect = true
 		shot_tag = "NET KILL!"
+	elif shot == &"drop":
+		# TRICK SHOT 1: Deceptive Air Slice Drop ("GIẢ ĐẬP BỎ NHỎ!") — jump up like a Jump Smash, then slice Drop mid-air!
+		var is_air_feint := (not stamina_exhausted) and (not is_grounded) and global_position.y >= 0.28
+		# TRICK SHOT 2: Tumbling Cross-Net Spin Drop ("BỎ NHỎ XOÁY!") — lateral movement or tight net-zone spin drop!
+		var is_net_spin := (not stamina_exhausted) and (absf(vel_xz.x) >= 1.25 or absf(global_position.z) <= 3.65)
+		if is_air_feint:
+			is_jump = false
+			tf = 0.76
+			drag_sc = 0.88
+			trick_curve_ax = 7.2
+			trick_brake_t = tf * 0.60
+			trick_brake_d = 1.60
+			is_perfect = true
+			shot_tag = "GIẢ ĐẬP BỎ NHỎ!"
+		elif is_net_spin:
+			tf = 0.86 if shuttle.global_position.y >= 1.5 else 0.98
+			drag_sc = 0.90
+			trick_curve_ax = 6.2
+			trick_brake_t = tf * 0.62
+			trick_brake_d = 1.50
+			shot_tag = "BỎ NHỎ XOÁY!"
+		else:
+			tf = 0.78 if not is_grounded else (0.90 if shuttle.global_position.y >= 1.6 else 1.04)
+			if is_perfect:
+				tf *= 0.94
+				shot_tag = "PERFECT DROP!"
 	elif shot == &"smash":
 		# Fake Jump (low hop < 0.36m) cannot trigger overpowered MAX JUMP SMASH!
 		var full_air_jump := is_jump and (not _jump_was_fake) and global_position.y >= 0.36
@@ -2091,20 +2203,24 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 			is_jump = full_air_jump
 			tf = 0.43 if is_jump else 0.51
 			drag_sc = 0.73 if is_jump else 0.83
-			if is_perfect:
+			if _swing_backhand and not is_jump:
+				# TRICK SHOT 3: Backhand Cross-Court Whip Slice ("TRÁI TAY CHÉM CHÉO!")
+				tf = 0.56
+				drag_sc = 0.80
+				trick_curve_ax = 6.5
+				shot_tag = "TRÁI TAY CHÉM CHÉO!"
+			elif is_perfect:
 				tf *= 0.93
 				shot_tag = "MAX SMASH!" if is_jump else "PERFECT SMASH!"
 		else:
 			shot = &"drive"
 			is_jump = false
 			tf = 0.72 if stamina_exhausted else (0.68 if is_perfect else 0.74)
-			if is_perfect and not stamina_exhausted:
+			if _swing_backhand and not stamina_exhausted:
+				trick_curve_ax = 5.4
+				shot_tag = "TRÁI TAY CHÉM CHÉO!"
+			elif is_perfect and not stamina_exhausted:
 				shot_tag = "PERFECT DRIVE!"
-	elif shot == &"drop":
-		tf = 0.78 if not is_grounded else (0.90 if shuttle.global_position.y >= 1.6 else 1.04)
-		if is_perfect:
-			tf *= 0.94
-			shot_tag = "PERFECT DROP!"
 	else:
 		# Flat quick Drive when hitting mid-height moving aggressively forward!
 		var fwd_vel := -vel_xz.y if team == 0 else vel_xz.y
@@ -2113,6 +2229,12 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 			tf = 0.70
 			if is_perfect:
 				shot_tag = "FAST DRIVE!"
+		elif (not stamina_exhausted) and absf(global_position.z) <= 3.40 and vel_xz.length() >= 1.45:
+			# TRICK SHOT 4: Deceptive Attacking Flick Lob ("VẨY CẦU ĐÁNH LỪA!") — sudden flat-arc whip from net to back corner!
+			tf = 0.98
+			drag_sc = 0.86
+			trick_curve_ax = 4.6
+			shot_tag = "VẨY CẦU ĐÁNH LỪA!"
 		else:
 			tf = 1.34 if is_perfect else 1.46
 			if is_perfect:
@@ -2139,14 +2261,28 @@ func _execute_rally_contact(shuttle: Shuttlecock, mode: MatchModeData, rules: Ma
 	_swing_kind = shot
 	var target_xz := _resolve_target_xz(mode, rules, shot, false)
 	var contact_pos := shuttle.global_position
-	var target := Vector3(target_xz.x, target_y, target_xz.y)
-	var v := ShuttleSolver.solve_shot_velocity(contact_pos, target, tf, _physics, drag_sc)
+	var min_clear := 0.11 if shot == &"smash" else (0.14 if shot == &"drop" else 0.26)
+	var v: Vector3
 
-	var min_clear := 0.11 if shot == &"smash" else (0.16 if shot == &"drop" else 0.28)
-	if shot != &"smash" or contact_pos.y >= 1.55 or is_jump:
-		v = ShuttleSolver.ensure_net_clearance(contact_pos, target, v, tf, _physics, mode, drag_sc, min_clear)
+	if absf(trick_curve_ax) > 0.1:
+		# Orient lateral spin curve cleanly toward the aimed side (or movement direction) and solve guaranteed in-bounds trajectory!
+		var curve_sign := 1.0 if (target_xz.x - global_position.x) >= 0.0 else -1.0
+		if absf(target_xz.x - global_position.x) < 0.35 and absf(vel_xz.x) > 0.4:
+			curve_sign = signf(vel_xz.x)
+		trick_curve_ax = absf(trick_curve_ax) * curve_sign
+		var solved := ShuttleSolver.solve_guaranteed_skill_velocity(
+			contact_pos, target_xz, tf, _physics, mode, drag_sc,
+			trick_curve_ax, trick_brake_t, trick_brake_d, -1.0, -1.0, 1.0, min_clear, false
+		)
+		v = solved["vel"]
+		trick_brake_t = float(solved["phantom_brake_time"])
+	else:
+		var target := Vector3(target_xz.x, target_y, target_xz.y)
+		v = ShuttleSolver.solve_shot_velocity(contact_pos, target, tf, _physics, drag_sc)
+		if shot != &"smash" or contact_pos.y >= 1.55 or is_jump:
+			v = ShuttleSolver.ensure_net_clearance(contact_pos, target, v, tf, _physics, mode, drag_sc, min_clear)
 
-	shuttle_struck.emit(self, contact_pos, v, shot, drag_sc, is_jump, &"", 0.0, -1.0, 1.0, is_perfect, shot_tag, -1.0, -1.0, 1.0)
+	shuttle_struck.emit(self, contact_pos, v, shot, drag_sc, is_jump, &"", trick_curve_ax, trick_brake_t, trick_brake_d, is_perfect, shot_tag, -1.0, -1.0, 1.0)
 
 
 func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeData, rules: MatchRules, shuttle: Shuttlecock) -> bool:

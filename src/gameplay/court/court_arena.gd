@@ -66,6 +66,7 @@ var _led_base_color: Color = Color(0.20, 0.90, 0.72)
 var _hype_color_a: Color = Color(1.0, 0.58, 0.14)
 var _hype_color_b: Color = Color(1.0, 0.90, 0.30)
 var _hype_timer: float = 0.0
+var _drama_kind: StringName = &"none"
 var _arena_time: float = 0.0
 
 var _jumbo_score_lbl: Label3D
@@ -123,10 +124,23 @@ func step_arena(real_dt: float, shuttle_pos: Vector3, rally_hits: int) -> void:
 			_led_shared_mat.emission = col
 			_led_shared_mat.emission_energy_multiplier = energy
 		else:
-			var breathe := 1.25 + 0.22 * sin(_arena_time * 2.4)
-			_led_shared_mat.albedo_color = _led_base_color
-			_led_shared_mat.emission = _led_base_color
-			_led_shared_mat.emission_energy_multiplier = breathe
+			if _drama_kind == &"match_point":
+				var mp_pulse := 0.5 + 0.5 * sin(_arena_time * 6.5)
+				var mp_col := _led_base_color.lerp(Color(1.0, 0.78, 0.20), mp_pulse * 0.65)
+				_led_shared_mat.albedo_color = mp_col
+				_led_shared_mat.emission = mp_col
+				_led_shared_mat.emission_energy_multiplier = 1.45 + mp_pulse * 0.55
+			elif _drama_kind == &"set_point" or _drama_kind == &"deuce":
+				var dp_pulse := 0.5 + 0.5 * sin(_arena_time * 4.5)
+				var dp_col := _led_base_color.lerp(Color(1.0, 0.42, 0.38) if _drama_kind == &"set_point" else Color(0.28, 0.94, 1.0), dp_pulse * 0.45)
+				_led_shared_mat.albedo_color = dp_col
+				_led_shared_mat.emission = dp_col
+				_led_shared_mat.emission_energy_multiplier = 1.35 + dp_pulse * 0.35
+			else:
+				var breathe := 1.25 + 0.22 * sin(_arena_time * 2.4)
+				_led_shared_mat.albedo_color = _led_base_color
+				_led_shared_mat.emission = _led_base_color
+				_led_shared_mat.emission_energy_multiplier = breathe
 
 	# Animate Jumbo-Tron highlight banner fade
 	if _jumbo_banner_timer > 0.0 and _jumbo_banner_lbl != null:
@@ -219,6 +233,10 @@ func trigger_net_ripple(hit_pos: Vector3, intensity: float = 0.85, dir_z: float 
 	_net_mat.set_shader_parameter("impact_dir", _net_ripple_dir)
 
 
+func set_drama_lighting(kind: StringName) -> void:
+	_drama_kind = kind
+
+
 func trigger_arena_hype(primary: Color, accent: Color, duration: float = 0.9) -> void:
 	_hype_color_a = primary
 	_hype_color_b = accent
@@ -267,6 +285,7 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	_jumbo_banner_lbl = null
 	_jumbo_banner_timer = 0.0
 	_hype_timer = 0.0
+	_drama_kind = &"none"
 
 	_geometry_root = Node3D.new()
 	_geometry_root.name = "CourtGeometry"

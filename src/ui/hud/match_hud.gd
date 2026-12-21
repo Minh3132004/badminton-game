@@ -16,6 +16,14 @@ signal drill_cycle_requested
 signal camera_cycle_requested
 
 const SPEEDLINES_SHADER: Shader = preload("res://assets/shaders/anime_speedlines.gdshader")
+const EMOTE_BUTTON_DEFS: Array[Dictionary] = [
+	{"icon": "res://assets/textures/emotes/emote_gg.png", "tip": "GG! [F1]"},
+	{"icon": "res://assets/textures/emotes/emote_fire.png", "tip": "Đỉnh cao! [F2]"},
+	{"icon": "res://assets/textures/emotes/emote_sweat.png", "tip": "Hụt hơi rồi! [F3]"},
+	{"icon": "res://assets/textures/emotes/emote_smug.png", "tip": "Dễ thôi! [F4]"},
+	{"icon": "res://assets/textures/emotes/emote_wow.png", "tip": "Không thể tin! [F5]"},
+	{"icon": "res://assets/textures/emotes/emote_clap.png", "tip": "Hay lắm! [F6]"},
+]
 
 var move_stick: TouchJoystick
 
@@ -30,10 +38,12 @@ var _online_banner: PanelContainer
 var _online_names_lbl: Label
 var _online_ping_lbl: Label
 var _emote_bubble: PanelContainer
+var _emote_bubble_icon: TextureRect
 var _emote_bubble_lbl: Label
 var _emote_timer: float = 0.0
 var _rally_pill: PanelContainer
 var _rally_lbl: Label
+var _hud_tex_cache: Dictionary = {}
 
 # Flagship Esports Broadcast Overlays: Radar Speedometer, Match Point/Deuce, Zone Focus, Instant Replay, VS Intro!
 var _radar_pill: PanelContainer
@@ -55,9 +65,11 @@ var _replay_active: bool = false
 var _vs_overlay: Control
 var _vs_left_portrait: TextureRect
 var _vs_left_name: Label
+var _vs_left_skill_icon: TextureRect
 var _vs_left_skill: Label
 var _vs_right_portrait: TextureRect
 var _vs_right_name: Label
+var _vs_right_skill_icon: TextureRect
 var _vs_right_skill: Label
 var _vs_arena_lbl: Label
 var _vs_timer: float = 0.0
@@ -105,6 +117,7 @@ var _cutin_slide: float = 0.0
 
 # Hero Ultimate Skill Gauge + Athletic Stamina Meter
 var _skill_bar_panel: PanelContainer
+var _skill_icon_rect: TextureRect
 var _skill_bar_fill: ColorRect
 var _skill_name_lbl: Label
 var _skill_prompt_lbl: Label
@@ -423,7 +436,7 @@ func _build_ui() -> void:
 	_practice_banner.add_child(p_row)
 	var p_lbl := UIPalette.make_label("[1-9, 0] 10 HERO  •  [Q] TUYỆT KỸ", 12, UIPalette.ACCENT_MINT, &"extrabold")
 	p_row.add_child(p_lbl)
-	_practice_drill_btn = UIPalette.make_button("[F5] TỰ DO", &"glass", Vector2(180.0, 28.0), 11)
+	_practice_drill_btn = UIPalette.make_button("[F7] TỰ DO", &"glass", Vector2(180.0, 28.0), 11)
 	_practice_drill_btn.pressed.connect(func() -> void: drill_cycle_requested.emit())
 	p_row.add_child(_practice_drill_btn)
 
@@ -447,7 +460,7 @@ func _build_ui() -> void:
 	ob_row.add_child(_online_names_lbl)
 	ob_row.add_child(_online_ping_lbl)
 
-	# Animated Quick Emote Speech Bubble (top-left below pause button)
+	# Animated Quick Emote Speech Bubble with Nano Banana Chibi Sticker (top-left below pause button)
 	_emote_bubble = PanelContainer.new()
 	_emote_bubble.position = Vector2(18.0, 68.0)
 	_emote_bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -455,15 +468,25 @@ func _build_ui() -> void:
 	_emote_bubble.visible = false
 	root.add_child(_emote_bubble)
 	var ep := MarginContainer.new()
-	ep.add_theme_constant_override("margin_left", 14)
+	ep.add_theme_constant_override("margin_left", 10)
 	ep.add_theme_constant_override("margin_right", 14)
-	ep.add_theme_constant_override("margin_top", 6)
-	ep.add_theme_constant_override("margin_bottom", 6)
+	ep.add_theme_constant_override("margin_top", 5)
+	ep.add_theme_constant_override("margin_bottom", 5)
 	_emote_bubble.add_child(ep)
-	_emote_bubble_lbl = UIPalette.make_label("Yuna: 🔥 ĐỈNH CAO!", 14, Color(1.0, 0.94, 0.60), &"extrabold")
-	ep.add_child(_emote_bubble_lbl)
+	var er := HBoxContainer.new()
+	er.alignment = BoxContainer.ALIGNMENT_CENTER
+	er.add_theme_constant_override("separation", 8)
+	ep.add_child(er)
+	_emote_bubble_icon = TextureRect.new()
+	_emote_bubble_icon.custom_minimum_size = Vector2(36.0, 36.0)
+	_emote_bubble_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_emote_bubble_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_emote_bubble_icon.visible = false
+	er.add_child(_emote_bubble_icon)
+	_emote_bubble_lbl = UIPalette.make_label("Yuna: ĐỈNH CAO!", 14, Color(1.0, 0.94, 0.60), &"extrabold")
+	er.add_child(_emote_bubble_lbl)
 
-	# Sleek Collapsible Quick-Emote Toggle (keeps top-left corner ultra-clean; F1-F4 hotkeys always work!)
+	# Sleek Collapsible Quick-Emote Toggle (6 Nano Banana Chibi Stickers; F1-F6 hotkeys always work!)
 	var emote_wrap := HBoxContainer.new()
 	emote_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	emote_wrap.position = Vector2(70.0, 16.0)
@@ -473,20 +496,35 @@ func _build_ui() -> void:
 	root.add_child(emote_wrap)
 
 	var emote_drawer := HBoxContainer.new()
-	emote_drawer.add_theme_constant_override("separation", 4)
+	emote_drawer.add_theme_constant_override("separation", 5)
 	emote_drawer.visible = false
 
-	var emote_toggle := UIPalette.make_button("😊", &"glass", Vector2(40.0, 38.0), 15)
-	emote_toggle.tooltip_text = "Biểu cảm [F1-F4]"
+	var emote_toggle := UIPalette.make_button("", &"glass", Vector2(40.0, 38.0), 15)
+	emote_toggle.tooltip_text = "Biểu cảm Chibi [F1-F6]"
+	var tog_tex := _load_hud_tex(str(EMOTE_BUTTON_DEFS[0]["icon"]))
+	if tog_tex != null:
+		emote_toggle.icon = tog_tex
+		emote_toggle.expand_icon = true
+		emote_toggle.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		emote_toggle.text = "😊"
 	emote_toggle.pressed.connect(func() -> void:
 		emote_drawer.visible = not emote_drawer.visible
 	)
 	emote_wrap.add_child(emote_toggle)
 	emote_wrap.add_child(emote_drawer)
 
-	var icons := ["🔥", "👏", "⚡", "🤝"]
-	for ei: int in range(icons.size()):
-		var eb := UIPalette.make_button(icons[ei], &"glass", Vector2(36.0, 36.0), 14)
+	for ei: int in range(EMOTE_BUTTON_DEFS.size()):
+		var edef: Dictionary = EMOTE_BUTTON_DEFS[ei]
+		var eb := UIPalette.make_button("", &"glass", Vector2(40.0, 38.0), 13)
+		eb.tooltip_text = str(edef["tip"])
+		var etex := _load_hud_tex(str(edef["icon"]))
+		if etex != null:
+			eb.icon = etex
+			eb.expand_icon = true
+			eb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		else:
+			eb.text = "F%d" % (ei + 1)
 		var captured_i := ei
 		eb.pressed.connect(func() -> void:
 			emote_drawer.visible = false
@@ -650,12 +688,12 @@ func _build_skill_gauge(root: Control) -> void:
 		_skill_bar_panel.offset_left = 72.0
 		_skill_bar_panel.offset_right = 310.0
 		_skill_bar_panel.offset_top = 14.0
-		_skill_bar_panel.offset_bottom = 74.0
+		_skill_bar_panel.offset_bottom = 84.0
 	else:
 		_skill_bar_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 		_skill_bar_panel.offset_left = 18.0
 		_skill_bar_panel.offset_right = 304.0
-		_skill_bar_panel.offset_top = -92.0
+		_skill_bar_panel.offset_top = -98.0
 		_skill_bar_panel.offset_bottom = -16.0
 	_skill_bar_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_skill_bar_panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 0.68, 0.20, 0.55), 14))
@@ -673,8 +711,15 @@ func _build_skill_gauge(root: Control) -> void:
 	pad.add_child(v)
 
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
 	v.add_child(head)
-	_skill_name_lbl = UIPalette.make_label("⚡ SOLAR METEOR", 12, UIPalette.TEXT_PRIMARY, &"extrabold")
+	_skill_icon_rect = TextureRect.new()
+	_skill_icon_rect.custom_minimum_size = Vector2(24.0, 24.0)
+	_skill_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_skill_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_skill_icon_rect.visible = false
+	head.add_child(_skill_icon_rect)
+	_skill_name_lbl = UIPalette.make_label("SOLAR METEOR", 12, UIPalette.TEXT_PRIMARY, &"extrabold")
 	_skill_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_skill_prompt_lbl = UIPalette.make_label("0%", 12, UIPalette.ACCENT_AMBER, &"extrabold")
 	head.add_child(_skill_name_lbl)
@@ -1014,11 +1059,28 @@ func show_match_result(summary: Dictionary) -> void:
 	_result_overlay.visible = true
 
 
+func _load_hud_tex(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if _hud_tex_cache.has(path):
+		return _hud_tex_cache[path] as Texture2D
+	if not ResourceLoader.exists(path):
+		return null
+	var st := ResourceLoader.load_threaded_get_status(path)
+	var tex: Texture2D = (ResourceLoader.load_threaded_get(path) if st == ResourceLoader.THREAD_LOAD_LOADED else load(path)) as Texture2D
+	_hud_tex_cache[path] = tex
+	return tex
+
+
 func configure_hero_skill(skill_cfg: Dictionary) -> void:
 	_skill_primary = skill_cfg.get("primary_color", Color(1.0, 0.42, 0.08)) as Color
 	_skill_accent = skill_cfg.get("accent_color", Color(1.0, 0.90, 0.24)) as Color
+	var itex := _load_hud_tex(str(skill_cfg.get("icon", "")))
+	if _skill_icon_rect != null:
+		_skill_icon_rect.texture = itex
+		_skill_icon_rect.visible = itex != null
 	if _skill_name_lbl != null:
-		_skill_name_lbl.text = str(skill_cfg.get("badge", "⚡ SOLAR METEOR"))
+		_skill_name_lbl.text = str(skill_cfg.get("title", "SOLAR METEOR")) if itex != null else str(skill_cfg.get("badge", "⚡ SOLAR METEOR"))
 	if _skill_bar_panel != null:
 		_skill_bar_panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(_skill_primary.r, _skill_primary.g, _skill_primary.b, 0.72), 14))
 	if _mobile_skill_pad != null:
@@ -1145,7 +1207,7 @@ func set_practice_mode(is_practice: bool) -> void:
 
 func update_practice_drill(drill_name: String) -> void:
 	if _practice_drill_btn != null:
-		_practice_drill_btn.text = "[F5] " + drill_name
+		_practice_drill_btn.text = "[F7] " + drill_name
 
 
 func set_online_banner(show_banner: bool, home_name: String = "", away_name: String = "", viewer_team: int = 0, ping_ms: int = -1) -> void:
@@ -1180,9 +1242,13 @@ func _tint_panel_border(panel: PanelContainer, col: Color) -> void:
 		(sb as StyleBoxFlat).border_color = col
 
 
-func show_emote_bubble(sender_name: String, text: String, is_my_team: bool) -> void:
+func show_emote_bubble(sender_name: String, text: String, is_my_team: bool, icon_path: String = "") -> void:
 	if _emote_bubble == null or _emote_bubble_lbl == null:
 		return
+	var etex := _load_hud_tex(icon_path)
+	if _emote_bubble_icon != null:
+		_emote_bubble_icon.texture = etex
+		_emote_bubble_icon.visible = etex != null
 	_emote_bubble_lbl.text = "%s: %s" % [sender_name, text]
 	var col := UIPalette.ACCENT_MINT if is_my_team else UIPalette.ACCENT_CORAL
 	_tint_panel_border(_emote_bubble, col)
@@ -1357,9 +1423,18 @@ func _build_broadcast_overlays(root: Control) -> void:
 	lv.alignment = BoxContainer.ALIGNMENT_CENTER
 	vs_row.add_child(lv)
 	_vs_left_name = UIPalette.make_label("YUNA", 20, UIPalette.ACCENT_MINT, &"extrabold")
-	_vs_left_skill = UIPalette.make_label("⚡ SOLAR METEOR", 12, UIPalette.ACCENT_AMBER, &"bold")
+	var l_sk_row := HBoxContainer.new()
+	l_sk_row.add_theme_constant_override("separation", 5)
+	_vs_left_skill_icon = TextureRect.new()
+	_vs_left_skill_icon.custom_minimum_size = Vector2(20.0, 20.0)
+	_vs_left_skill_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_vs_left_skill_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_vs_left_skill_icon.visible = false
+	_vs_left_skill = UIPalette.make_label("SOLAR METEOR", 12, UIPalette.ACCENT_AMBER, &"bold")
+	l_sk_row.add_child(_vs_left_skill_icon)
+	l_sk_row.add_child(_vs_left_skill)
 	lv.add_child(_vs_left_name)
-	lv.add_child(_vs_left_skill)
+	lv.add_child(l_sk_row)
 
 	var vs_lbl := UIPalette.make_label("VS", 38, UIPalette.ACCENT_AMBER, &"extrabold")
 	vs_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14, 0.96))
@@ -1373,10 +1448,20 @@ func _build_broadcast_overlays(root: Control) -> void:
 	vs_row.add_child(rv2)
 	_vs_right_name = UIPalette.make_label("KURO", 20, UIPalette.ACCENT_CORAL, &"extrabold")
 	_vs_right_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_vs_right_skill = UIPalette.make_label("🔥 IMPERIAL PHOENIX", 12, UIPalette.ACCENT_AMBER, &"bold")
+	var r_sk_row := HBoxContainer.new()
+	r_sk_row.alignment = BoxContainer.ALIGNMENT_END
+	r_sk_row.add_theme_constant_override("separation", 5)
+	_vs_right_skill = UIPalette.make_label("IMPERIAL PHOENIX", 12, UIPalette.ACCENT_AMBER, &"bold")
 	_vs_right_skill.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_vs_right_skill_icon = TextureRect.new()
+	_vs_right_skill_icon.custom_minimum_size = Vector2(20.0, 20.0)
+	_vs_right_skill_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_vs_right_skill_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_vs_right_skill_icon.visible = false
+	r_sk_row.add_child(_vs_right_skill)
+	r_sk_row.add_child(_vs_right_skill_icon)
 	rv2.add_child(_vs_right_name)
-	rv2.add_child(_vs_right_skill)
+	rv2.add_child(r_sk_row)
 
 	_vs_right_portrait = TextureRect.new()
 	_vs_right_portrait.custom_minimum_size = Vector2(96.0, 96.0)
@@ -1529,10 +1614,18 @@ func show_vs_intro(left_sk: Dictionary, right_sk: Dictionary, left_name: String,
 		return
 	_vs_arena_lbl.text = arena_title.to_upper()
 	_vs_left_name.text = left_name.to_upper()
-	_vs_left_skill.text = "%s  •  %s" % [str(left_sk.get("hero_name", "")), str(left_sk.get("badge", ""))]
+	var l_itex := _load_hud_tex(str(left_sk.get("icon", "")))
+	if _vs_left_skill_icon != null:
+		_vs_left_skill_icon.texture = l_itex
+		_vs_left_skill_icon.visible = l_itex != null
+	_vs_left_skill.text = "%s  •  %s" % [str(left_sk.get("hero_name", "")), str(left_sk.get("title", "")) if l_itex != null else str(left_sk.get("badge", ""))]
 	_vs_left_skill.add_theme_color_override("font_color", left_sk.get("accent_color", UIPalette.ACCENT_AMBER) as Color)
 	_vs_right_name.text = right_name.to_upper()
-	_vs_right_skill.text = "%s  •  %s" % [str(right_sk.get("hero_name", "")), str(right_sk.get("badge", ""))]
+	var r_itex := _load_hud_tex(str(right_sk.get("icon", "")))
+	if _vs_right_skill_icon != null:
+		_vs_right_skill_icon.texture = r_itex
+		_vs_right_skill_icon.visible = r_itex != null
+	_vs_right_skill.text = "%s  •  %s" % [str(right_sk.get("hero_name", "")), str(right_sk.get("title", "")) if r_itex != null else str(right_sk.get("badge", ""))]
 	_vs_right_skill.add_theme_color_override("font_color", right_sk.get("accent_color", UIPalette.ACCENT_AMBER) as Color)
 	var lp := str(left_sk.get("portrait", ""))
 	if ResourceLoader.exists(lp):

@@ -3,12 +3,8 @@ extends Node3D
 
 const PLAYER_SCENE: PackedScene = preload("res://src/gameplay/player/player_unit.tscn")
 
-const QUICK_EMOTES: Array[String] = [
-	"🔥 ĐỈNH CAO!",
-	"👏 HAY LẮM!",
-	"⚡ NHANH THẾ!",
-	"🤝 GG!",
-]
+const QUICK_EMOTES: Array[String] = HeroSkillDB.QUICK_EMOTES
+const QUICK_EMOTE_ICONS: Array[String] = HeroSkillDB.QUICK_EMOTE_ICONS
 
 const DRILL_NAMES: Array[String] = [
 	"TỰ DO (Phát cầu đều)",
@@ -666,6 +662,41 @@ func _cycle_practice_drill() -> void:
 	AudioManager.play(&"ui_click", -4.0, 1.15)
 
 
+func _emote_icon_for_text(text: String) -> String:
+	var idx := QUICK_EMOTES.find(text)
+	if idx >= 0 and idx < QUICK_EMOTE_ICONS.size():
+		return QUICK_EMOTE_ICONS[idx]
+	var low := text.to_lower()
+	if low.contains("gg"):
+		return QUICK_EMOTE_ICONS[0]
+	if low.contains("đỉnh") or low.contains("🔥"):
+		return QUICK_EMOTE_ICONS[1]
+	if low.contains("hụt") or low.contains("mệt") or low.contains("😅"):
+		return QUICK_EMOTE_ICONS[2]
+	if low.contains("dễ") or low.contains("ez"):
+		return QUICK_EMOTE_ICONS[3]
+	if low.contains("nhanh") or low.contains("tin") or low.contains("⚡") or low.contains("wow"):
+		return QUICK_EMOTE_ICONS[4]
+	if low.contains("hay") or low.contains("👏"):
+		return QUICK_EMOTE_ICONS[5]
+	return QUICK_EMOTE_ICONS[0]
+
+
+func _find_emote_actor(team: int, sender_name: String) -> PlayerUnit:
+	if not online_match and team == _local_team and _human_player != null:
+		return _human_player
+	if online_match and OnlineManager != null:
+		for peer_id in OnlineManager.roster.keys():
+			var info: Dictionary = OnlineManager.roster[peer_id]
+			if str(info.get("name", "")) == sender_name and int(info.get("team", -1)) == team:
+				var r_idx := int(info.get("role", 0))
+				for p: PlayerUnit in _typed_team(team):
+					if p.role_index == r_idx:
+						return p
+	var roster := _typed_team(team)
+	return roster[0] if not roster.is_empty() else null
+
+
 func _send_quick_emote_by_index(idx: int) -> void:
 	if idx < 0 or idx >= QUICK_EMOTES.size():
 		return
@@ -679,7 +710,26 @@ func _send_quick_emote_by_index(idx: int) -> void:
 
 func _on_net_event_quick_emote(team: int, sender_name: String, text: String) -> void:
 	AudioManager.play_emote()
-	hud.show_emote_bubble(sender_name, text, team == _local_team)
+	var icon_path := _emote_icon_for_text(text)
+	hud.show_emote_bubble(sender_name, text, team == _local_team, icon_path)
+	var actor := _find_emote_actor(team, sender_name)
+	if actor != null:
+		actor.show_overhead_emote(icon_path)
+
+
+func _get_court_dust_color() -> Color:
+	var cid := str(court_cfg.get("id", "indoor_maple"))
+	match cid:
+		"beach_sunset":
+			return Color(0.98, 0.85, 0.60, 0.72)
+		"kyoto_sakura":
+			return Color(1.0, 0.82, 0.90, 0.68)
+		"christmas_concert":
+			return Color(0.90, 0.97, 1.0, 0.74)
+		"tokyo_night", "cyber_dome":
+			return Color(0.64, 0.93, 1.0, 0.64)
+		_:
+			return Color(0.95, 0.95, 0.92, 0.62)
 
 
 func _sync_skill_gauges() -> void:
@@ -850,6 +900,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					_send_quick_emote_by_index(3)
 					return
 				KEY_F5:
+					_send_quick_emote_by_index(4)
+					return
+				KEY_F6:
+					_send_quick_emote_by_index(5)
+					return
+				KEY_F7:
 					_cycle_practice_drill()
 					return
 				KEY_V:
@@ -994,7 +1050,7 @@ func _on_jump_smash_launched(player: PlayerUnit, ground_pos: Vector3) -> void:
 	if _is_online_host:
 		OnlineManager.broadcast_event_player_fx(player.player_id, &"jump_smash", ground_pos)
 	SwingVFX.spawn_jump_takeoff(self, ground_pos, Color(1.0, 0.68, 0.16))
-	SwingVFX.spawn_dust_puff(self, ground_pos)
+	SwingVFX.spawn_dust_puff(self, ground_pos, Vector3.ZERO, _get_court_dust_color())
 	AudioManager.play_jump(true)
 	if player == _human_player and _cin_stage == CinStage.NONE:
 		camera_rig.set_smash_focus(true, ground_pos + Vector3(0.0, 1.85, 0.0))
@@ -1005,14 +1061,14 @@ func _on_player_jumped(player: PlayerUnit, ground_pos: Vector3, smash_window: bo
 		OnlineManager.broadcast_event_player_fx(player.player_id, &"jump", ground_pos, Vector3.ZERO, smash_window)
 	var ring_col := Color(1.0, 0.68, 0.16) if smash_window else Color(0.86, 0.94, 1.0)
 	SwingVFX.spawn_jump_takeoff(self, ground_pos, ring_col)
-	SwingVFX.spawn_dust_puff(self, ground_pos)
+	SwingVFX.spawn_dust_puff(self, ground_pos, Vector3.ZERO, _get_court_dust_color())
 	AudioManager.play_jump(smash_window)
 	if player == _human_player and smash_window and _cin_stage == CinStage.NONE:
 		camera_rig.set_smash_focus(true, ground_pos + Vector3(0.0, 1.85, 0.0))
 
 
 func _on_player_landed(player: PlayerUnit, ground_pos: Vector3) -> void:
-	SwingVFX.spawn_dust_puff(self, ground_pos)
+	SwingVFX.spawn_dust_puff(self, ground_pos, Vector3.ZERO, _get_court_dust_color())
 	if player == _human_player and _cin_stage == CinStage.NONE:
 		_slowmo_real_timer = 0.0
 		Engine.time_scale = 1.0
@@ -1020,13 +1076,13 @@ func _on_player_landed(player: PlayerUnit, ground_pos: Vector3) -> void:
 
 
 func _on_player_lunged(_player: PlayerUnit, ground_pos: Vector3, move_dir: Vector3) -> void:
-	SwingVFX.spawn_dust_puff(self, ground_pos, move_dir)
+	SwingVFX.spawn_dust_puff(self, ground_pos, move_dir, _get_court_dust_color())
 
 
 func _on_player_dashed(player: PlayerUnit, ground_pos: Vector3, move_dir: Vector3) -> void:
 	if _is_online_host:
 		OnlineManager.broadcast_event_player_fx(player.player_id, &"dash", ground_pos, move_dir)
-	SwingVFX.spawn_dust_puff(self, ground_pos, move_dir)
+	SwingVFX.spawn_dust_puff(self, ground_pos, move_dir, _get_court_dust_color())
 	SwingVFX.spawn_jump_takeoff(self, ground_pos, Color(0.28, 0.92, 1.0))
 	AudioManager.play_dash()
 	if player == _human_player:
@@ -1073,9 +1129,13 @@ func _on_shuttle_under_net(pos: Vector3) -> void:
 
 
 func _on_shuttle_phantom_braked(pos: Vector3) -> void:
-	var sk := HeroSkillDB.get_skill_by_id(&"phantom_mirage")
-	SwingVFX.spawn_mirage_ring(self, pos, sk["primary_color"] as Color, sk["accent_color"] as Color)
-	AudioManager.play_phantom_brake()
+	if shuttle != null and shuttle.active_skill_id == &"phantom_mirage":
+		var sk := HeroSkillDB.get_skill_by_id(&"phantom_mirage")
+		SwingVFX.spawn_mirage_ring(self, pos, sk["primary_color"] as Color, sk["accent_color"] as Color)
+		AudioManager.play_phantom_brake()
+	else:
+		# Subtle tiny translucent white air swirl when a trick spin-drop bends/drops over the net!
+		SwingVFX.spawn_spin_swirl(self, pos, shuttle.velocity if shuttle != null else Vector3.FORWARD)
 
 
 func _on_shuttle_plasma_flipped(pos: Vector3) -> void:
@@ -1636,22 +1696,28 @@ func _apply_struck_fx_and_rules(
 			_active_hazards.append(SkillDomainVFX.spawn_lava_crater(self, lp, player.team, 5.5))
 			hud.flash_toast("🔥 HỐ NHAM THẠCH RỰC LỬA!", 1.45, acc)
 	else:
+		var is_trick := absf(curve_ax) > 1.0 or phantom_brake_t > 0.0
+		var strike_col := fx_col
+		if is_trick:
+			strike_col = Color(0.76, 0.44, 1.0) if shot_kind == &"smash" else Color(0.24, 0.98, 0.78)
 		var arc_origin := player.global_position + Vector3(0.0, 1.18 if is_jump_smash else 1.04, 0.0)
-		SwingVFX.spawn_racket_arc(self, arc_origin, 0.0 if player.team == 0 else PI, fx_col, is_heavy, player.is_swing_backhand())
-		SwingVFX.spawn_contact(self, contact_pos, new_vel, fx_col, is_heavy, is_jump_smash)
-		AudioManager.play_racket_hit(shot_kind, is_jump_smash, is_perfect and is_local_actor)
+		SwingVFX.spawn_racket_arc(self, arc_origin, 0.0 if player.team == 0 else PI, strike_col, is_heavy, player.is_swing_backhand())
+		SwingVFX.spawn_contact(self, contact_pos, new_vel, strike_col, is_heavy, is_jump_smash)
+		if is_trick:
+			SwingVFX.spawn_spin_swirl(self, contact_pos, new_vel)
+		AudioManager.play_racket_hit(shot_kind, is_jump_smash, (is_perfect or is_trick) and is_local_actor)
 
 		if is_heavy:
 			_hitstop_timer = 0.036 if is_jump_smash else 0.022
 			camera_rig.add_shake(0.18 if is_jump_smash else 0.10, 0.32 if is_jump_smash else 0.14)
 			court.trigger_smash_hype()
 			court.trigger_arena_hype(Color(1.0, 0.45, 0.12), Color(1.0, 0.88, 0.24), 0.42)
-		elif is_perfect and is_local_actor:
+		elif (is_perfect or is_trick) and is_local_actor:
 			camera_rig.add_shake(0.04, 0.06)
 
 		if is_local_actor and shot_tag != "":
 			_perfect_hits += 1
-			var tag_col := Color(1.0, 0.84, 0.20) if is_heavy else Color(0.32, 0.96, 1.0)
+			var tag_col := strike_col if is_trick else (Color(1.0, 0.84, 0.20) if is_heavy else Color(0.32, 0.96, 1.0))
 			hud.flash_timing_tag(shot_tag, tag_col)
 
 	shuttle.global_position = contact_pos
@@ -1771,10 +1837,13 @@ func _finalize_shuttle_grounded(ground_pos: Vector3, hit_net: bool) -> void:
 
 	if was_skill:
 		var sk := HeroSkillDB.get_skill_by_id(prev_skill_id)
-		SwingVFX.spawn_floor_slam(self, ground_pos, sk["primary_color"] as Color)
+		var sk_col := sk["primary_color"] as Color
+		SwingVFX.spawn_floor_slam(self, ground_pos, sk_col)
+		SwingVFX.spawn_court_scorch(self, ground_pos, sk_col)
 		camera_rig.add_shake(0.36, 0.42)
 	elif shuttle.last_shot_kind == &"smash":
 		SwingVFX.spawn_floor_slam(self, ground_pos, Color(1.0, 0.48, 0.12))
+		SwingVFX.spawn_court_scorch(self, ground_pos, Color(1.0, 0.56, 0.18))
 	else:
 		ImpactVFX.spawn(self, ground_pos + Vector3(0.0, 0.08, 0.0), Color(1.0, 0.92, 0.72), false)
 
@@ -1937,6 +2006,8 @@ func _refresh_drama_and_jumbotron(banner_text: String = "", accent_col: Color = 
 	var drama := rules.get_drama_state()
 	var d_kind: StringName = drama["kind"]
 	var d_lbl: String = str(drama["label"])
+	if court != null:
+		court.set_drama_lighting(d_kind)
 	if d_kind != &"none" and d_lbl != "":
 		var d_col := UIPalette.ACCENT_AMBER if d_kind == &"match_point" else (UIPalette.ACCENT_CORAL if d_kind == &"set_point" else UIPalette.ACCENT_CYAN)
 		hud.set_drama_badge(d_lbl, d_col)
@@ -2309,17 +2380,18 @@ func _on_net_event_player_fx(player_id: int, fx_kind: StringName, pos: Vector3, 
 	if _human_player != null and player_id == _human_player.player_id and (fx_kind == &"dash" or fx_kind == &"jump"):
 		return
 	var p: PlayerUnit = _players_by_id.get(player_id, null)
+	var dust_c := _get_court_dust_color()
 	match fx_kind:
 		&"jump_smash":
 			SwingVFX.spawn_jump_takeoff(self, pos, Color(1.0, 0.68, 0.16))
-			SwingVFX.spawn_dust_puff(self, pos)
+			SwingVFX.spawn_dust_puff(self, pos, Vector3.ZERO, dust_c)
 			AudioManager.play_jump(true)
 		&"jump":
 			SwingVFX.spawn_jump_takeoff(self, pos, Color(1.0, 0.68, 0.16) if extra else Color(0.86, 0.94, 1.0))
-			SwingVFX.spawn_dust_puff(self, pos)
+			SwingVFX.spawn_dust_puff(self, pos, Vector3.ZERO, dust_c)
 			AudioManager.play_jump(extra)
 		&"dash":
-			SwingVFX.spawn_dust_puff(self, pos, dir)
+			SwingVFX.spawn_dust_puff(self, pos, dir, dust_c)
 			SwingVFX.spawn_jump_takeoff(self, pos, Color(0.28, 0.92, 1.0))
 			AudioManager.play_dash()
 		&"whiff":

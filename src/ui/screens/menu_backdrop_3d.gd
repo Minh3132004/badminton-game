@@ -59,6 +59,7 @@ func _kickoff_background_preloads() -> void:
 		_req_threaded(str(ocfg.get("preview_texture", "")))
 		var sk := HeroSkillDB.get_skill_for_outfit(oid)
 		var hk := str(sk.get("hero_key", "yuna"))
+		_req_threaded(str(sk.get("icon", "")))
 		_req_threaded("res://assets/textures/face_%s.png" % hk)
 		_req_threaded("res://assets/textures/face_%s_action.png" % hk)
 		_req_threaded("res://assets/textures/jersey_%s.png" % hk)
@@ -67,6 +68,8 @@ func _kickoff_background_preloads() -> void:
 	for rid: String in CatalogDB.racket_order:
 		var rcfg := CatalogDB.get_racket(rid)
 		_req_threaded(str(rcfg.get("preview_texture", "")))
+	for ep: String in HeroSkillDB.QUICK_EMOTE_ICONS:
+		_req_threaded(ep)
 
 
 static func _req_threaded(path: String) -> void:

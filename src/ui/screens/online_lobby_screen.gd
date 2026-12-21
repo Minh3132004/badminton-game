@@ -1022,11 +1022,22 @@ func _make_hero_switcher_box() -> PanelContainer:
 	row.add_child(info)
 	var l_name := UIPalette.make_label("Sunny Yuna", 13, UIPalette.TEXT_PRIMARY, &"extrabold")
 	l_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var l_sk := UIPalette.make_label("⚡ SOLAR METEOR", 11, UIPalette.ACCENT_AMBER, &"bold")
+	var sk_row := HBoxContainer.new()
+	sk_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	sk_row.add_theme_constant_override("separation", 5)
+	var l_ico := TextureRect.new()
+	l_ico.custom_minimum_size = Vector2(18.0, 18.0)
+	l_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	l_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	l_ico.visible = false
+	var l_sk := UIPalette.make_label("SOLAR METEOR", 11, UIPalette.ACCENT_AMBER, &"bold")
 	l_sk.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sk_row.add_child(l_ico)
+	sk_row.add_child(l_sk)
 	info.add_child(l_name)
-	info.add_child(l_sk)
+	info.add_child(sk_row)
 	l_name.add_to_group("online_hero_name")
+	l_ico.add_to_group("online_hero_skill_icon")
 	l_sk.add_to_group("online_hero_skill")
 
 	var next_b := UIPalette.make_button("▶", &"glass", Vector2(36.0, 32.0), 13)
@@ -1089,12 +1100,18 @@ func _refresh_hero_preview() -> void:
 	var oid := ProfileStore.get_equipped_outfit_id()
 	var sk := HeroSkillDB.get_skill_for_outfit(oid)
 	var h_txt := str(sk["hero_name"])
+	var ipath := str(sk.get("icon", ""))
+	var itex: Texture2D = load(ipath) as Texture2D if (ipath != "" and ResourceLoader.exists(ipath)) else null
 	for n in get_tree().get_nodes_in_group("online_hero_name"):
 		if n is Label:
 			(n as Label).text = h_txt
+	for n in get_tree().get_nodes_in_group("online_hero_skill_icon"):
+		if n is TextureRect:
+			(n as TextureRect).texture = itex
+			(n as TextureRect).visible = itex != null
 	for n in get_tree().get_nodes_in_group("online_hero_skill"):
 		if n is Label:
-			(n as Label).text = str(sk["badge"])
+			(n as Label).text = str(sk.get("title", "")) if itex != null else str(sk["badge"])
 			(n as Label).add_theme_color_override("font_color", sk["accent_color"] as Color)
 	if _backdrop != null:
 		_backdrop.refresh_loadout()

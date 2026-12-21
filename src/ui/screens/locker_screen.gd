@@ -9,6 +9,7 @@ var _coins_lbl: Label
 var _grid: GridContainer
 var _tab_buttons: Dictionary = {}
 var _hero_info_panel: PanelContainer
+var _hero_info_icon: TextureRect
 var _hero_info_title: Label
 var _hero_info_desc: Label
 var _rendered_tab: String = ""
@@ -85,10 +86,20 @@ func _build_layout() -> void:
 	hp_pad.add_theme_constant_override("margin_top", 10)
 	hp_pad.add_theme_constant_override("margin_bottom", 10)
 	_hero_info_panel.add_child(hp_pad)
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 10)
+	hp_pad.add_child(hp_row)
+	_hero_info_icon = TextureRect.new()
+	_hero_info_icon.custom_minimum_size = Vector2(36.0, 36.0)
+	_hero_info_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hero_info_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_hero_info_icon.visible = false
+	hp_row.add_child(_hero_info_icon)
 	var hp_v := VBoxContainer.new()
-	hp_v.add_theme_constant_override("separation", 4)
-	hp_pad.add_child(hp_v)
-	_hero_info_title = UIPalette.make_label("Sunny Yuna  •  🔥 SOLAR METEOR", 13, UIPalette.ACCENT_GOLD, &"extrabold")
+	hp_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp_v.add_theme_constant_override("separation", 3)
+	hp_row.add_child(hp_v)
+	_hero_info_title = UIPalette.make_label("Sunny Yuna  •  SOLAR METEOR", 13, UIPalette.ACCENT_GOLD, &"extrabold")
 	_hero_info_desc = UIPalette.make_label("", 11, UIPalette.TEXT_MUTED, &"medium")
 	_hero_info_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hp_v.add_child(_hero_info_title)
@@ -167,7 +178,11 @@ func _refresh() -> void:
 		_hero_info_panel.visible = _active_tab == "outfits"
 		if _hero_info_panel.visible:
 			var sk_eq := HeroSkillDB.get_skill_for_outfit(ProfileStore.get_equipped_outfit_id())
-			_hero_info_title.text = "%s  •  %s" % [str(sk_eq["hero_name"]), str(sk_eq["badge"])]
+			var sk_tex := _load_preview_tex(str(sk_eq.get("icon", "")))
+			if _hero_info_icon != null:
+				_hero_info_icon.texture = sk_tex
+				_hero_info_icon.visible = sk_tex != null
+			_hero_info_title.text = "%s  •  %s" % [str(sk_eq["hero_name"]), str(sk_eq.get("title", "")) if sk_tex != null else str(sk_eq["badge"])]
 			_hero_info_title.add_theme_color_override("font_color", sk_eq["accent_color"] as Color)
 			_hero_info_desc.text = str(sk_eq.get("short_desc", ""))
 
@@ -269,9 +284,21 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 
 	if _active_tab == "outfits":
 		var sk := HeroSkillDB.get_skill_for_outfit(item_id)
-		var sk_lbl := UIPalette.make_label(str(sk["badge"]), 11, sk["accent_color"] as Color, &"extrabold")
+		var sk_row := HBoxContainer.new()
+		sk_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		sk_row.add_theme_constant_override("separation", 5)
+		var sk_tex := _load_preview_tex(str(sk.get("icon", "")))
+		if sk_tex != null:
+			var sk_ico := TextureRect.new()
+			sk_ico.custom_minimum_size = Vector2(18.0, 18.0)
+			sk_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			sk_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			sk_ico.texture = sk_tex
+			sk_row.add_child(sk_ico)
+		var sk_lbl := UIPalette.make_label(str(sk.get("title", "")) if sk_tex != null else str(sk["badge"]), 11, sk["accent_color"] as Color, &"extrabold")
 		sk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vbox.add_child(sk_lbl)
+		sk_row.add_child(sk_lbl)
+		vbox.add_child(sk_row)
 	else:
 		var r_lbl := UIPalette.make_label(rarity, 10, rarity_col, &"extrabold")
 		r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

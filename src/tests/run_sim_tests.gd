@@ -701,6 +701,40 @@ func _run_all_tests() -> void:
 								_assert(rs.last_point_winner == srv_team and rs.last_point_reason == "ACE +1" and not hn, "Serve 100%% LEGAL ACE (mode=%s T%d par=%d aim=%s kind=%s -> reason=%s land=(%.2f, %.2f) net=%s)" % [String(mode_obj.mode_id), srv_team, score_parity, str(has_aim), String(shot_k), rs.last_point_reason, gp.x, gp.z, str(hn)])
 								serve_cases += 1
 
+	# 8. Nano Banana Skill Icons (10) + Chibi Emote Stickers (6) + Trick Shots + Court Scorch + Overhead Emote checks
+	for oid: String in HeroSkillDB.HERO_ORDER:
+		var sk_ic := HeroSkillDB.get_skill_for_outfit(oid)
+		var ip := str(sk_ic.get("icon", ""))
+		_assert(ip != "" and ResourceLoader.exists(ip), "Hero %s Nano Banana skill icon exists: %s" % [oid, ip])
+		_assert(sk_ic.has("celebration_style"), "Hero %s has 3D celebration_style" % oid)
+	for ep: String in HeroSkillDB.QUICK_EMOTE_ICONS:
+		_assert(ResourceLoader.exists(ep), "Nano Banana Chibi Emote sticker exists: %s" % ep)
+	# Verify all 4 Trick Shot trajectories (Air Feint Drop, Net Spin Drop, Backhand Whip Slice, Flick Lob) stay in-bounds & net-clean!
+	var trick_cases := [
+		{"name": "Air Feint Drop", "start": Vector3(0.4, 2.35, 3.4), "tgt": Vector2(-1.6, -1.75), "tf": 0.76, "drag": 0.88, "cax": -7.2, "pbt": 0.76 * 0.60, "pbd": 1.60, "nm": 0.14},
+		{"name": "Net Spin Drop", "start": Vector3(-1.0, 1.95, 2.8), "tgt": Vector2(1.5, -1.65), "tf": 0.86, "drag": 0.90, "cax": 6.2, "pbt": 0.86 * 0.62, "pbd": 1.50, "nm": 0.14},
+		{"name": "Backhand Whip Slice", "start": Vector3(-1.3, 2.15, 3.9), "tgt": Vector2(1.75, -4.4), "tf": 0.56, "drag": 0.80, "cax": 6.5, "pbt": -1.0, "pbd": 1.0, "nm": 0.12},
+		{"name": "Flick Lob", "start": Vector3(0.9, 1.65, 2.5), "tgt": Vector2(-1.65, -5.8), "tf": 0.98, "drag": 0.86, "cax": -4.6, "pbt": -1.0, "pbd": 1.0, "nm": 0.22},
+	]
+	for tc: Dictionary in trick_cases:
+		var ts_s := ShuttleSolver.solve_guaranteed_skill_velocity(
+			tc["start"] as Vector3, tc["tgt"] as Vector2, float(tc["tf"]), physics, singles,
+			float(tc["drag"]), float(tc["cax"]), float(tc["pbt"]), float(tc["pbd"]), -1.0, -1.0, 1.0, float(tc["nm"]), false
+		)
+		var tp_p := ShuttleSolver.predict_landing(
+			tc["start"] as Vector3, ts_s["vel"] as Vector3, singles, physics,
+			float(tc["drag"]), null, float(tc["cax"]), float(ts_s["phantom_brake_time"]), float(tc["pbd"])
+		)
+		var tpos: Vector3 = tp_p["pos"]
+		_assert(not bool(tp_p["hit_net"]) and bool(tp_p["in_bounds"]) and tpos.z < -0.5, "Trick Shot '%s' clears net & lands in-bounds (land=(%.2f, %.2f))" % [str(tc["name"]), tpos.x, tpos.z])
+	u_test.show_overhead_emote(HeroSkillDB.QUICK_EMOTE_ICONS[0])
+	var scorch_host := Node3D.new()
+	root.add_child(scorch_host)
+	SwingVFX.spawn_court_scorch(scorch_host, Vector3(0.0, 0.0, -2.5), Color(1.0, 0.56, 0.18))
+	SwingVFX.spawn_spin_swirl(scorch_host, Vector3(0.0, 1.8, -0.4), Vector3(1.2, -1.0, -6.0))
+	SwingVFX.spawn_dust_puff(scorch_host, Vector3(0.0, 0.0, 2.0), Vector3.ZERO, Color(0.98, 0.85, 0.60, 0.72))
+	scorch_host.queue_free()
+
 	u_test.queue_free()
 	sh_test.queue_free()
 	print("[BadmintonSimTests] Deep Physics Matrix Verified: %d skill casts + %d live serves!" % [skill_pass_count, serve_cases])

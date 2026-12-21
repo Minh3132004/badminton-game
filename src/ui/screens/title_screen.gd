@@ -20,6 +20,7 @@ var _arena_pill_btn: Button
 var _season_tag: Label
 var _hero_portrait: TextureRect
 var _hero_name_lbl: Label
+var _hero_skill_icon: TextureRect
 var _hero_skill_lbl: Label
 var _diff_buttons: Dictionary = {}
 var _pts_buttons: Dictionary = {}
@@ -228,9 +229,18 @@ func _build_layout() -> void:
 	h_info.add_theme_constant_override("separation", 2)
 	hb_row.add_child(h_info)
 	_hero_name_lbl = UIPalette.make_label("Sunny Yuna", 15, UIPalette.TEXT_PRIMARY, &"extrabold")
-	_hero_skill_lbl = UIPalette.make_label("🔥 SOLAR METEOR", 11, UIPalette.ACCENT_GOLD, &"extrabold")
+	var h_sk_row := HBoxContainer.new()
+	h_sk_row.add_theme_constant_override("separation", 5)
+	_hero_skill_icon = TextureRect.new()
+	_hero_skill_icon.custom_minimum_size = Vector2(18.0, 18.0)
+	_hero_skill_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hero_skill_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_hero_skill_icon.visible = false
+	_hero_skill_lbl = UIPalette.make_label("SOLAR METEOR", 11, UIPalette.ACCENT_GOLD, &"extrabold")
+	h_sk_row.add_child(_hero_skill_icon)
+	h_sk_row.add_child(_hero_skill_lbl)
 	h_info.add_child(_hero_name_lbl)
-	h_info.add_child(_hero_skill_lbl)
+	h_info.add_child(h_sk_row)
 
 	var next_h := UIPalette.make_button("▶", &"glass", Vector2(34.0, 42.0), 13)
 	next_h.pressed.connect(func() -> void: _cycle_hero(1))
@@ -864,8 +874,12 @@ func _refresh_header() -> void:
 			_avatar_tex.texture = ptex
 	if _hero_name_lbl != null:
 		_hero_name_lbl.text = str(sk["hero_name"])
+	var sk_tex := _load_tex_cached(str(sk.get("icon", "")))
+	if _hero_skill_icon != null:
+		_hero_skill_icon.texture = sk_tex
+		_hero_skill_icon.visible = sk_tex != null
 	if _hero_skill_lbl != null:
-		_hero_skill_lbl.text = str(sk["badge"])
+		_hero_skill_lbl.text = str(sk.get("title", "SOLAR METEOR")) if sk_tex != null else str(sk["badge"])
 		_hero_skill_lbl.add_theme_color_override("font_color", sk["accent_color"] as Color)
 	var cid := ProfileStore.get_equipped_court_id()
 	var is_xmas := cid == "christmas_concert"

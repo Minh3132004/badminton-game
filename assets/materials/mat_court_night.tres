@@ -4,6 +4,7 @@
 
 [resource]
 albedo_texture = ExtResource("1_tex")
-roughness = 0.34
-metallic = 0.12
+roughness = 0.26
+metallic = 0.16
+metallic_specular = 0.68
 uv1_scale = Vector3(4, 7, 1)
