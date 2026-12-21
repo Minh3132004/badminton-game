@@ -50,7 +50,7 @@ PORTAL_STATIC_DIR = _SERVER_DIR / "static"
 RELEASES_BASE_URL = os.getenv("BADMINTON_RELEASES_BASE_URL", "").strip().rstrip("/")
 ADMIN_KEY = os.getenv("BADMINTON_ADMIN_KEY", "").strip()
 ADMIN_USERNAME = os.getenv("BADMINTON_ADMIN_USERNAME", "").strip().lower()
-REQUIRE_LOGIN = os.getenv("BADMINTON_REQUIRE_LOGIN", "0").strip() in ("1", "true", "yes")
+REQUIRE_LOGIN = os.getenv("BADMINTON_REQUIRE_LOGIN", "1").strip() in ("1", "true", "yes")
 MATCH_REPORT_COOLDOWN_SEC = float(os.getenv("BADMINTON_MATCH_COOLDOWN_SEC", "12.0"))
 MAX_ROOMS = 200
 MAX_PEERS = 2000
@@ -811,7 +811,7 @@ class RelayHub:
             await self.safe_send_json(peer, rooms_payload)
             return
 
-        if msg_type in ("create_room", "join_room", "quickmatch") and REQUIRE_LOGIN and not peer.is_authenticated:
+        if msg_type in ("create_room", "join_room", "quickmatch", "ready", "start_match", "switch_team", "chat") and REQUIRE_LOGIN and not peer.is_authenticated:
             await self.safe_send_json(peer, {"t": "error", "msg": "Vui lòng ĐĂNG NHẬP tài khoản để tham gia đấu Online!"})
             return
 

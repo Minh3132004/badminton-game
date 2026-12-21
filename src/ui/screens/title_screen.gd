@@ -14,6 +14,7 @@ var _player_lbl: Label
 var _coins_lbl: Label
 var _auth_btn: Button
 var _auth_modal: AuthModal
+var _pending_open_online: bool = false
 var _arena_pill_btn: Button
 var _season_tag: Label
 var _hero_portrait: TextureRect
@@ -319,6 +320,12 @@ func _build_layout() -> void:
 	var pvp_btn := _make_dock_tile("ONLINE", "Đấu PvP", UIPalette.ACCENT_CYAN, false)
 	pvp_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
+		if not ProfileStore.is_logged_in:
+			_pending_open_online = true
+			if _auth_modal != null:
+				_auth_modal.open_modal("login", "Vui lòng đăng nhập tài khoản để Đấu Online! (Đấu với máy & Tập luyện chơi tự do không cần đăng nhập)")
+			_show_notice("🔒 Cần đăng nhập tài khoản để tham gia Đấu Online!")
+			return
 		GameBus.request_open_online_lobby.emit()
 	)
 	dock.add_child(pvp_btn)
@@ -354,6 +361,14 @@ func _build_layout() -> void:
 	add_child(_settings_modal)
 
 	_auth_modal = AuthModal.new()
+	_auth_modal.auth_succeeded.connect(func() -> void:
+		if _pending_open_online:
+			_pending_open_online = false
+			GameBus.request_open_online_lobby.emit()
+	)
+	_auth_modal.closed.connect(func() -> void:
+		_pending_open_online = false
+	)
 	add_child(_auth_modal)
 
 	# Quiet bottom-right build tag (lets players confirm both PCs are on the same latest build)

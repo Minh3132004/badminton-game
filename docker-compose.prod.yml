@@ -14,7 +14,7 @@ services:
       BADMINTON_AUTH_SECRET: ${BADMINTON_AUTH_SECRET:-}
       BADMINTON_ADMIN_KEY: ${BADMINTON_ADMIN_KEY:-}
       BADMINTON_ADMIN_USERNAME: ${BADMINTON_ADMIN_USERNAME:-}
-      BADMINTON_REQUIRE_LOGIN: ${BADMINTON_REQUIRE_LOGIN:-0}
+      BADMINTON_REQUIRE_LOGIN: ${BADMINTON_REQUIRE_LOGIN:-1}
     ports:
       # Bind localhost-only so public Internet MUST go through Caddy TLS (still supports local healthcheck & cloudflared)
       - "127.0.0.1:8765:8080"

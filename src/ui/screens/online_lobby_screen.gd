@@ -151,9 +151,12 @@ func _connect_signals() -> void:
 	OnlineManager.lan_rooms_updated.connect(_refresh_lan_list)
 	OnlineManager.match_launch_received.connect(_on_match_launch)
 	OnlineManager.ping_updated.connect(_on_ping_updated)
+	ProfileStore.auth_state_changed.connect(_on_auth_state_changed)
 
 
 func _disconnect_signals() -> void:
+	if ProfileStore.auth_state_changed.is_connected(_on_auth_state_changed):
+		ProfileStore.auth_state_changed.disconnect(_on_auth_state_changed)
 	if OnlineManager.connection_state_changed.is_connected(_on_conn_state):
 		OnlineManager.connection_state_changed.disconnect(_on_conn_state)
 	if OnlineManager.cloud_status_changed.is_connected(_on_cloud_status):
@@ -323,6 +326,16 @@ func _build_layout() -> void:
 	add_child(_auth_modal)
 
 
+func _on_auth_state_changed(logged_in: bool, _uname: String) -> void:
+	_refresh_auth_btn()
+	if not logged_in and OnlineManager.transport == OnlineManager.Transport.CLOUD_WS:
+		if OnlineManager.is_quickmatching:
+			OnlineManager.cloud_cancel_quickmatch()
+		if OnlineManager.is_in_room():
+			OnlineManager.leave_room()
+		_refresh_view_mode()
+
+
 func _refresh_auth_btn() -> void:
 	if _auth_btn == null:
 		return
@@ -425,6 +438,8 @@ func _build_cloud_view() -> void:
 	_qm_1v1_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_qm_1v1_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
+		if not _require_online_login():
+			return
 		_qm_elapsed = 0.0
 		OnlineManager.cloud_quickmatch("1v1")
 	)
@@ -434,6 +449,8 @@ func _build_cloud_view() -> void:
 	_qm_2v2_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_qm_2v2_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
+		if not _require_online_login():
+			return
 		_qm_elapsed = 0.0
 		OnlineManager.cloud_quickmatch("2v2")
 	)
@@ -443,6 +460,8 @@ func _build_cloud_view() -> void:
 	_qm_coop_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_qm_coop_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
+		if not _require_online_login():
+			return
 		_qm_elapsed = 0.0
 		OnlineManager.cloud_quickmatch("2v2_coop", AI_DIFFS[_c_ai_idx])
 	)
@@ -1033,14 +1052,29 @@ func _on_cloud_connect_pressed() -> void:
 	OnlineManager.connect_cloud(_cloud_url_edit.text, true, true)
 
 
+func _require_online_login() -> bool:
+	if ProfileStore.is_logged_in:
+		return true
+	if _status_lbl != null:
+		_status_lbl.text = "🔒 Vui lòng ĐĂNG NHẬP tài khoản để tham gia Đấu Online!"
+		_status_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_AMBER)
+	if _auth_modal != null:
+		_auth_modal.open_modal("login", "Bắt buộc đăng nhập tài khoản để tạo phòng, vào phòng hoặc ghép trận Online!")
+	return false
+
+
 func _on_cloud_create_pressed() -> void:
 	GameBus.ui_clicked.emit()
+	if not _require_online_login():
+		return
 	var cid := CatalogDB.court_order[clampi(_c_court_idx, 0, maxi(0, CatalogDB.court_order.size() - 1))] if not CatalogDB.court_order.is_empty() else "indoor_maple"
 	OnlineManager.cloud_create_room(_c_name_edit.text, MODES[_c_mode_idx], cid, POINTS[_c_pts_idx], _c_public, AI_DIFFS[_c_ai_idx])
 
 
 func _on_cloud_join_code_pressed() -> void:
 	GameBus.ui_clicked.emit()
+	if not _require_online_login():
+		return
 	OnlineManager.cloud_join_room(_c_code_edit.text)
 
 
@@ -1150,6 +1184,8 @@ func _refresh_cloud_rooms(rooms: Array, _online_count: int) -> void:
 		var jb := UIPalette.make_button("VÀO PHÒNG", &"mint", Vector2(108.0, 34.0), 12)
 		jb.pressed.connect(func() -> void:
 			GameBus.ui_clicked.emit()
+			if not _require_online_login():
+				return
 			OnlineManager.cloud_join_room(rcode)
 		)
 		h.add_child(jb)

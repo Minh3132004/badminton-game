@@ -30,6 +30,7 @@ var _new_pw_edit: LineEdit
 var _acc_msg_lbl: Label
 
 var _mode: String = "login" # "login" | "register"
+var _custom_hint: String = ""
 var _busy: bool = false
 
 
@@ -41,9 +42,10 @@ func _ready() -> void:
 	_refresh_view()
 
 
-func open_modal(initial_tab: String = "login") -> void:
+func open_modal(initial_tab: String = "login", custom_hint: String = "") -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_mode = initial_tab if initial_tab in ["login", "register"] else "login"
+	_custom_hint = custom_hint
 	_set_error("")
 	_set_acc_msg("", UIPalette.ACCENT_MINT)
 	if _pw_box != null:
@@ -309,11 +311,16 @@ func _refresh_view() -> void:
 		_acc_name_edit.text = str(pdata.get("display_name", ""))
 	else:
 		_title_lbl.text = "ĐĂNG NHẬP" if _mode == "login" else "TẠO TÀI KHOẢN MỚI"
-		_sub_lbl.text = (
-			"Đăng nhập để tiếp tục tài khoản & bảng xếp hạng của bạn."
-			if _mode == "login"
-			else "Đăng ký sẽ tự động giữ nguyên Xu, cấp độ & tủ đồ hiện tại trên máy!"
-		)
+		if _custom_hint != "":
+			_sub_lbl.text = _custom_hint
+			_sub_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD)
+		else:
+			_sub_lbl.text = (
+				"Đăng nhập để tiếp tục tài khoản & bảng xếp hạng của bạn."
+				if _mode == "login"
+				else "Đăng ký sẽ tự động giữ nguyên Xu, cấp độ & tủ đồ hiện tại trên máy!"
+			)
+			_sub_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
 		UIPalette.apply_toggle_style(_tab_login_btn, _mode == "login", UIPalette.ACCENT_CYAN)
 		UIPalette.apply_toggle_style(_tab_reg_btn, _mode == "register", UIPalette.ACCENT_MINT)
 		_name_row.visible = _mode == "register"
