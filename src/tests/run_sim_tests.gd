@@ -709,12 +709,14 @@ func _run_all_tests() -> void:
 		_assert(sk_ic.has("celebration_style"), "Hero %s has 3D celebration_style" % oid)
 	for ep: String in HeroSkillDB.QUICK_EMOTE_ICONS:
 		_assert(ResourceLoader.exists(ep), "Nano Banana Chibi Emote sticker exists: %s" % ep)
-	# Verify all 4 Trick Shot trajectories (Air Feint Drop, Net Spin Drop, Backhand Whip Slice, Flick Lob) stay in-bounds & net-clean!
+	# Verify all 4 upgraded Trick Shot trajectories (fast Air Feint Drop, ultra-tight Net Spin Drop, Backhand Whip Drive, fast Flick Lob) stay in-bounds & net-clean!
 	var trick_cases := [
-		{"name": "Air Feint Drop", "start": Vector3(0.4, 2.35, 3.4), "tgt": Vector2(-1.6, -1.75), "tf": 0.76, "drag": 0.88, "cax": -7.2, "pbt": 0.76 * 0.60, "pbd": 1.60, "nm": 0.14},
-		{"name": "Net Spin Drop", "start": Vector3(-1.0, 1.95, 2.8), "tgt": Vector2(1.5, -1.65), "tf": 0.86, "drag": 0.90, "cax": 6.2, "pbt": 0.86 * 0.62, "pbd": 1.50, "nm": 0.14},
-		{"name": "Backhand Whip Slice", "start": Vector3(-1.3, 2.15, 3.9), "tgt": Vector2(1.75, -4.4), "tf": 0.56, "drag": 0.80, "cax": 6.5, "pbt": -1.0, "pbd": 1.0, "nm": 0.12},
-		{"name": "Flick Lob", "start": Vector3(0.9, 1.65, 2.5), "tgt": Vector2(-1.65, -5.8), "tf": 0.98, "drag": 0.86, "cax": -4.6, "pbt": -1.0, "pbd": 1.0, "nm": 0.22},
+		{"name": "Air Feint Drop (Back)", "start": Vector3(0.4, 2.45, 4.2), "tgt": Vector2(-1.85, -1.75), "tf": 0.58, "drag": 0.78, "cax": -11.5, "pbt": 0.58 * 0.58, "pbd": 2.20, "nm": 0.13},
+		{"name": "Air Feint Drop (Mid)", "start": Vector3(-0.9, 2.30, 3.0), "tgt": Vector2(1.70, -1.55), "tf": 0.58, "drag": 0.78, "cax": 11.5, "pbt": 0.58 * 0.58, "pbd": 2.20, "nm": 0.13},
+		{"name": "Net Spin Drop (Tight)", "start": Vector3(-1.0, 1.95, 2.6), "tgt": Vector2(1.50, -1.12), "tf": 0.90, "drag": 0.92, "cax": 10.5, "pbt": 0.90 * 0.62, "pbd": 1.90, "nm": 0.10},
+		{"name": "Net Spin Drop (Low)", "start": Vector3(1.1, 1.25, 2.4), "tgt": Vector2(-1.45, -1.20), "tf": 0.98, "drag": 0.92, "cax": -10.5, "pbt": 0.98 * 0.62, "pbd": 1.90, "nm": 0.10},
+		{"name": "Backhand Whip Drive", "start": Vector3(-1.4, 1.85, 3.9), "tgt": Vector2(1.85, -4.6), "tf": 0.58, "drag": 0.80, "cax": 11.5, "pbt": -1.0, "pbd": 1.0, "nm": 0.13},
+		{"name": "Flick Lob", "start": Vector3(0.9, 1.65, 2.5), "tgt": Vector2(-1.75, -5.8), "tf": 0.86, "drag": 0.84, "cax": -8.5, "pbt": -1.0, "pbd": 1.0, "nm": 0.24},
 	]
 	for tc: Dictionary in trick_cases:
 		var ts_s := ShuttleSolver.solve_guaranteed_skill_velocity(

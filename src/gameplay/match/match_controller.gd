@@ -1699,7 +1699,14 @@ func _apply_struck_fx_and_rules(
 		var is_trick := absf(curve_ax) > 1.0 or phantom_brake_t > 0.0
 		var strike_col := fx_col
 		if is_trick:
-			strike_col = Color(0.76, 0.44, 1.0) if shot_kind == &"smash" else Color(0.24, 0.98, 0.78)
+			if shot_kind == &"drop" and phantom_brake_t >= 0.0 and absf(curve_ax) >= 11.0:
+				strike_col = Color(1.0, 0.78, 0.22) # GIẢ ĐẬP BỎ NHỎ! (Golden-amber smash glint)
+			elif shot_kind == &"smash" or shot_kind == &"drive":
+				strike_col = Color(0.74, 0.44, 1.0) # TRÁI TAY CHÉM CHÉO! (Electric violet)
+			elif shot_kind == &"clear":
+				strike_col = Color(0.22, 0.90, 1.0) # VẨY CẦU ĐÁNH LỪA! (Sky cyan)
+			else:
+				strike_col = Color(0.20, 0.98, 0.80) # BỎ NHỎ XOÁY! (Aqua mint)
 		var arc_origin := player.global_position + Vector3(0.0, 1.18 if is_jump_smash else 1.04, 0.0)
 		SwingVFX.spawn_racket_arc(self, arc_origin, 0.0 if player.team == 0 else PI, strike_col, is_heavy, player.is_swing_backhand())
 		SwingVFX.spawn_contact(self, contact_pos, new_vel, strike_col, is_heavy, is_jump_smash)

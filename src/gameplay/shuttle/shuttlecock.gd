@@ -368,26 +368,61 @@ func _configure_vector_trail_material() -> void:
 		hdr = 2.10
 		chev = 0.78
 	elif last_shot_kind == &"drop":
-		outer = Color(0.16, 0.92, 0.70, 0.86)
-		core = Color(0.88, 1.0, 0.96, 1.0)
-		ink_amt = 0.46
-		flow = 6.5
-		hdr = 1.25
-		chev = 0.40
+		if phantom_brake_time >= 0.0 and absf(curve_accel_x) >= 11.0:
+			# Air Feint Drop: deceptive golden-amber smash glint shifting into crisp drop ribbon!
+			outer = Color(1.0, 0.72, 0.16, 0.92)
+			core = Color(0.90, 1.0, 0.88, 1.0)
+			ink_amt = 0.36
+			flow = 12.5
+			hdr = 1.65
+			chev = 0.62
+		elif absf(curve_accel_x) >= 7.0:
+			# Tight Tumbling Net Spin Drop: bright aqua-mint curving ribbon
+			outer = Color(0.14, 0.98, 0.84, 0.90)
+			core = Color(0.92, 1.0, 0.98, 1.0)
+			ink_amt = 0.40
+			flow = 9.0
+			hdr = 1.40
+			chev = 0.48
+		else:
+			outer = Color(0.16, 0.92, 0.70, 0.86)
+			core = Color(0.88, 1.0, 0.96, 1.0)
+			ink_amt = 0.46
+			flow = 6.5
+			hdr = 1.25
+			chev = 0.40
 	elif last_shot_kind == &"drive":
-		outer = Color(0.18, 0.74, 1.0, 0.90)
-		core = Color(0.92, 0.98, 1.0, 1.0)
-		ink_amt = 0.38
-		flow = 12.0
-		hdr = 1.65
-		chev = 0.65
+		if absf(curve_accel_x) >= 7.0:
+			# Backhand Cross-Court Whip Slice: crisp electric-violet curving ribbon
+			outer = Color(0.68, 0.36, 1.0, 0.94)
+			core = Color(0.96, 0.92, 1.0, 1.0)
+			ink_amt = 0.34
+			flow = 14.5
+			hdr = 1.80
+			chev = 0.72
+		else:
+			outer = Color(0.18, 0.74, 1.0, 0.90)
+			core = Color(0.92, 0.98, 1.0, 1.0)
+			ink_amt = 0.38
+			flow = 12.0
+			hdr = 1.65
+			chev = 0.65
 	else:
-		outer = Color(0.84, 0.95, 1.0, 0.84).lerp(_trail_color, 0.42)
-		core = Color(1.0, 1.0, 1.0, 1.0)
-		ink_amt = 0.48
-		flow = 8.0
-		hdr = 1.28
-		chev = 0.48
+		if absf(curve_accel_x) >= 6.0:
+			# Deceptive Attacking Flick Lob: fast crisp sky-cyan ribbon
+			outer = Color(0.16, 0.88, 1.0, 0.90)
+			core = Color(0.94, 0.99, 1.0, 1.0)
+			ink_amt = 0.38
+			flow = 12.5
+			hdr = 1.50
+			chev = 0.58
+		else:
+			outer = Color(0.84, 0.95, 1.0, 0.84).lerp(_trail_color, 0.42)
+			core = Color(1.0, 1.0, 1.0, 1.0)
+			ink_amt = 0.48
+			flow = 8.0
+			hdr = 1.28
+			chev = 0.48
 
 	_trail_mat.set_shader_parameter("outer_color", outer)
 	_trail_mat.set_shader_parameter("core_color", core)

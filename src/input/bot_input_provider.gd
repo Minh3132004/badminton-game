@@ -26,10 +26,32 @@ func _speed_cap() -> float:
 
 func _react_delay_for(shuttle: Shuttlecock) -> float:
 	var base := 0.30 if difficulty == "easy" else (0.09 if difficulty == "pro" else 0.18)
-	# Realistic human-like reaction delay against Hero Ultimate Skills so well-aimed Ultimates feel rewarding!
-	if shuttle != null and shuttle.active_skill_id != &"":
-		base += 0.28 if difficulty == "easy" else (0.12 if difficulty == "pro" else 0.20)
+	if shuttle != null:
+		# Realistic human-like reaction delay against Hero Ultimate Skills so well-aimed Ultimates feel rewarding!
+		if shuttle.active_skill_id != &"":
+			base += 0.28 if difficulty == "easy" else (0.12 if difficulty == "pro" else 0.20)
+		elif shuttle.phantom_brake_time >= 0.0 and shuttle.last_shot_kind == &"drop":
+			# Deceptive Air Feint / Spin Drop fools AI momentum (faster Air Feint looks like a Smash -> extra fake-out hesitation!)
+			var feint_extra := 0.20 if difficulty == "easy" else (0.08 if difficulty == "pro" else 0.14)
+			if absf(shuttle.curve_accel_x) >= 11.0:
+				feint_extra += 0.06 if difficulty == "easy" else (0.03 if difficulty == "pro" else 0.05)
+			base += feint_extra
+		elif absf(shuttle.curve_accel_x) >= 7.0:
+			# Sharp curving Backhand Whip Slice / Attacking Flick Lob adds brief curve-read delay
+			base += 0.14 if difficulty == "easy" else (0.05 if difficulty == "pro" else 0.10)
 	return base
+
+
+func _get_defend_stance(me: PlayerUnit, home_pos: Vector3, opponents: Array, mode: MatchModeData) -> Vector3:
+	# Authentic badminton defense: when an opponent jumps high for a Jump Smash, AI steps back toward baseline to brace —
+	# making mid-air GIẢ ĐẬP BỎ NHỎ (Air Feint Drop) genuinely wrong-foot the AI!
+	for opp_v in opponents:
+		var opp := opp_v as PlayerUnit
+		if opp != null and (not opp.is_grounded) and opp.global_position.y >= 0.28:
+			var back_sign := 1.0 if me.team == 0 else -1.0
+			var back_z := clampf(home_pos.z + back_sign * 1.20, -(mode.court_half_length - 0.55), mode.court_half_length - 0.55)
+			return Vector3(home_pos.x, 0.0, back_z)
+	return home_pos
 
 
 func sample(dt: float, ctx: Dictionary) -> InputFrame:
@@ -63,6 +85,7 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		_move_to(frame, me.global_position, home_pos, 0.28, _speed_cap())
 		return frame
 
+	var defend_pos := _get_defend_stance(me, home_pos, opponents, mode)
 	# Trigger brief human-like reaction window whenever the opposing team strikes!
 	if rules.last_hitter_team != _last_seen_hitter:
 		_last_seen_hitter = rules.last_hitter_team
@@ -70,7 +93,7 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 			_react_timer = _react_delay_for(shuttle)
 	if _react_timer > 0.0:
 		_react_timer = maxf(0.0, _react_timer - dt)
-		_move_to(frame, me.global_position, home_pos, 0.35, 0.45)
+		_move_to(frame, me.global_position, defend_pos, 0.35, 0.48)
 		return frame
 
 	var land := shuttle.predicted_landing
@@ -90,7 +113,7 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 			_move_to(frame, me.global_position, home_pos, 0.32, _speed_cap())
 			return frame
 	elif not coming_to_me or not _is_best_chaser(me, teammates, land):
-		_move_to(frame, me.global_position, home_pos, 0.32, _speed_cap())
+		_move_to(frame, me.global_position, defend_pos, 0.32, _speed_cap())
 		return frame
 
 	var rally_w := mode.get_rally_half_width()

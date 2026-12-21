@@ -347,7 +347,7 @@ static func solve_guaranteed_skill_velocity(
 	var max_z := mode.court_half_length - 0.35
 	var fwd_z := -1.0 if start.z > 0.0 else 1.0
 	var gx := clampf(goal_xz.x, -max_x, max_x)
-	var gz := clampf(goal_xz.y, -max_z if fwd_z < 0.0 else 1.25, -1.25 if fwd_z < 0.0 else max_z)
+	var gz := clampf(goal_xz.y, -max_z if fwd_z < 0.0 else 0.95, -0.95 if fwd_z < 0.0 else max_z)
 
 	if is_phantom_mirage:
 		# Ensure Phantom Mirage ALWAYS crosses Z=0 cleanly BEFORE braking (fixes front-court net self-fault!)
@@ -442,9 +442,9 @@ static func solve_guaranteed_skill_velocity(
 			aim_x = clampf(aim_x + err_x * 0.70, -rally_w * 1.45, rally_w * 1.45)
 		aim_z = aim_z + err_z * 0.65
 		if fwd_z < 0.0:
-			aim_z = clampf(aim_z, -(mode.court_half_length - 0.30), -1.0)
+			aim_z = clampf(aim_z, -(mode.court_half_length - 0.30), -0.90)
 		else:
-			aim_z = clampf(aim_z, 1.0, mode.court_half_length - 0.30)
+			aim_z = clampf(aim_z, 0.90, mode.court_half_length - 0.30)
 		if gravity_boost_time >= 0.0 and absf(lp.z) > mode.court_half_length - 0.25:
 			boost_y = maxf(physics.shuttle_radius, boost_y - 0.35)
 
