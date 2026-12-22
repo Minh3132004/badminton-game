@@ -26,6 +26,13 @@ const CHIBI_TOON_SHADER: Shader = preload("res://assets/shaders/chibi_toon.gdsha
 const INK_OUTLINE_SHADER: Shader = preload("res://assets/shaders/ink_outline.gdshader")
 
 const CHARACTER_SCALE: float = 1.06
+const DOUBLES_CHAR_SCALE_MULT: float = 0.86
+const DOUBLES_MOVE_MULT: float = 0.87
+const DOUBLES_DASH_SPEED: float = 10.6
+const DOUBLES_DASH_OD_SPEED: float = 12.4
+const DOUBLES_REACH_XZ: float = 1.42
+const DOUBLES_LUNGE_MAX_XZ: float = 1.66
+const DOUBLES_MAX_LUNGE_SPEED: float = 7.2
 
 # Realistic physical racket reach + swept multi-frame active contact window (fair, grounded, readable!)
 const PHYSICAL_REACH_XZ: float = 1.48
@@ -47,6 +54,8 @@ var team: int = 0
 var role_index: int = 0
 var is_human: bool = false
 var is_local_viewer: bool = false
+var _doubles_mode: bool = false
+var _char_scale_mult: float = 1.0
 var outfit_id: String = "blaze_red"
 var skill_ready: bool = false
 var focus_boost_active: bool = false
@@ -155,6 +164,8 @@ var _aura_color: Color = Color(1.0, 0.55, 0.14)
 
 var _shadow_disc: MeshInstance3D
 var _selection_ring: Node3D
+var _sel_ring_mat: StandardMaterial3D
+var _local_marker: Node3D
 var _skill_ready_ring: MeshInstance3D
 var _skill_ready_ring_mat: StandardMaterial3D
 var _smash_cue_ring: MeshInstance3D
@@ -168,6 +179,52 @@ var _aim_reticle_mat: StandardMaterial3D
 var _emote_sprite: Sprite3D
 var _emote_pop_timer: float = 0.0
 var _emote_pop_max: float = 2.35
+
+
+func _eff_char_scale() -> float:
+	return CHARACTER_SCALE * _char_scale_mult
+
+
+func configure_match_visuals(is_doubles: bool, local_viewer: bool, is_same_team_as_viewer: bool) -> void:
+	_doubles_mode = is_doubles
+	is_local_viewer = local_viewer
+	_char_scale_mult = DOUBLES_CHAR_SCALE_MULT if is_doubles else 1.0
+
+	if _chibi_rig != null:
+		_chibi_rig.scale = Vector3.ONE * _eff_char_scale()
+	if _shadow_disc != null:
+		var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0) * _char_scale_mult
+		_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
+
+	if _selection_ring != null and _sel_ring_mat != null:
+		if is_doubles:
+			if local_viewer:
+				_sel_ring_mat.albedo_color = Color(1.0, 0.88, 0.16, 0.98)
+				_selection_ring.scale = Vector3(0.95, 1.0, 0.95)
+			elif is_same_team_as_viewer:
+				_sel_ring_mat.albedo_color = Color(0.24, 0.72, 1.0, 0.62)
+				_selection_ring.scale = Vector3(0.78, 1.0, 0.78)
+			else:
+				_sel_ring_mat.albedo_color = Color(0.98, 0.36, 0.56, 0.68)
+				_selection_ring.scale = Vector3(0.78, 1.0, 0.78)
+		else:
+			var ring_col := Color(0.20, 0.90, 1.0, 0.96) if local_viewer else (Color(0.24, 0.66, 1.0, 0.84) if is_same_team_as_viewer else Color(0.98, 0.36, 0.56, 0.88))
+			_sel_ring_mat.albedo_color = ring_col
+			_selection_ring.scale = Vector3.ONE
+
+	if _local_marker != null:
+		_local_marker.visible = is_doubles and local_viewer
+		_local_marker.position.y = 1.92 * _char_scale_mult
+
+
+func _step_local_marker() -> void:
+	if _local_marker == null:
+		return
+	var show_m := _doubles_mode and is_local_viewer
+	_local_marker.visible = show_m
+	if show_m:
+		_local_marker.position.y = 1.92 * _char_scale_mult + sin(_anim_time * 5.2) * 0.065
+		_local_marker.rotation.y = _anim_time * 1.8
 
 
 func is_swing_backhand() -> bool:
@@ -332,7 +389,7 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 		model_scene = load(model_path) as PackedScene if ResourceLoader.exists(model_path) else DEFAULT_CHARACTER_MODEL
 	_chibi_rig = model_scene.instantiate() as Node3D
 	_chibi_rig.name = "ChibiAthlete"
-	_chibi_rig.scale = Vector3.ONE * CHARACTER_SCALE
+	_chibi_rig.scale = Vector3.ONE * _eff_char_scale()
 	_visual_root.add_child(_chibi_rig)
 
 	_head_pivot = _find_node(_chibi_rig, "HeadPivot") as Node3D
@@ -410,12 +467,50 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 	sel_m.albedo_color = ring_col
 	sel_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sel_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_sel_ring_mat = sel_m
 	var sel_i := MeshInstance3D.new()
 	sel_i.mesh = sel_t
 	sel_i.material_override = sel_m
 	sel_i.scale = Vector3(1.0, 0.14, 1.0)
 	sel_i.position.y = 0.004
 	_selection_ring.add_child(sel_i)
+
+	# Sleek floating golden downward pointer above local player's head in 2v2 Doubles (zero text clutter!)
+	if _local_marker != null:
+		_local_marker.queue_free()
+	_local_marker = Node3D.new()
+	_local_marker.name = "LocalDoublesMarker"
+	_local_marker.position = Vector3(0.0, 1.92 * _char_scale_mult, 0.0)
+	_local_marker.visible = false
+	add_child(_local_marker)
+
+	var mk_cone := CylinderMesh.new()
+	mk_cone.top_radius = 0.15
+	mk_cone.bottom_radius = 0.005
+	mk_cone.height = 0.24
+	mk_cone.radial_segments = 4
+	var mk_ink_m := StandardMaterial3D.new()
+	mk_ink_m.albedo_color = Color(0.06, 0.07, 0.11, 0.94)
+	mk_ink_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var mk_ink := MeshInstance3D.new()
+	mk_ink.mesh = mk_cone
+	mk_ink.material_override = mk_ink_m
+	mk_ink.scale = Vector3(1.24, 1.18, 1.24)
+	mk_ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_local_marker.add_child(mk_ink)
+
+	var mk_fill_m := StandardMaterial3D.new()
+	mk_fill_m.albedo_color = Color(1.0, 0.88, 0.16, 1.0)
+	mk_fill_m.emission_enabled = true
+	mk_fill_m.emission = Color(1.0, 0.82, 0.12)
+	mk_fill_m.emission_energy_multiplier = 1.45
+	mk_fill_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var mk_fill := MeshInstance3D.new()
+	mk_fill.mesh = mk_cone
+	mk_fill.material_override = mk_fill_m
+	mk_fill.position.y = 0.015
+	mk_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_local_marker.add_child(mk_fill)
 
 	# Orbiting glowing Ultimate Skill Ready ring around athlete's feet!
 	var skr_t := TorusMesh.new()
@@ -740,7 +835,8 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 	var breath := sin(t * 3.2)
 	var speed_abs := local_vel_xz.length()
 
-	var rig_scale := Vector3.ONE * CHARACTER_SCALE
+	var base_sc := _eff_char_scale()
+	var rig_scale := Vector3.ONE * base_sc
 	var rig_y_off := 0.0
 	var head_rot := Vector3.ZERO
 	var torso_rot := Vector3.ZERO
@@ -756,7 +852,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 	if showcase_pose:
 		# Lively charismatic hero idle showcase in Title / Locker!
 		var bounce := absf(sin(t * 2.8)) * 0.028
-		rig_scale = Vector3(1.0 - bounce * 0.55, 1.0 + bounce, 1.0 - bounce * 0.55) * CHARACTER_SCALE
+		rig_scale = Vector3(1.0 - bounce * 0.55, 1.0 + bounce, 1.0 - bounce * 0.55) * base_sc
 		torso_rot = Vector3(-0.04 + sin(t * 2.2) * 0.03, sin(t * 1.4) * 0.12, sin(t * 2.0) * 0.04)
 		head_rot = Vector3(0.03 * sin(t * 2.0), 0.10 * sin(t * 1.5), 0.05 * sin(t * 2.4))
 		l_hand_pos = Vector3(-0.36, 0.56 + sin(t * 3.0) * 0.04, -0.10)
@@ -768,7 +864,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		# HEROIC ANIME ULTIMATE CUT-IN POSE — dramatic coiled mid-air power arch!
 		var pulse := sin(t * 20.0) * 0.035
 		want_action = true
-		rig_scale = Vector3(0.86 - pulse, 1.22 + pulse, 0.86 - pulse) * CHARACTER_SCALE
+		rig_scale = Vector3(0.86 - pulse, 1.22 + pulse, 0.86 - pulse) * base_sc
 		torso_rot = Vector3(0.58, -0.72, -0.15)
 		head_rot = Vector3(-0.16, 0.44, 0.08)
 		r_hand_pos = Vector3(0.48, 1.44, 0.36)
@@ -780,7 +876,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		# Dramatic slow-motion overhead whip plunging down right into contact!
 		var wp := clampf(_skill_windup_prog, 0.0, 1.0)
 		want_action = true
-		rig_scale = Vector3(lerpf(0.86, 1.12, wp), lerpf(1.20, 0.90, wp), lerpf(0.86, 1.12, wp)) * CHARACTER_SCALE
+		rig_scale = Vector3(lerpf(0.86, 1.12, wp), lerpf(1.20, 0.90, wp), lerpf(0.86, 1.12, wp)) * base_sc
 		torso_rot = Vector3(lerpf(0.58, -0.36, wp), lerpf(-0.72, 0.42, wp), lerpf(-0.14, 0.10, wp))
 		head_rot = Vector3(lerpf(-0.16, 0.06, wp), lerpf(0.44, -0.10, wp), 0.0)
 		r_hand_pos = Vector3(lerpf(0.48, 0.14, wp), lerpf(1.44, 1.12, wp), lerpf(0.36, -0.46, wp))
@@ -819,7 +915,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 				# Double-arm power flex bounce!
 				var hop := absf(sin(_emote_time * 8.4))
 				rig_y_off = hop * 0.22
-				rig_scale = Vector3(1.0 + hop * 0.06, 1.0 + hop * 0.10, 1.0 + hop * 0.06) * CHARACTER_SCALE
+				rig_scale = Vector3(1.0 + hop * 0.06, 1.0 + hop * 0.10, 1.0 + hop * 0.06) * base_sc
 				torso_rot = Vector3(0.18, 0.0, sin(_emote_time * 8.4) * 0.08)
 				head_rot = Vector3(0.16, 0.0, 0.0)
 				l_hand_pos = Vector3(-0.46, 1.16 + hop * 0.12, -0.10)
@@ -831,7 +927,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 				# Energetic fist-pump victory jump!
 				var hop := absf(sin(_emote_time * 9.5))
 				rig_y_off = hop * 0.26
-				rig_scale = Vector3(1.0 - hop * 0.08, 1.0 + hop * 0.12, 1.0 - hop * 0.08) * CHARACTER_SCALE
+				rig_scale = Vector3(1.0 - hop * 0.08, 1.0 + hop * 0.12, 1.0 - hop * 0.08) * base_sc
 				torso_rot = Vector3(0.14, sin(_emote_time * 7.0) * 0.22, 0.0)
 				head_rot = Vector3(0.14, 0.0, sin(_emote_time * 7.0) * 0.10)
 				l_hand_pos = Vector3(-0.38, 1.06 + hop * 0.12, -0.14)
@@ -864,7 +960,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		want_action = true
 		if _swing_kind == &"smash":
 			# Authentic Pro Scissor-Kick Jump Smash coil -> lightning whip into exact shuttle point!
-			rig_scale = Vector3(lerpf(0.84, 0.96, p), lerpf(1.22, 1.06, p), lerpf(0.84, 0.96, p)) * CHARACTER_SCALE
+			rig_scale = Vector3(lerpf(0.84, 0.96, p), lerpf(1.22, 1.06, p), lerpf(0.84, 0.96, p)) * base_sc
 			torso_rot = Vector3(lerpf(0.52, -0.08, p), lerpf(-0.62 * side_sign, 0.08 * side_sign, p), lerpf(-0.12 * side_sign, 0.04 * side_sign, p))
 			r_hand_pos = Vector3(lerpf(0.42 * side_sign, _contact_local_target.x, p), lerpf(1.42, _contact_local_target.y, p), lerpf(0.36, _contact_local_target.z, p))
 			racket_rot = Vector3(lerpf(1.60, -0.68, p), 0.18 * side_sign, -0.22 * side_sign)
@@ -898,7 +994,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		want_action = p < 0.72
 		if _swing_kind == &"smash":
 			# Explosive cross-body smash follow-through with scissor-leg landing prep!
-			rig_scale = Vector3(lerpf(1.15, 1.0, ease_p), lerpf(0.86, 1.0, ease_p), lerpf(1.15, 1.0, ease_p)) * CHARACTER_SCALE
+			rig_scale = Vector3(lerpf(1.15, 1.0, ease_p), lerpf(0.86, 1.0, ease_p), lerpf(1.15, 1.0, ease_p)) * base_sc
 			torso_rot = Vector3(lerpf(-0.54, -0.08, ease_p), lerpf(0.64 * side_sign, 0.0, ease_p), lerpf(0.12 * side_sign, 0.0, ease_p))
 			r_hand_pos = Vector3(lerpf(-0.28 * side_sign, 0.35, ease_p), lerpf(0.32, 0.64, ease_p), lerpf(-0.58, -0.18, ease_p))
 			racket_rot = Vector3(lerpf(-2.65, -0.44, ease_p), 0.22, -0.48 * side_sign)
@@ -925,7 +1021,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		# Athletic coiled mid-air jump-smash readiness stance (rising stretch -> apex bow coil -> descent prep!)
 		var rise_f := clampf(vel_y / 6.5, -1.0, 1.0)
 		want_action = true
-		rig_scale = Vector3(0.90, 1.14 + maxf(0.0, rise_f) * 0.06, 0.90) * CHARACTER_SCALE
+		rig_scale = Vector3(0.90, 1.14 + maxf(0.0, rise_f) * 0.06, 0.90) * base_sc
 		torso_rot = Vector3(lerpf(0.18, 0.38, maxf(0.0, rise_f)), -0.38, -0.06)
 		r_hand_pos = Vector3(0.38, 1.32, 0.22)
 		racket_rot = Vector3(1.26, 0.18, -0.20)
@@ -938,7 +1034,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		var pulse_c := sin(t * 26.0) * 0.022 * cf
 		want_action = cf >= 0.30
 		rig_y_off = -0.06 - cf * 0.17
-		rig_scale = Vector3(1.0 + cf * 0.15 + pulse_c, 1.0 - cf * 0.21 - pulse_c, 1.0 + cf * 0.15 + pulse_c) * CHARACTER_SCALE
+		rig_scale = Vector3(1.0 + cf * 0.15 + pulse_c, 1.0 - cf * 0.21 - pulse_c, 1.0 + cf * 0.15 + pulse_c) * base_sc
 		torso_rot = Vector3(-0.18 - cf * 0.26, -0.14 - cf * 0.22, 0.0)
 		l_hand_pos = Vector3(-0.38, 0.50 - cf * 0.08, -0.22)
 		r_hand_pos = Vector3(0.38, 0.56 + cf * 0.16, 0.08 + cf * 0.18)
@@ -956,7 +1052,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		var bank_z := clampf(-lat_spd * 0.022 - _accel_bank.x * 0.011, -0.20, 0.20)
 		var pitch_x := clampf(-fwd_spd * 0.020 - _accel_bank.y * 0.009, -0.20, 0.14)
 
-		rig_scale = Vector3(1.0 - hop * 0.40, 1.0 + hop, 1.0 - hop * 0.40) * CHARACTER_SCALE
+		rig_scale = Vector3(1.0 - hop * 0.40, 1.0 + hop, 1.0 - hop * 0.40) * base_sc
 		torso_rot = Vector3(pitch_x - 0.08, -s * 0.10 * stride_amp + clampf(lat_spd * 0.026, -0.20, 0.20), bank_z)
 
 		var is_strafing := absf(lat_spd) > absf(fwd_spd) * 1.15
@@ -976,7 +1072,7 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 	else:
 		# Athletic badminton split-step ready stance (active knees, racket held front-up!)
 		var split_b := absf(sin(t * 4.4)) * 0.024
-		rig_scale = Vector3(1.0 + split_b * 0.7, 1.0 - split_b, 1.0 + split_b * 0.7) * CHARACTER_SCALE
+		rig_scale = Vector3(1.0 + split_b * 0.7, 1.0 - split_b, 1.0 + split_b * 0.7) * base_sc
 		torso_rot = Vector3(-0.10 + breath * 0.02, 0.0, 0.0)
 		l_hand_pos = Vector3(-0.34, 0.60 + breath * 0.022, -0.14)
 		r_hand_pos = Vector3(0.34, 0.68 + breath * 0.025, -0.22)
@@ -1160,10 +1256,11 @@ func exit_skill_cinematic() -> void:
 func step_skill_charge_visual(real_dt: float) -> void:
 	_anim_time += real_dt
 	_animate_chibi(real_dt, Vector2.ZERO, false)
-	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0)
+	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0) * _char_scale_mult
 	_shadow_disc.position.y = -global_position.y + 0.016
 	_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
 	_selection_ring.position.y = -global_position.y + 0.022
+	_step_local_marker()
 	if _skill_ready_ring != null:
 		_skill_ready_ring.position.y = -global_position.y + 0.030
 
@@ -1177,10 +1274,11 @@ func step_skill_windup_visual(real_dt: float, progress: float) -> void:
 	_anim_time += real_dt
 	_skill_windup_prog = clampf(progress, 0.0, 1.0)
 	_animate_chibi(real_dt, Vector2.ZERO, false)
-	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0)
+	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0) * _char_scale_mult
 	_shadow_disc.position.y = -global_position.y + 0.016
 	_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
 	_selection_ring.position.y = -global_position.y + 0.022
+	_step_local_marker()
 
 
 func execute_skill_strike(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchRules) -> void:
@@ -1283,10 +1381,11 @@ func step_settle(dt: float) -> void:
 	vel_xz = vel_xz.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * dt))
 	global_position.x += vel_xz.x * dt
 	global_position.z += vel_xz.y * dt
-	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0)
+	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0) * _char_scale_mult
 	_shadow_disc.position.y = -global_position.y + 0.016
 	_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
 	_selection_ring.position.y = -global_position.y + 0.022
+	_step_local_marker()
 	if _skill_ready_ring != null:
 		_skill_ready_ring.visible = false
 	if _smash_cue_ring != null:
@@ -1654,7 +1753,8 @@ func step_simulation(
 			_update_jump_charge_bar()
 			_consume_stamina(22.0, 0.55)
 			_dash_timer = 0.15
-			_dash_vel = dash_dir * (14.2 if _overdrive_timer > 0.0 else 12.2)
+			var dash_spd := (DOUBLES_DASH_OD_SPEED if _overdrive_timer > 0.0 else DOUBLES_DASH_SPEED) if (mode != null and mode.is_doubles()) else (14.2 if _overdrive_timer > 0.0 else 12.2)
+			_dash_vel = dash_dir * dash_spd
 			dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
 			_takeoff_stretch = 0.35
 			dashed.emit(self, global_position, Vector3(dash_dir.x, 0.0, dash_dir.y))
@@ -1698,7 +1798,8 @@ func step_simulation(
 		var fatigue_mult := 0.84 if stamina_exhausted else (0.92 if stamina < 35.0 else 1.0)
 		var land_mult := 0.80 if _landing_slow_timer > 0.0 else 1.0
 		var charge_mult := 0.55 if _jump_charging else 1.0
-		var target_vel := mv * _physics.move_speed * chill_mult * time_mult * od_mult * haste_mult * focus_mult * fatigue_mult * land_mult * charge_mult + _external_push_xz
+		var doubles_spd := DOUBLES_MOVE_MULT if (mode != null and mode.is_doubles()) else 1.0
+		var target_vel := mv * _physics.move_speed * doubles_spd * chill_mult * time_mult * od_mult * haste_mult * focus_mult * fatigue_mult * land_mult * charge_mult + _external_push_xz
 		_external_push_xz = _external_push_xz.lerp(Vector2.ZERO, 1.0 - exp(-12.0 * dt))
 		# Separate grounded acceleration vs crisp shoe-grip braking & direction-cut response (zero ice-skating!)
 		var response: float
@@ -1753,10 +1854,11 @@ func step_simulation(
 	var lean_yaw := base_yaw - clampf(vel_xz.x * 0.045, -0.36, 0.36) * forward_sign
 	_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, lean_yaw, 1.0 - exp(-15.0 * dt))
 
-	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0)
+	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0) * _char_scale_mult
 	_shadow_disc.position.y = -global_position.y + 0.016
 	_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
 	_selection_ring.position.y = -global_position.y + 0.022
+	_step_local_marker()
 
 	if rules.phase == MatchRules.Phase.SERVE and is_server and _swing_state == SwingState.NONE:
 		var fz := -1.0 if team == 0 else 1.0
@@ -1848,14 +1950,18 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 	var d_vec := Vector2(shuttle.global_position.x - global_position.x, shuttle.global_position.z - global_position.z)
 	var d_flat := d_vec.length()
 
+	var eff_reach := DOUBLES_REACH_XZ if _doubles_mode else PHYSICAL_REACH_XZ
+	var eff_lunge_max := DOUBLES_LUNGE_MAX_XZ if _doubles_mode else LUNGE_MAX_XZ
+	var eff_lunge_spd := DOUBLES_MAX_LUNGE_SPEED if _doubles_mode else MAX_LUNGE_SPEED
+
 	# Manual mid-air Jump Smash (Space -> LMB) with clear windup & generous active contact window!
 	if manual_air_strike and shot_kind == &"smash":
 		_swing_is_jump_smash = true
 		_swing_windup_dur = 0.068 if global_position.y >= 0.30 else 0.082
 		_swing_active_dur = SWING_ACTIVE_AIR
-		if shuttle.active_in_flight and d_flat > PHYSICAL_REACH_XZ * 0.85 and d_flat <= LUNGE_MAX_XZ + 0.14:
+		if shuttle.active_in_flight and d_flat > eff_reach * 0.85 and d_flat <= eff_lunge_max + 0.14:
 			var step_dist := maxf(0.0, d_flat - 0.82)
-			var spd := clampf(step_dist / 0.10, 3.0, MAX_LUNGE_SPEED)
+			var spd := clampf(step_dist / 0.10, 3.0, eff_lunge_spd)
 			_lunge_timer = clampf(step_dist / spd, 0.04, 0.09)
 			_lunge_vel = d_vec.normalized() * spd
 		_apply_remote_swing_compensation()
@@ -1869,11 +1975,11 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 		_apply_remote_swing_compensation()
 		return
 
-	# Subtle grounded step-in lunge (bounded speed <= MAX_LUNGE_SPEED so player stays planted, never glides!)
-	var smash_range := LUNGE_MAX_XZ + (0.14 if shot_kind == &"smash" else 0.0)
-	if shuttle.active_in_flight and d_flat > PHYSICAL_REACH_XZ * 0.82 and d_flat <= smash_range:
+	# Subtle grounded step-in lunge (bounded speed <= eff_lunge_spd so player stays planted, never glides!)
+	var smash_range := eff_lunge_max + (0.14 if shot_kind == &"smash" else 0.0)
+	if shuttle.active_in_flight and d_flat > eff_reach * 0.82 and d_flat <= smash_range:
 		var step_dist := maxf(0.0, d_flat - 0.82)
-		var spd := clampf(step_dist / 0.11, 3.2, MAX_LUNGE_SPEED)
+		var spd := clampf(step_dist / 0.11, 3.2, eff_lunge_spd)
 		_lunge_timer = clampf(step_dist / spd, 0.05, 0.11)
 		_lunge_vel = d_vec.normalized() * spd
 		if is_grounded and step_dist >= 0.42:
@@ -2027,7 +2133,8 @@ func _check_contact_hit(shuttle: Shuttlecock, mode: MatchModeData, rules: MatchR
 	var ult_def := shuttle.active_skill_id != &"" and rules.last_hitter_team != team
 	var ult_bonus_xz := 0.42 if ult_def else 0.0
 	var ult_bonus_y := 0.35 if ult_def else 0.0
-	var max_xz := PHYSICAL_REACH_XZ + air_bonus_xz + dash_bonus + ult_bonus_xz
+	var base_reach_xz := DOUBLES_REACH_XZ if (mode != null and mode.is_doubles()) else PHYSICAL_REACH_XZ
+	var max_xz := base_reach_xz + air_bonus_xz + dash_bonus + ult_bonus_xz
 	var max_y := (0.78 if in_air else 1.28) + ult_bonus_y
 	var max_behind := (0.40 if in_air else 0.56) + (0.24 if (ult_def or _dash_timer > 0.0) else 0.0)
 	if shuttle.active_in_flight and d_flat <= max_xz and dy <= max_y and along_fwd >= -max_behind:
@@ -2609,7 +2716,8 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 				dash_dir = dash_dir.normalized()
 				_consume_stamina(22.0, 0.55)
 				_dash_timer = 0.15
-				_dash_vel = dash_dir * (14.2 if _overdrive_timer > 0.0 else 12.2)
+				var dash_spd := (DOUBLES_DASH_OD_SPEED if _overdrive_timer > 0.0 else DOUBLES_DASH_SPEED) if (mode != null and mode.is_doubles()) else (14.2 if _overdrive_timer > 0.0 else 12.2)
+				_dash_vel = dash_dir * dash_spd
 				dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
 				_takeoff_stretch = 0.35
 				dashed_now = true
@@ -2630,7 +2738,8 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 		var fatigue_mult := 0.84 if stamina_exhausted else (0.92 if stamina < 35.0 else 1.0)
 		var land_mult := 0.80 if _landing_slow_timer > 0.0 else 1.0
 		var charge_mult := 0.55 if _jump_charging else 1.0
-		var target_vel := mv * _physics.move_speed * chill_mult * time_mult * od_mult * haste_mult * fatigue_mult * land_mult * charge_mult
+		var doubles_spd := DOUBLES_MOVE_MULT if (mode != null and mode.is_doubles()) else 1.0
+		var target_vel := mv * _physics.move_speed * doubles_spd * chill_mult * time_mult * od_mult * haste_mult * fatigue_mult * land_mult * charge_mult
 		var response: float
 		if is_grounded:
 			if mv.length_squared() < 0.01:
@@ -2655,10 +2764,11 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 	var forward_sign := 1.0 if team == 0 else -1.0
 	var lean_yaw := base_yaw - clampf(vel_xz.x * 0.045, -0.36, 0.36) * forward_sign
 	_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, lean_yaw, 1.0 - exp(-15.0 * dt))
-	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0)
+	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0) * _char_scale_mult
 	_shadow_disc.position.y = -global_position.y + 0.016
 	_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
 	_selection_ring.position.y = -global_position.y + 0.022
+	_step_local_marker()
 	var local_vel := Vector2(vel_xz.x * forward_sign, vel_xz.y * forward_sign)
 	_animate_chibi(dt, local_vel, false)
 	return dashed_now
@@ -2735,10 +2845,11 @@ func apply_remote_snapshot(dt: float, target_pos: Vector3, target_vel_xz: Vector
 	var forward_sign := 1.0 if team == 0 else -1.0
 	var lean_yaw := base_yaw - clampf(vel_xz.x * 0.045, -0.36, 0.36) * forward_sign
 	_visual_root.rotation.y = lerp_angle(_visual_root.rotation.y, lean_yaw, 1.0 - exp(-15.0 * dt))
-	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0)
+	var sh_sc := clampf(1.0 - global_position.y * 0.14, 0.45, 1.0) * _char_scale_mult
 	_shadow_disc.position.y = -global_position.y + 0.016
 	_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
 	_selection_ring.position.y = -global_position.y + 0.022
+	_step_local_marker()
 	var local_vel := Vector2(vel_xz.x * forward_sign, vel_xz.y * forward_sign)
 	_animate_chibi(dt, local_vel, false)
 
@@ -2825,10 +2936,12 @@ func apply_replay_state(st: Dictionary, dt: float, shuttle: Shuttlecock) -> void
 		_smash_cue_ring.visible = false
 	if _skill_ready_ring != null:
 		_skill_ready_ring.visible = false
+	if _local_marker != null:
+		_local_marker.visible = false
 	if shuttle != null:
 		_gaze_world_target = shuttle.global_position
 		_has_gaze_target = true
-	var sh_sc := clampf(1.0 - pos.y * 0.14, 0.45, 1.0)
+	var sh_sc := clampf(1.0 - pos.y * 0.14, 0.45, 1.0) * _char_scale_mult
 	_shadow_disc.position.y = -pos.y + 0.016
 	_shadow_disc.scale = Vector3(sh_sc, 1.0, sh_sc)
 	_selection_ring.position.y = -pos.y + 0.022

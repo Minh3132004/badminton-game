@@ -495,6 +495,16 @@ static func pack_world_snapshot(snap: Dictionary, snap_tick: int) -> PackedByteA
 	b.put_float(sp.x); b.put_float(sp.y); b.put_float(sp.z)
 	b.put_float(sv.x); b.put_float(sv.y); b.put_float(sv.z)
 	var s_flags: int = (1 if bool(snap.get("s_act", false)) else 0) | (2 if bool(snap.get("s_toss", false)) else 0) | (4 if bool(snap.get("sf", false)) else 0)
+	if snap.has("rr") or snap.has("cside"):
+		s_flags |= 64
+		if int(snap.get("rr", 0)) != 0:
+			s_flags |= 8
+		var cside_a: Array = snap.get("cside", [[1, -1], [1, -1]])
+		if cside_a.size() >= 2:
+			if cside_a[0] is Array and (cside_a[0] as Array).size() > 0 and int((cside_a[0] as Array)[0]) < 0:
+				s_flags |= 16
+			if cside_a[1] is Array and (cside_a[1] as Array).size() > 0 and int((cside_a[1] as Array)[0]) < 0:
+				s_flags |= 32
 	b.put_u8(s_flags)
 	b.put_float(float(snap.get("s_age", 0.0)))
 	b.put_u16(clampi(int(snap.get("s_seq", 0)), 0, 65535))
@@ -566,7 +576,7 @@ static func unpack_world_snapshot(raw: PackedByteArray) -> Dictionary:
 		var ack_t := int(b.get_u32())
 		var stam := b.get_float()
 		pl_list.append([pid, pp, pv, (pf & 1) != 0, dcd, ack_t, stam, (pf & 2) != 0])
-	return {
+	var res := {
 		"tick": s_tick,
 		"s_pos": s_pos,
 		"s_vel": s_vel,
@@ -586,6 +596,12 @@ static func unpack_world_snapshot(raw: PackedByteArray) -> Dictionary:
 		"sets": [set0, set1],
 		"cs": cs,
 	}
+	if (s_flags & 64) != 0:
+		var t0_s := -1 if (s_flags & 16) != 0 else 1
+		var t1_s := -1 if (s_flags & 32) != 0 else 1
+		res["rr"] = 1 if (s_flags & 8) != 0 else 0
+		res["cside"] = [[t0_s, -t0_s], [t1_s, -t1_s]]
+	return res
 
 
 func refresh_cloud_identity() -> void:

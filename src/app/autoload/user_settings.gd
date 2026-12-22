@@ -21,7 +21,7 @@ var voice_volume: float = 0.92
 var commentary_enabled: bool = true
 var haptics_enabled: bool = true
 var graphics_quality: String = "auto" # "auto" | "high" | "smooth"
-var camera_preset: String = "dynamic"  # "balanced" | "dynamic" (Góc động tự căn) | "tactical"
+var camera_preset: String = "balanced" # "balanced" | "dynamic" (Góc động tự căn) | "tactical"
 var dash_mode: String = "shift"        # Single-key Quick Dash (configurable via dash_keycode, default SHIFT)
 var dash_keycode: int = KEY_SHIFT      # Custom keyboard keycode for Quick Dash
 var api_base_url: String = "http://127.0.0.1:8765"
@@ -70,12 +70,12 @@ func is_smooth_graphics() -> bool:
 
 func cycle_camera_preset() -> String:
 	match camera_preset:
-		"dynamic":
-			camera_preset = "balanced"
 		"balanced":
+			camera_preset = "dynamic"
+		"dynamic":
 			camera_preset = "tactical"
 		_:
-			camera_preset = "dynamic"
+			camera_preset = "balanced"
 	save_settings()
 	return camera_preset
 
@@ -210,11 +210,11 @@ func load_settings() -> void:
 	haptics_enabled = bool(cfg.get_value("prefs", "haptics_enabled", true))
 	var gq := str(cfg.get_value("prefs", "graphics_quality", "auto"))
 	graphics_quality = gq if gq in ["auto", "high", "smooth"] else "auto"
-	var cp := str(cfg.get_value("prefs", "camera_preset", "dynamic"))
-	var migrated_dyn := bool(cfg.get_value("prefs", "camera_default_dynamic_migrated", false))
-	if not migrated_dyn or cp == "behind" or cp == "action":
-		cp = "dynamic"
-	camera_preset = cp if cp in ["dynamic", "balanced", "tactical"] else "dynamic"
+	var cp := str(cfg.get_value("prefs", "camera_preset", "balanced"))
+	var migrated_bal := bool(cfg.get_value("prefs", "camera_default_balanced_migrated", false))
+	if not migrated_bal or cp == "behind" or cp == "action":
+		cp = "balanced"
+	camera_preset = cp if cp in ["balanced", "dynamic", "tactical"] else "balanced"
 	dash_mode = "shift"
 	var dk := int(cfg.get_value("prefs", "dash_keycode", KEY_SHIFT))
 	dash_keycode = dk if is_valid_dash_keycode(dk) else KEY_SHIFT
@@ -243,7 +243,7 @@ func load_settings() -> void:
 	else:
 		online_relay_url = saved_ws
 		api_base_url = _derive_http(saved_ws)
-		if not migrated_dyn:
+		if not migrated_bal:
 			save_settings()
 
 
@@ -261,7 +261,7 @@ func save_settings() -> void:
 	cfg.set_value("prefs", "haptics_enabled", haptics_enabled)
 	cfg.set_value("prefs", "graphics_quality", graphics_quality)
 	cfg.set_value("prefs", "camera_preset", camera_preset)
-	cfg.set_value("prefs", "camera_default_dynamic_migrated", true)
+	cfg.set_value("prefs", "camera_default_balanced_migrated", true)
 	cfg.set_value("prefs", "dash_mode", dash_mode)
 	cfg.set_value("prefs", "dash_keycode", dash_keycode)
 	cfg.set_value("net", "api_base_url", api_base_url)

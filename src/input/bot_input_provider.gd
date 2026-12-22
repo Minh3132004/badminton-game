@@ -45,15 +45,66 @@ func _react_delay_for(shuttle: Shuttlecock) -> float:
 	return base
 
 
-func _get_defend_stance(me: PlayerUnit, home_pos: Vector3, opponents: Array, mode: MatchModeData) -> Vector3:
-	# Authentic badminton defense: when an opponent jumps high for a Jump Smash, AI steps back toward baseline to brace —
-	# making mid-air GIẢ ĐẬP BỎ NHỎ (Air Feint Drop) genuinely wrong-foot the AI!
+func _get_doubles_partner(me: PlayerUnit, teammates: Array[PlayerUnit]) -> PlayerUnit:
+	for p: PlayerUnit in teammates:
+		if p != me:
+			return p
+	return null
+
+
+func _get_defend_stance(me: PlayerUnit, teammates: Array[PlayerUnit], home_pos: Vector3, opponents: Array, mode: MatchModeData, rules: MatchRules) -> Vector3:
+	var opp_jumping := false
 	for opp_v in opponents:
 		var opp := opp_v as PlayerUnit
 		if opp != null and (not opp.is_grounded) and opp.global_position.y >= 0.28:
-			var back_sign := 1.0 if me.team == 0 else -1.0
-			var back_z := clampf(home_pos.z + back_sign * 1.20, -(mode.court_half_length - 0.55), mode.court_half_length - 0.55)
-			return Vector3(home_pos.x, 0.0, back_z)
+			opp_jumping = true
+			break
+
+	var z_sign := 1.0 if me.team == 0 else -1.0
+	if mode != null and mode.is_doubles():
+		var partner := _get_doubles_partner(me, teammates)
+		if partner != null:
+			var rally_w := mode.get_rally_half_width()
+			var p_depth := absf(partner.global_position.z)
+			var p_x := partner.global_position.x
+			var target_x: float
+			var target_z_mag: float
+
+			if opp_jumping:
+				# Enemy preparing Jump Smash -> crisp Side-by-Side rear defense opposite partner's lane!
+				var side_sign := -signf(p_x) if absf(p_x) >= 0.35 else (1.0 if home_pos.x >= 0.0 else -1.0)
+				target_x = side_sign * (rally_w * 0.48)
+				target_z_mag = 4.85
+			elif p_depth < 2.85:
+				# Partner pushed up to cover net -> AI drops back to anchor rear court!
+				target_x = clampf(-p_x * 0.48, -rally_w * 0.54, rally_w * 0.54)
+				target_z_mag = 5.10
+			elif p_depth > 4.55 and rules != null and rules.last_hitter_team == me.team:
+				# Partner attacking deep -> AI steps forward to front-mid net cover (Front-Back offense!)
+				target_x = clampf(-p_x * 0.42, -rally_w * 0.46, rally_w * 0.46)
+				target_z_mag = 2.35
+			else:
+				# Balanced mid-court Side-by-Side formation mirroring partner cleanly across the court!
+				var side_sign := -signf(p_x) if absf(p_x) >= 0.35 else (1.0 if home_pos.x >= 0.0 else -1.0)
+				target_x = side_sign * (rally_w * 0.48)
+				target_z_mag = 3.95
+
+			var cover := Vector3(
+				clampf(target_x, -(rally_w - 0.55), rally_w - 0.55),
+				0.0,
+				clampf(z_sign * target_z_mag, -(mode.court_half_length - 0.65), mode.court_half_length - 0.65)
+			)
+			# Guarantee comfortable spacing (>= 1.60m) from partner so AI never crowds the human player!
+			var to_c := Vector2(cover.x - partner.global_position.x, cover.z - partner.global_position.z)
+			if to_c.length() < 1.60:
+				var away := to_c.normalized() if to_c.length() > 0.05 else Vector2(1.0 if home_pos.x >= 0.0 else -1.0, 0.0)
+				cover.x = clampf(partner.global_position.x + away.x * 1.65, -(rally_w - 0.55), rally_w - 0.55)
+			return cover
+
+	# Singles authentic badminton defense: when opponent jumps high for Jump Smash, brace slightly deeper!
+	if opp_jumping:
+		var back_z := clampf(home_pos.z + z_sign * 1.20, -(mode.court_half_length - 0.55), mode.court_half_length - 0.55)
+		return Vector3(home_pos.x, 0.0, back_z)
 	return home_pos
 
 
@@ -95,7 +146,7 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		_move_to(frame, me.global_position, home_pos, 0.28, _speed_cap())
 		return frame
 
-	var defend_pos := _get_defend_stance(me, home_pos, opponents, mode)
+	var defend_pos := _get_defend_stance(me, teammates, home_pos, opponents, mode, rules)
 	# Trigger brief human-like reaction window whenever the opposing team strikes!
 	if rules.last_hitter_team != _last_seen_hitter:
 		_last_seen_hitter = rules.last_hitter_team
@@ -128,8 +179,8 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 		if me.role_index != rules.receiving_role:
 			_move_to(frame, me.global_position, home_pos, 0.32, _speed_cap())
 			return frame
-	elif not coming_to_me or not _is_best_chaser(me, teammates, land):
-		_move_to(frame, me.global_position, defend_pos, 0.32, _speed_cap())
+	elif not coming_to_me or not _is_best_chaser(me, teammates, land, mode):
+		_move_to(frame, me.global_position, defend_pos, 0.34, _speed_cap())
 		return frame
 
 	var rally_w := mode.get_rally_half_width()
@@ -205,7 +256,23 @@ func sample(dt: float, ctx: Dictionary) -> InputFrame:
 	return frame
 
 
-func _is_best_chaser(me: PlayerUnit, teammates: Array[PlayerUnit], land: Vector3) -> bool:
+func _is_best_chaser(me: PlayerUnit, teammates: Array[PlayerUnit], land: Vector3, mode: MatchModeData) -> bool:
+	var d_me := Vector2(me.global_position.x - land.x, me.global_position.z - land.z).length()
+	if mode != null and mode.is_doubles():
+		for p: PlayerUnit in teammates:
+			if p == me:
+				continue
+			var d_p := Vector2(p.global_position.x - land.x, p.global_position.z - land.z).length()
+			# Clear Doubles handoff: give human partner priority on balls in their lane or comfortable reach
+			# so AI rotates cleanly into cover formation instead of colliding at mid-court!
+			if p.is_human:
+				var in_human_lane := (absf(p.global_position.x) >= 0.30 and signf(land.x) == signf(p.global_position.x))
+				if d_p <= 2.35 or (d_p <= d_me + 0.85 and (in_human_lane or absf(land.x) <= 1.15)):
+					return false
+			elif d_p + 0.25 < d_me:
+				return false
+		return true
+
 	var best: PlayerUnit = null
 	var best_d := INF
 	for p: PlayerUnit in teammates:

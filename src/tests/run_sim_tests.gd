@@ -382,7 +382,7 @@ func _run_all_tests() -> void:
 	var d_rbox := r2.get_player_serve_box(1, 0)
 	_assert(float(d_sbox["z_max"]) <= MatchModeData.DOUBLES_LONG_SERVICE_LINE - MatchRules.SERVE_FOOT_MARGIN and float(d_sbox["x_max"]) <= MatchModeData.DOUBLES_HALF_WIDTH - MatchRules.SERVE_FOOT_MARGIN, "BWF Doubles Server locked inside Wide & Short service box")
 	_assert(float(d_rbox["z_min"]) >= -(MatchModeData.DOUBLES_LONG_SERVICE_LINE - MatchRules.SERVE_FOOT_MARGIN) and float(d_rbox["x_max"]) <= -MatchRules.SERVE_FOOT_MARGIN, "BWF Doubles Diagonal Receiver locked inside opposite Wide & Short box")
-	_assert(float(d_pbox["x_max"]) <= MatchModeData.DOUBLES_HALF_WIDTH - MatchRules.SERVE_FOOT_MARGIN and float(d_pbox["z_max"]) <= MatchModeData.BACK_BOUNDARY_LINE - MatchRules.SERVE_FOOT_MARGIN, "BWF Doubles Partner kept strictly inside own court bounds during SERVE")
+	_assert(float(d_pbox["x_min"]) >= -(MatchModeData.DOUBLES_HALF_WIDTH - MatchRules.SERVE_FOOT_MARGIN) and float(d_pbox["x_max"]) <= -MatchRules.SERVE_FOOT_MARGIN and float(d_pbox["z_min"]) >= MatchModeData.SHORT_SERVICE_LINE + MatchRules.SERVE_FOOT_MARGIN and float(d_pbox["z_max"]) <= MatchModeData.BACK_BOUNDARY_LINE - MatchRules.SERVE_FOOT_MARGIN, "BWF Doubles Partner locked cleanly inside assigned Left box without crossing center line during SERVE")
 	r2.on_serve_launched(0)
 	r2.on_shuttle_grounded(Vector3(-3.10, 0.0, -4.50))
 	_assert(r2.scores[0] == 1 and r2.serving_team == 0 and r2.serving_role == 0, "BWF Doubles wide serve (3.10m) is IN")
@@ -502,6 +502,8 @@ func _run_all_tests() -> void:
 		"ph": int(MatchRules.Phase.RALLY),
 		"st": 1,
 		"sr": 0,
+		"rr": 1,
+		"cside": [[-1, 1], [1, -1]],
 		"sf": false,
 		"lh": 0,
 		"sc": [14, 12],
@@ -512,7 +514,7 @@ func _run_all_tests() -> void:
 	var unpacked_snap: Dictionary = om_script.unpack_world_snapshot(packed_snap)
 	_assert(packed_snap.size() > 30 and packed_snap.size() < 160, "Binary WORLD_SNAPSHOT compact size (%d B < 160 B)" % packed_snap.size())
 	_assert(int(unpacked_snap.get("tick", 0)) == 777 and int(unpacked_snap.get("s_seq", 0)) == 17 and int(unpacked_snap.get("rally", 0)) == 9, "Binary WORLD_SNAPSHOT metadata round-trip")
-	_assert((unpacked_snap["s_pos"] as Vector3).distance_to(sample_snap["s_pos"] as Vector3) < 0.01 and (unpacked_snap["pl"] as Array).size() == 2, "Binary WORLD_SNAPSHOT shuttle & players round-trip")
+	_assert((unpacked_snap["s_pos"] as Vector3).distance_to(sample_snap["s_pos"] as Vector3) < 0.01 and (unpacked_snap["pl"] as Array).size() == 2 and int(unpacked_snap.get("rr", -1)) == 1 and int(((unpacked_snap.get("cside", []) as Array)[0] as Array)[0]) == -1, "Binary WORLD_SNAPSHOT shuttle, players & doubles serve sides round-trip")
 	var tm_node := root.get_node_or_null("/root/TournamentManager")
 	var cat_node := root.get_node_or_null("/root/CatalogDB")
 	if tm_node != null and cat_node != null:
@@ -948,6 +950,33 @@ func _run_all_tests() -> void:
 	SwingVFX.spawn_spin_swirl(scorch_host, Vector3(0.0, 1.8, -0.4), Vector3(1.2, -1.0, -6.0))
 	SwingVFX.spawn_dust_puff(scorch_host, Vector3(0.0, 0.0, 2.0), Vector3.ZERO, Color(0.98, 0.85, 0.60, 0.72))
 	scorch_host.queue_free()
+
+	# 11. 2v2 Doubles 5-Point Optimization Suite (wide court, scale & local gold marker, calmer speed, AI rotation)!
+	_assert(absf(singles.court_half_width - 3.35) < 0.001 and absf(doubles.court_half_width - 3.85) < 0.001, "Singles keeps 3.35m outer court while Doubles opens wide to 3.85m (7.70m total)")
+	var u_dbl_me := player_scene.instantiate() as PlayerUnit
+	var u_dbl_mate := player_scene.instantiate() as PlayerUnit
+	root.add_child(u_dbl_me)
+	root.add_child(u_dbl_mate)
+	u_dbl_me.setup(10, 0, 0, true, physics, {"id": "blaze_red", "model_path": "res://assets/models/characters/athlete_yuna.glb"}, rk_def)
+	u_dbl_mate.setup(11, 0, 1, false, physics, {"id": "striker_blue", "model_path": "res://assets/models/characters/athlete_kai.glb"}, rk_def)
+	u_dbl_me.configure_match_visuals(true, true, true)
+	u_dbl_mate.configure_match_visuals(true, false, true)
+	_assert(u_dbl_me._local_marker != null and u_dbl_me._local_marker.visible and (not u_dbl_mate._local_marker.visible), "2v2 shows floating golden local marker ONLY on local player")
+	_assert(absf(u_dbl_me._char_scale_mult - PlayerUnit.DOUBLES_CHAR_SCALE_MULT) < 0.001 and u_dbl_me._sel_ring_mat.albedo_color.r > 0.9, "2v2 scales chibi to 0.86x and highlights local player with bright gold ring")
+	# Verify 2v2 AI partner dynamically drops back when human rushes the net!
+	var bot_2v2 := BotInputProvider.new("normal")
+	var r_dform := MatchRules.new(doubles, physics)
+	r_dform.phase = MatchRules.Phase.RALLY
+	r_dform.last_hitter_team = 0
+	u_dbl_me.reset_to(Vector3(1.5, 0.0, 2.0))
+	u_dbl_mate.reset_to(Vector3(-1.2, 0.0, 3.6))
+	var cover_back := bot_2v2._get_defend_stance(u_dbl_mate, [u_dbl_me, u_dbl_mate], Vector3(-1.85, 0.0, 3.85), [], doubles, r_dform)
+	_assert(cover_back.z > 4.6 and cover_back.x < 0.0, "2v2 AI partner drops to rear cover opposite human when human rushes net (cover=%s)" % str(cover_back))
+	u_dbl_me.reset_to(Vector3(-1.8, 0.0, 5.2))
+	var cover_front := bot_2v2._get_defend_stance(u_dbl_mate, [u_dbl_me, u_dbl_mate], Vector3(1.85, 0.0, 3.85), [], doubles, r_dform)
+	_assert(cover_front.z < 2.8 and cover_front.x > 0.0, "2v2 AI partner steps up to net cover opposite human when human attacks from deep (cover=%s)" % str(cover_front))
+	u_dbl_me.queue_free()
+	u_dbl_mate.queue_free()
 
 	u_test.queue_free()
 	sh_test.queue_free()

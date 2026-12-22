@@ -250,7 +250,7 @@ func _build_gameplay_tab(parent: Control) -> void:
 	var cam_row := HBoxContainer.new()
 	cam_row.add_theme_constant_override("separation", 8)
 	cam_box.add_child(cam_row)
-	for c_cfg in [["dynamic", "GÓC ĐỘNG"], ["balanced", "CÂN BẰNG"], ["tactical", "TOÀN SÂN"]]:
+	for c_cfg in [["balanced", "CÂN BẰNG"], ["dynamic", "GÓC ĐỘNG"], ["tactical", "TOÀN SÂN"]]:
 		var cid: String = c_cfg[0]
 		var cb := UIPalette.make_button(str(c_cfg[1]), &"glass", Vector2(0.0, 40.0), 12)
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL

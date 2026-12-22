@@ -85,6 +85,17 @@ func start_serve() -> void:
 	_sync_serve_roles()
 
 
+func sync_doubles_sides_from_host(srv_team: int, srv_role: int, rec_role: int, cside: Array) -> void:
+	serving_team = srv_team
+	serving_role = srv_role
+	receiving_role = rec_role
+	if cside.size() >= 2 and cside[0] is Array and cside[1] is Array:
+		var t0: Array = cside[0]
+		var t1: Array = cside[1]
+		if t0.size() >= 2 and t1.size() >= 2:
+			court_side = [[int(t0[0]), int(t0[1])], [int(t1[0]), int(t1[1])]]
+
+
 func _sync_serve_roles() -> void:
 	var needed_side := get_serve_court_side()
 	if not mode.is_doubles():
@@ -174,13 +185,16 @@ func get_player_serve_box(team: int, role: int, inset: float = SERVE_FOOT_MARGIN
 		var z_max := z_far if team == 0 else -z_near
 		return {"x_min": x_min, "x_max": x_max, "z_min": z_min, "z_max": z_max, "is_service_box": true}
 
-	# Doubles partner: free within own half-court inside outer court lines (never out of bounds during serve!)
-	var p_w := mode.court_half_width - inset
-	var p_z_near := 0.72
+	# Doubles partner: locked cleanly inside their assigned opposite Left/Right box (never crosses center line!)
+	var p_side := int(court_side[team][role])
+	var p_x_sign := get_world_x_sign(team, p_side)
+	var p_x_min := inset if p_x_sign > 0.0 else -(w - inset)
+	var p_x_max := (w - inset) if p_x_sign > 0.0 else -inset
+	var p_z_near := MatchModeData.SHORT_SERVICE_LINE + inset
 	var p_z_far := mode.court_half_length - inset
 	return {
-		"x_min": -p_w,
-		"x_max": p_w,
+		"x_min": p_x_min,
+		"x_max": p_x_max,
 		"z_min": p_z_near if team == 0 else -p_z_far,
 		"z_max": p_z_far if team == 0 else -p_z_near,
 		"is_service_box": false,

@@ -329,12 +329,13 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 			_add_box(Vector3(hw * 2.0 + 0.9, 0.010, 0.45), Vector3(0.0, 0.008, sz * (hl + 0.24)), apron_col, 0.46)
 
 	# Official BWF Badminton Court Lines
+	var inner_line_x := (hw - 0.50) if mode.is_doubles() else MatchModeData.SINGLES_HALF_WIDTH
 	for sx: float in [-1.0, 1.0]:
 		_add_box(Vector3(lw, 0.008, hl * 2.0 + lw), Vector3(sx * hw, yl, 0.0), line_col, 0.42)
-		_add_box(Vector3(lw * 0.75, 0.008, hl * 2.0), Vector3(sx * MatchModeData.SINGLES_HALF_WIDTH, yl, 0.0), line_col, 0.42)
+		_add_box(Vector3(lw * 0.75, 0.008, hl * 2.0), Vector3(sx * inner_line_x, yl, 0.0), line_col, 0.42)
 
 	if not mode.is_doubles():
-		var tram_w := MatchModeData.DOUBLES_HALF_WIDTH - MatchModeData.SINGLES_HALF_WIDTH
+		var tram_w := hw - MatchModeData.SINGLES_HALF_WIDTH
 		var tram_cx := MatchModeData.SINGLES_HALF_WIDTH + tram_w * 0.5
 		var tram_mat := StandardMaterial3D.new()
 		tram_mat.albedo_color = Color(0.03, 0.08, 0.12, 0.30)

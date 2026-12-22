@@ -2,6 +2,7 @@ class_name MatchController
 extends Node3D
 
 const PLAYER_SCENE: PackedScene = preload("res://src/gameplay/player/player_unit.tscn")
+const DOUBLES_SEPARATION_DIST: float = 0.96
 
 const QUICK_EMOTES: Array[String] = HeroSkillDB.QUICK_EMOTES
 const QUICK_EMOTE_ICONS: Array[String] = HeroSkillDB.QUICK_EMOTE_ICONS
@@ -303,6 +304,8 @@ func _toggle_spectator_side() -> void:
 	_local_team = 1 - _local_team
 	if camera_rig != null:
 		camera_rig.set_viewer_team(_local_team)
+	for p: PlayerUnit in _players:
+		p.configure_match_visuals(mode != null and mode.is_doubles(), false, p.team == _local_team)
 	if hud != null:
 		hud.set_online_banner(true, _online_n0, _online_n1, _local_team, OnlineManager.current_ping_ms if OnlineManager != null else -1)
 		if rules != null:
@@ -400,6 +403,7 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	_apply_lighting()
 	court.rebuild(mode, court_cfg, physics_tuning, _local_team)
 	_apply_graphics_quality()
+	camera_rig.set_doubles_mode(mode.is_doubles())
 	camera_rig.set_camera_preset(UserSettings.camera_preset, true)
 	camera_rig.set_viewer_team(_local_team)
 	_spawn_teams()
@@ -657,7 +661,7 @@ func _spawn_teams() -> void:
 			# Note: On Online Host, remote peers also have `is_human = true` so their manual mouse/touch aim & skill triggers work identically!
 			var sim_human := is_local_human or (_is_online_host and is_remote_human)
 			u.setup(next_id, team, idx, sim_human, physics_tuning, CatalogDB.get_outfit(oid), rk)
-			u.is_local_viewer = is_local_human
+			u.configure_match_visuals(mode.is_doubles(), is_local_human, team == _local_team)
 			u.shuttle_struck.connect(_on_player_struck_shuttle)
 			u.skill_triggered.connect(_on_player_skill_triggered)
 			u.slowmo_requested.connect(_on_slowmo_requested)
@@ -1439,6 +1443,8 @@ func _physics_process(delta: float) -> void:
 				OnlineManager.broadcast_event_serve_reset({
 					"srv_team": rules.serving_team,
 					"srv_role": rules.serving_role,
+					"rec_role": rules.receiving_role,
+					"cside": [[int(rules.court_side[0][0]), int(rules.court_side[0][1])], [int(rules.court_side[1][0]), int(rules.court_side[1][1])]],
 					"scores": [rules.scores[0], rules.scores[1]],
 					"sets": [rules.sets[0], rules.sets[1]],
 					"cur_set": rules.current_set,
@@ -1487,6 +1493,9 @@ func _physics_process(delta: float) -> void:
 			p.remote_lag_comp_sec = 0.0
 			inp = InputFrame.new()
 		p.step_simulation(delta, inp, shuttle, mode, rules, (not practice_mode) and p == srv)
+
+	if mode.is_doubles() and rules.phase == MatchRules.Phase.RALLY:
+		_apply_doubles_separation()
 
 	if _floor_grace_timer > 0.0:
 		_floor_grace_timer -= delta
@@ -1564,6 +1573,9 @@ func _step_online_client(delta: float) -> void:
 				p.dash_cooldown = float(st.get("dash_cd", 0.0))
 				p.apply_remote_snapshot(delta, st["pos"] as Vector3, st["vel_xz"] as Vector2, bool(st["grounded"]), shuttle)
 
+		if mode != null and mode.is_doubles() and rules != null and rules.phase == MatchRules.Phase.RALLY and not freeze_for_point:
+			_apply_client_doubles_separation()
+
 		# 3. Predict shuttle smoothly on Client (visual-only, zero local scoring faults)
 		shuttle.step_physics(delta, mode, rules)
 
@@ -1599,6 +1611,8 @@ func _maybe_broadcast_snapshot(delta: float) -> void:
 		"ph": int(rules.phase),
 		"st": rules.serving_team,
 		"sr": rules.serving_role,
+		"rr": rules.receiving_role,
+		"cside": [[int(rules.court_side[0][0]), int(rules.court_side[0][1])], [int(rules.court_side[1][0]), int(rules.court_side[1][1])]],
 		"sf": rules.is_serve_flight,
 		"lh": rules.last_hitter_team,
 		"sc": [rules.scores[0], rules.scores[1]],
@@ -1606,6 +1620,52 @@ func _maybe_broadcast_snapshot(delta: float) -> void:
 		"cs": rules.current_set,
 	}
 	OnlineManager.broadcast_world_snapshot(snap)
+
+
+func _apply_doubles_separation() -> void:
+	for t: int in [0, 1]:
+		var roster: Array = _team_players[t]
+		if roster.size() < 2:
+			continue
+		var p0 := roster[0] as PlayerUnit
+		var p1 := roster[1] as PlayerUnit
+		if p0 == null or p1 == null:
+			continue
+		if absf(p0.global_position.y - p1.global_position.y) >= 0.85:
+			continue
+		var d_xz := Vector2(p1.global_position.x - p0.global_position.x, p1.global_position.z - p0.global_position.z)
+		var dist := d_xz.length()
+		if dist >= DOUBLES_SEPARATION_DIST:
+			continue
+		var dir := (d_xz / dist) if dist > 0.001 else Vector2(1.0 if p1.role_index > p0.role_index else -1.0, 0.0)
+		var push := dir * ((DOUBLES_SEPARATION_DIST - dist) * 0.42)
+		p0.global_position.x -= push.x
+		p0.global_position.z -= push.y
+		p1.global_position.x += push.x
+		p1.global_position.z += push.y
+		p0.clamp_to_court_bounds(mode, rules)
+		p1.clamp_to_court_bounds(mode, rules)
+
+
+func _apply_client_doubles_separation() -> void:
+	if _human_player == null:
+		return
+	var roster: Array = _team_players[_human_player.team]
+	for mate_v in roster:
+		var mate := mate_v as PlayerUnit
+		if mate == null or mate == _human_player:
+			continue
+		if absf(_human_player.global_position.y - mate.global_position.y) >= 0.85:
+			continue
+		var d_xz := Vector2(_human_player.global_position.x - mate.global_position.x, _human_player.global_position.z - mate.global_position.z)
+		var dist := d_xz.length()
+		if dist >= DOUBLES_SEPARATION_DIST:
+			continue
+		var dir := (d_xz / dist) if dist > 0.001 else Vector2(1.0 if _human_player.role_index > mate.role_index else -1.0, 0.0)
+		var push := dir * ((DOUBLES_SEPARATION_DIST - dist) * 0.42)
+		_human_player.global_position.x += push.x
+		_human_player.global_position.z += push.y
+		_human_player.clamp_to_court_bounds(mode, rules)
 
 
 func _typed_team(team: int) -> Array[PlayerUnit]:
@@ -1982,6 +2042,8 @@ func _handle_post_point_rules() -> void:
 			"phase": int(rules.phase),
 			"srv_team": rules.serving_team,
 			"srv_role": rules.serving_role,
+			"rec_role": rules.receiving_role,
+			"cside": [[int(rules.court_side[0][0]), int(rules.court_side[0][1])], [int(rules.court_side[1][0]), int(rules.court_side[1][1])]],
 		})
 	_apply_post_point_visuals_and_rewards()
 
@@ -2398,9 +2460,13 @@ func _on_net_world_snapshot(snap: Dictionary) -> void:
 		var host_ph := int(snap["ph"]) as MatchRules.Phase
 		var host_st := int(snap.get("st", rules.serving_team))
 		var host_sr := int(snap.get("sr", rules.serving_role))
-		var phase_changed := (host_ph != rules.phase) or (host_st != rules.serving_team) or (host_sr != rules.serving_role)
-		rules.serving_team = host_st
-		rules.serving_role = host_sr
+		var host_rr := int(snap.get("rr", rules.receiving_role))
+		var host_cside: Array = snap.get("cside", [])
+		var cside_changed := false
+		if host_cside.size() >= 2 and host_cside[0] is Array and host_cside[1] is Array:
+			cside_changed = int((host_cside[0] as Array)[0]) != int(rules.court_side[0][0]) or int((host_cside[1] as Array)[0]) != int(rules.court_side[1][0])
+		var phase_changed := (host_ph != rules.phase) or (host_st != rules.serving_team) or (host_sr != rules.serving_role) or (host_rr != rules.receiving_role) or cside_changed
+		rules.sync_doubles_sides_from_host(host_st, host_sr, host_rr, host_cside)
 		rules.is_serve_flight = bool(snap.get("sf", rules.is_serve_flight))
 		rules.last_hitter_team = int(snap.get("lh", rules.last_hitter_team))
 		var sc: Array = snap.get("sc", [])
@@ -2540,8 +2606,12 @@ func _on_net_event_point_scored(data: Dictionary) -> void:
 	rules.current_set = int(data.get("cur_set", 1))
 	rules.phase = int(data.get("phase", MatchRules.Phase.POINT_SCORED)) as MatchRules.Phase
 	_prev_serving_team = rules.serving_team
-	rules.serving_team = int(data.get("srv_team", 0))
-	rules.serving_role = int(data.get("srv_role", 0))
+	rules.sync_doubles_sides_from_host(
+		int(data.get("srv_team", 0)),
+		int(data.get("srv_role", 0)),
+		int(data.get("rec_role", rules.receiving_role)),
+		data.get("cside", rules.court_side)
+	)
 	_apply_post_point_visuals_and_rewards()
 
 
@@ -2555,8 +2625,12 @@ func _on_net_event_serve_reset(data: Dictionary) -> void:
 	rules.sets[0] = int(st[0])
 	rules.sets[1] = int(st[1])
 	rules.current_set = int(data.get("cur_set", 1))
-	rules.serving_team = int(data.get("srv_team", 0))
-	rules.serving_role = int(data.get("srv_role", 0))
+	rules.sync_doubles_sides_from_host(
+		int(data.get("srv_team", 0)),
+		int(data.get("srv_role", 0)),
+		int(data.get("rec_role", rules.receiving_role)),
+		data.get("cside", rules.court_side)
+	)
 	rules.phase = MatchRules.Phase.SERVE
 	rules.is_serve_flight = false
 	_setup_serve_positions()
