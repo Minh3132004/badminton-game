@@ -341,12 +341,10 @@ jobs:
             $COMPOSE_CMD -f docker-compose.prod.yml up -d --remove-orphans
           fi
 
-          # Attach badminton-server to shared host Caddy network (alumnect_default) when present
+          # Attach badminton-server to shared host Caddy network (alumnect_default)
           if $DOCKER_CMD network inspect alumnect_default >/dev/null 2>&1; then
             $DOCKER_CMD network connect alumnect_default badminton-server 2>/dev/null || true
             $DOCKER_CMD exec alumnect-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || true
-          else
-            $DOCKER_CMD exec badminton-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || true
           fi
 
           for i in $(seq 1 20); do
