@@ -2039,8 +2039,25 @@ class PrecompressedStaticFiles(StaticFiles):
         ".pck": "application/octet-stream",
     }
 
+    _SPLASH_DL_PILL = (
+        '\n\t\t\t<a id="bp-dl-pill" href="/download" style="position:fixed;right:20px;top:18px;z-index:20;'
+        'display:inline-flex;align-items:center;gap:7px;padding:10px 18px;border-radius:999px;'
+        'background:linear-gradient(135deg,#ffd65c,#f5b942);color:#141824;'
+        'font:800 13px/1 system-ui,-apple-system,Segoe UI,sans-serif;text-decoration:none;'
+        'box-shadow:0 8px 24px rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.45)">'
+        '&#8595; Tải App PC (.exe)</a>'
+    )
+
     async def get_response(self, path: str, scope: Any):
         req_path = path.lstrip("/")
+        if req_path in ("", ".", "index.html") and scope.get("method", "GET") == "GET":
+            idx_file = Path(self.directory) / "index.html"
+            if idx_file.is_file():
+                html = idx_file.read_text(encoding="utf-8", errors="replace")
+                marker = '<div id="status-notice"></div>'
+                if marker in html and 'id="bp-dl-pill"' not in html:
+                    html = html.replace(marker, marker + self._SPLASH_DL_PILL, 1)
+                return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
         if req_path and not req_path.endswith("/"):
             ext = Path(req_path).suffix.lower()
             if ext in self._PRECOMPRESSED_TYPES:
