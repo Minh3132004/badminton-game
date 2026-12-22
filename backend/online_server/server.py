@@ -2040,7 +2040,8 @@ class PrecompressedStaticFiles(StaticFiles):
     }
 
     _SPLASH_DL_PILL = (
-        '\n\t\t\t<a id="bp-dl-pill" href="/download" style="position:fixed;right:20px;top:18px;z-index:20;'
+        '\n\t\t\t<a id="bp-dl-pill" href="/download" title="Tải Badminton Pro (.exe / .zip) cho Windows PC" '
+        'style="position:fixed;right:20px;top:18px;z-index:20;'
         'display:inline-flex;align-items:center;gap:7px;padding:10px 18px;border-radius:999px;'
         'background:linear-gradient(135deg,#ffd65c,#f5b942);color:#141824;'
         'font:800 13px/1 system-ui,-apple-system,Segoe UI,sans-serif;text-decoration:none;'
