@@ -26,6 +26,8 @@ var _diff_buttons: Dictionary = {}
 var _pts_buttons: Dictionary = {}
 var _settings_btn: Button
 var _settings_modal: SettingsModal
+var _quit_btn: Button
+var _quit_overlay: Control
 var _notice_panel: PanelContainer
 var _notice_lbl: Label
 var _notice_timer: float = 0.0
@@ -155,6 +157,12 @@ func _build_layout() -> void:
 	)
 	top_bar.add_child(_settings_btn)
 
+	if not PlatformProfile.is_web():
+		_quit_btn = UIPalette.make_button("✕ THOÁT", &"festive", Vector2(104.0, 38.0), 12)
+		_quit_btn.tooltip_text = "Thoát game [ESC]"
+		_quit_btn.pressed.connect(_open_quit_confirm)
+		top_bar.add_child(_quit_btn)
+
 	# --- 2. Main Lobby Content (Refined Left Play Card + 100% Unobstructed 3D Athlete Showcase Right!) ---
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -250,7 +258,7 @@ func _build_layout() -> void:
 	var diff_row := HBoxContainer.new()
 	diff_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(diff_row)
-	for d_cfg in [["easy", "MÁY DỄ"], ["normal", "MÁY CHUẨN"], ["pro", "MÁY CAO THỦ"]]:
+	for d_cfg in [["easy", "MÁY DỄ"], ["normal", "MÁY TRUNG BÌNH"], ["pro", "MÁY CAO THỦ"]]:
 		var did: String = d_cfg[0]
 		var db := UIPalette.make_button(str(d_cfg[1]), &"glass", Vector2(0.0, 32.0), 11)
 		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -389,6 +397,10 @@ func _build_layout() -> void:
 		_pending_open_online = false
 	)
 	add_child(_auth_modal)
+
+	# --- 6. Exit Game Confirmation Modal (Desktop / Mobile) ---
+	if not PlatformProfile.is_web():
+		_build_quit_modal()
 
 	# Quiet bottom-right build tag (lets players confirm both PCs are on the same latest build)
 	if FileAccess.file_exists("res://data/build_version.txt"):
@@ -808,6 +820,94 @@ func _show_notice(msg: String) -> void:
 	_notice_lbl.text = msg
 	_notice_panel.visible = true
 	_notice_timer = 2.4
+
+
+func _build_quit_modal() -> void:
+	_quit_overlay = Control.new()
+	_quit_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_quit_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_quit_overlay.visible = false
+	add_child(_quit_overlay)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.05, 0.11, 0.72)
+	_quit_overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_quit_overlay.add_child(center)
+
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(380.0, 0.0)
+	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.98, 0.30, 0.38, 0.65), 22))
+	center.add_child(card)
+
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 26)
+	pad.add_theme_constant_override("margin_right", 26)
+	pad.add_theme_constant_override("margin_top", 22)
+	pad.add_theme_constant_override("margin_bottom", 22)
+	card.add_child(pad)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	pad.add_child(v)
+
+	var ttl := UIPalette.make_label("THOÁT GAME?", 22, UIPalette.TEXT_PRIMARY, &"extrabold")
+	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(ttl)
+
+	var sub := UIPalette.make_label("Bạn có chắc chắn muốn thoát Badminton Pro không?", 13, UIPalette.TEXT_MUTED, &"medium")
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(sub)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	v.add_child(row)
+
+	var cancel_btn := UIPalette.make_button("Ở LẠI", &"glass", Vector2(0.0, 44.0), 14)
+	cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel_btn.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		_quit_overlay.visible = false
+	)
+	row.add_child(cancel_btn)
+
+	var ok_btn := UIPalette.make_button("✕ THOÁT GAME", &"festive", Vector2(0.0, 44.0), 14)
+	ok_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ok_btn.pressed.connect(_confirm_quit_game)
+	row.add_child(ok_btn)
+
+
+func _open_quit_confirm() -> void:
+	GameBus.ui_clicked.emit()
+	if _quit_overlay != null:
+		_quit_overlay.visible = true
+
+
+func _confirm_quit_game() -> void:
+	GameBus.ui_clicked.emit()
+	if UserSettings != null:
+		UserSettings.save_settings()
+	if OnlineManager != null:
+		OnlineManager.disconnect_all(true)
+	get_tree().quit(0)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if PlatformProfile.is_web() or _quit_overlay == null:
+		return
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo and ke.keycode == KEY_ESCAPE:
+			if _quit_overlay.visible:
+				_quit_overlay.visible = false
+				get_viewport().set_input_as_handled()
+			elif (_settings_modal == null or not _settings_modal.visible) and (_auth_modal == null or not _auth_modal.visible) and (_lb_overlay == null or not _lb_overlay.visible):
+				_open_quit_confirm()
+				get_viewport().set_input_as_handled()
 
 
 func _cycle_arena() -> void:

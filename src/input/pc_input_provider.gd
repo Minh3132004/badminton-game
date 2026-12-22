@@ -6,8 +6,8 @@ extends InputProvider
 #   Custom Key (SHIFT) / Mouse4-5 -> Athletic Quick-Step Dash / Diving Save Lunge!
 #   Mouse                  -> 1:1 unshaken court raycast (zero shake jitter!)
 #   Space                  -> Athletic Jump (click LMB/RMB in mid-air for Jump Smash / Jump Drop!)
-#   LMB / J                -> Clear / Net Kill on ground (auto Rescue-Dash if stretching far!) · Jump Smash in mid-air!
-#   RMB / K                -> Drop on ground (auto Rescue-Dash if stretching far!) · Jump Drop in mid-air!
+#   LMB / J                -> Clear / Net Kill on ground · Jump Smash in mid-air!
+#   RMB / K                -> Drop on ground · Jump Drop in mid-air!
 #   Q / E / MMB            -> HERO ULTIMATE SKILL!
 
 var viewer_team: int = 0

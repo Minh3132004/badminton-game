@@ -1869,29 +1869,6 @@ func _begin_rally_swing(shot_kind: StringName, aim_world: Vector2, has_aim: bool
 		_apply_remote_swing_compensation()
 		return
 
-	# SMART RESCUE-DASH: If swinging on ground to save an incoming shuttle beyond normal reach while Dash is ready,
-	# automatically lunge-dash into the intercept! (No awkward Shift+Click combo needed!)
-	var incoming_ok := shuttle.active_in_flight and not shuttle.is_serve_toss and rules != null and rules.last_hitter_team != team
-	var on_my_half := (team == 0 and shuttle.global_position.z >= -0.20) or (team == 1 and shuttle.global_position.z <= 0.20)
-	var defending_ult := incoming_ok and shuttle.active_skill_id != &""
-	var rescue_max_d := 3.85 if defending_ult else 3.35
-	var intercept_pt := Vector2(shuttle.predicted_landing.x, shuttle.predicted_landing.z) if (shuttle.time_to_land > 0.01 and shuttle.time_to_land <= 0.45) else Vector2(shuttle.global_position.x, shuttle.global_position.z)
-	var to_rescue := intercept_pt - Vector2(global_position.x, global_position.z)
-	var d_rescue := to_rescue.length()
-	if is_human and is_grounded and incoming_ok and on_my_half and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and (not stamina_exhausted) and stamina >= 18.0 and d_flat > PHYSICAL_REACH_XZ * 0.96 and d_rescue > PHYSICAL_REACH_XZ * 0.90 and d_rescue <= rescue_max_d:
-		var r_dir := to_rescue.normalized()
-		_consume_stamina(22.0, 0.55)
-		_dash_timer = 0.16
-		_dash_vel = r_dir * (14.4 if _overdrive_timer > 0.0 else 12.8)
-		dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
-		_takeoff_stretch = 0.35
-		_swing_is_lunge = true
-		_swing_windup_dur = SWING_WINDUP_NORMAL
-		_swing_active_dur = 0.165
-		dashed.emit(self, global_position, Vector3(r_dir.x, 0.0, r_dir.y))
-		_apply_remote_swing_compensation()
-		return
-
 	# Subtle grounded step-in lunge (bounded speed <= MAX_LUNGE_SPEED so player stays planted, never glides!)
 	var smash_range := LUNGE_MAX_XZ + (0.14 if shot_kind == &"smash" else 0.0)
 	if shuttle.active_in_flight and d_flat > PHYSICAL_REACH_XZ * 0.82 and d_flat <= smash_range:
@@ -2620,7 +2597,7 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 	# Predict Ground Charge-and-Release Jump & Stamina immediately on Online Client (0ms!)
 	_try_takeoff_jump(dt, input, rules, shuttle, dist_to_sh)
 
-	# Predict Manual Dash OR Smart Rescue-Dash immediately (respecting stamina!)
+	# Predict Manual Dash immediately when player explicitly presses the Dash key/button (respecting stamina!)
 	if rules != null and rules.phase == MatchRules.Phase.RALLY and is_grounded and dash_cooldown <= 0.0 and _dash_locked_timer <= 0.0 and (not stamina_exhausted) and stamina >= 18.0 and _swing_state != SwingState.SKILL_CHARGE and _swing_state != SwingState.SKILL_WINDUP:
 		if input.has_action(InputFrame.ACTION_DASH):
 			var dash_dir := input.move_xz
@@ -2637,22 +2614,6 @@ func step_local_client_prediction(dt: float, input: InputFrame, mode: MatchModeD
 				_takeoff_stretch = 0.35
 				dashed_now = true
 				dashed.emit(self, global_position, Vector3(dash_dir.x, 0.0, dash_dir.y))
-		elif shuttle != null and (input.has_action(InputFrame.ACTION_CLEAR) or input.has_action(InputFrame.ACTION_DROP) or input.has_action(InputFrame.ACTION_SMASH)):
-			var incoming_ok := shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != team
-			var on_my_half := (team == 0 and shuttle.global_position.z >= -0.20) or (team == 1 and shuttle.global_position.z <= 0.20)
-			var rescue_max_d := 3.85 if (incoming_ok and shuttle.active_skill_id != &"") else 3.35
-			var intercept_pt := Vector2(shuttle.predicted_landing.x, shuttle.predicted_landing.z) if (shuttle.time_to_land > 0.01 and shuttle.time_to_land <= 0.45) else Vector2(shuttle.global_position.x, shuttle.global_position.z)
-			var to_rescue := intercept_pt - Vector2(global_position.x, global_position.z)
-			var d_rescue := to_rescue.length()
-			if incoming_ok and on_my_half and dist_to_sh > PHYSICAL_REACH_XZ * 0.96 and d_rescue > PHYSICAL_REACH_XZ * 0.90 and d_rescue <= rescue_max_d:
-				var r_dir := to_rescue.normalized()
-				_consume_stamina(22.0, 0.55)
-				_dash_timer = 0.16
-				_dash_vel = r_dir * (14.4 if _overdrive_timer > 0.0 else 12.8)
-				dash_cooldown = 0.50 if _overdrive_timer > 0.0 else 0.95
-				_takeoff_stretch = 0.35
-				dashed_now = true
-				dashed.emit(self, global_position, Vector3(r_dir.x, 0.0, r_dir.y))
 
 	# Exact mirror of Host movement physics (identical acceleration, shoe-grip braking, fatigue & bounds!)
 	if _dash_timer > 0.0:

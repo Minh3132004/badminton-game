@@ -51,6 +51,9 @@ var _local_team: int = 0
 var _is_online_host: bool = false
 var _is_online_client: bool = false
 var _is_dedicated_host: bool = false
+var _is_spectator: bool = false
+var _online_n0: String = "ĐỘI XANH"
+var _online_n1: String = "ĐỘI ĐỎ"
 var _net_snap_accum: float = 0.0
 var _remote_player_targets: Dictionary = {} # player_id -> {pos, vel_xz, grounded, dash_cd, ack_tick}
 var _client_idle_time: float = 0.0
@@ -164,6 +167,8 @@ func _ready() -> void:
 	hud.emote_requested.connect(_send_quick_emote_by_index)
 	hud.drill_cycle_requested.connect(_cycle_practice_drill)
 	hud.camera_cycle_requested.connect(_cycle_camera_preset)
+	hud.spectator_flip_requested.connect(_toggle_spectator_side)
+	hud.spectator_leave_requested.connect(_leave_spectate_to_lobby)
 	if not AudioManager.commentator_line_started.is_connected(_on_commentator_line_started):
 		AudioManager.commentator_line_started.connect(_on_commentator_line_started)
 	if not UserSettings.settings_changed.is_connected(_on_user_settings_changed):
@@ -192,6 +197,8 @@ func _connect_online_signals() -> void:
 	OnlineManager.ping_updated.connect(_on_online_ping_updated)
 	OnlineManager.peer_disconnected_notice.connect(_on_online_peer_left)
 	OnlineManager.return_to_lobby_received.connect(_on_online_return_lobby)
+	OnlineManager.spectator_count_updated.connect(_on_online_spectator_count)
+	OnlineManager.spectate_ended.connect(_on_online_spectate_ended)
 
 
 func _disconnect_online_signals() -> void:
@@ -225,6 +232,10 @@ func _disconnect_online_signals() -> void:
 		OnlineManager.peer_disconnected_notice.disconnect(_on_online_peer_left)
 	if OnlineManager.return_to_lobby_received.is_connected(_on_online_return_lobby):
 		OnlineManager.return_to_lobby_received.disconnect(_on_online_return_lobby)
+	if OnlineManager.spectator_count_updated.is_connected(_on_online_spectator_count):
+		OnlineManager.spectator_count_updated.disconnect(_on_online_spectator_count)
+	if OnlineManager.spectate_ended.is_connected(_on_online_spectate_ended):
+		OnlineManager.spectate_ended.disconnect(_on_online_spectate_ended)
 
 
 func _exit_tree() -> void:
@@ -254,6 +265,9 @@ func _on_rematch_pressed() -> void:
 		Engine.time_scale = 1.0
 		AudioManager.set_cinematic_duck(false)
 		AudioManager.set_crowd_ambience(false)
+		if _is_spectator:
+			_leave_spectate_to_lobby()
+			return
 		OnlineManager.host_return_to_lobby()
 		return
 	start_match(initial_mode_id, practice_mode)
@@ -268,13 +282,43 @@ func _on_online_return_lobby() -> void:
 	GameBus.request_open_online_lobby.emit()
 
 
+func _leave_spectate_to_lobby() -> void:
+	_abort_cinematic()
+	_stop_instant_replay()
+	Engine.time_scale = 1.0
+	AudioManager.set_cinematic_duck(false)
+	AudioManager.set_crowd_ambience(false)
+	GameBus.ui_clicked.emit()
+	if OnlineManager != null and OnlineManager.transport == OnlineManager.Transport.CLOUD_WS:
+		OnlineManager.cloud_leave_room()
+		GameBus.request_open_online_lobby.emit()
+	else:
+		GameBus.request_return_to_title.emit()
+
+
+func _toggle_spectator_side() -> void:
+	if not _is_spectator:
+		return
+	GameBus.ui_clicked.emit()
+	_local_team = 1 - _local_team
+	if camera_rig != null:
+		camera_rig.set_viewer_team(_local_team)
+	if hud != null:
+		hud.set_online_banner(true, _online_n0, _online_n1, _local_team, OnlineManager.current_ping_ms if OnlineManager != null else -1)
+		if rules != null:
+			hud.update_scoreboard(rules, _local_team)
+		hud.flash_toast("📷 GÓC NHÌN: %s" % (_online_n0 if _local_team == 0 else _online_n1), 1.1, UIPalette.ACCENT_CYAN)
+
+
 func _on_menu_pressed() -> void:
 	_abort_cinematic()
 	Engine.time_scale = 1.0
 	AudioManager.set_cinematic_duck(false)
 	AudioManager.set_crowd_ambience(false)
 	GameBus.ui_clicked.emit()
-	if online_match:
+	if _is_spectator:
+		_leave_spectate_to_lobby()
+	elif online_match:
 		OnlineManager.disconnect_all()
 		GameBus.request_return_to_title.emit()
 	elif not tournament_config.is_empty():
@@ -315,10 +359,11 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	shuttle.deceptive_mode_practice = practice_mode
 
 	# Determine Online / Tournament / Offline mode config
-	_is_online_host = online_match and OnlineManager != null and OnlineManager.is_host()
-	_is_online_client = online_match and OnlineManager != null and OnlineManager.is_client()
+	_is_spectator = online_match and ((OnlineManager != null and OnlineManager.is_spectator) or bool(online_config.get("is_spectator", false)))
+	_is_online_host = online_match and OnlineManager != null and OnlineManager.is_host() and not _is_spectator
+	_is_online_client = online_match and ((OnlineManager != null and OnlineManager.is_client()) or _is_spectator)
 	_is_dedicated_host = _is_online_host and bool(online_config.get("dedicated", false))
-	_local_team = OnlineManager.local_team if (online_match and OnlineManager != null and not _is_dedicated_host) else 0
+	_local_team = 0 if _is_spectator else (OnlineManager.local_team if (online_match and OnlineManager != null and not _is_dedicated_host) else 0)
 	shuttle.online_client_mode = _is_online_client
 
 	var eff_mode_id := &"1v1" if practice_mode else mode_id
@@ -380,17 +425,23 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 			if not t0_b.is_empty():
 				n0 = "%s & %s" % [n0, str(t0_b.get("name", "ĐỒNG ĐỘI"))]
 			var ad := str(online_config.get("ai_diff", "normal"))
-			var ad_lbl := "MÁY DỄ" if ad == "easy" else ("MÁY CAO THỦ" if ad == "pro" else "MÁY CHUẨN")
+			var ad_lbl := "MÁY DỄ" if ad == "easy" else ("MÁY CAO THỦ" if ad == "pro" else "MÁY TRUNG BÌNH")
 			n1 = "2 %s" % ad_lbl
+		_online_n0 = n0
+		_online_n1 = n1
 		hud.set_online_banner(true, n0, n1, _local_team, OnlineManager.current_ping_ms)
-		ProfileStore.unlock_achievement("online_warrior")
+		hud.set_spectator_mode(_is_spectator, OnlineManager.spectator_count if OnlineManager != null else 0)
+		if not _is_spectator:
+			ProfileStore.unlock_achievement("online_warrior")
 	elif not tournament_config.is_empty():
 		var r_name := str(tournament_config.get("round_name", "CÚP QUỐC TẾ"))
 		var opp_name := str(tournament_config.get("opponent_name", "RIVAL"))
 		var my_name := str(ProfileStore.data.get("display_name", "BẠN"))
 		hud.set_online_banner(true, my_name, "%s (%s)" % [opp_name, r_name], 0, -1)
+		hud.set_spectator_mode(false, 0)
 	else:
 		hud.set_online_banner(false)
+		hud.set_spectator_mode(false, 0)
 
 	if practice_mode:
 		_setup_practice()
@@ -403,14 +454,17 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 		hud.set_practice_mode(false)
 		hud.update_scoreboard(rules, _local_team)
 		_refresh_drama_and_jumbotron("TRẬN ĐẤU BẮT ĐẦU!", UIPalette.ACCENT_CYAN)
-		_trigger_vs_intro()
-		if not _is_dedicated_host:
-			_call_umpire(&"ump_love_all", "LOVE ALL — PLAY!", &"play", 0)
-			var is_final := int(tournament_config.get("round_idx", -1)) == 2
-			if is_final:
-				_say_blv(&"final", 2)
-			else:
-				_say_blv(&"start", 2)
+		if _is_spectator:
+			hud.flash_toast("👁 ĐANG XEM TRỰC TIẾP · %s vs %s" % [_online_n0, _online_n1], 2.2, UIPalette.ACCENT_GOLD)
+		else:
+			_trigger_vs_intro()
+			if not _is_dedicated_host:
+				_call_umpire(&"ump_love_all", "LOVE ALL — PLAY!", &"play", 0)
+				var is_final := int(tournament_config.get("round_idx", -1)) == 2
+				if is_final:
+					_say_blv(&"final", 2)
+				else:
+					_say_blv(&"start", 2)
 	GameBus.serve_ready.emit()
 
 
@@ -534,7 +588,7 @@ func _spawn_teams() -> void:
 	_mobile_provider = null
 
 	var active_human_provider: InputProvider = null
-	if not _is_dedicated_host:
+	if not _is_dedicated_host and not _is_spectator:
 		if PlatformProfile.is_mobile():
 			_mobile_provider = MobileInputProvider.new()
 			_mobile_provider.set_viewer_team(_local_team)
@@ -577,7 +631,7 @@ func _spawn_teams() -> void:
 					slot_peer_id = int(pinfo.get("peer_id", -1))
 					oid = str(pinfo.get("outfit_id", "blaze_red"))
 					rk = CatalogDB.get_racket(str(pinfo.get("racket_id", "solar_flame")))
-					if not _is_dedicated_host and slot_peer_id == OnlineManager.local_peer_id:
+					if not _is_dedicated_host and not _is_spectator and slot_peer_id == OnlineManager.local_peer_id:
 						is_local_human = true
 					else:
 						is_remote_human = true
@@ -700,6 +754,8 @@ func _find_emote_actor(team: int, sender_name: String) -> PlayerUnit:
 
 
 func _send_quick_emote_by_index(idx: int) -> void:
+	if _is_spectator:
+		return
 	if idx < 0 or idx >= QUICK_EMOTES.size():
 		return
 	var txt := QUICK_EMOTES[idx]
@@ -926,6 +982,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				KEY_V:
 					if not hud.is_modal_blocking() and UserSettings.dash_keycode != KEY_V:
 						_cycle_camera_preset()
+						return
+				KEY_TAB:
+					if _is_spectator and not hud.is_modal_blocking():
+						_toggle_spectator_side()
 						return
 				KEY_R:
 					if not online_match and not hud.is_modal_blocking() and UserSettings.dash_keycode != KEY_R:
@@ -1964,7 +2024,7 @@ func _apply_post_point_visuals_and_rewards() -> void:
 		var mmr_after := maxi(0, mmr_before + mmr_delta)
 
 		var tour_res := {}
-		if not _match_recorded and not _is_dedicated_host:
+		if not _match_recorded and not _is_dedicated_host and not _is_spectator:
 			_match_recorded = true
 			ProfileStore.record_match_result(String(mode.mode_id), str(court_cfg.get("id", "indoor_maple")), my_score, opp_score, human_won, is_ranked_match)
 			if not tournament_config.is_empty():
@@ -1974,6 +2034,7 @@ func _apply_post_point_visuals_and_rewards() -> void:
 		var base_xp := (120 if human_won else 45) if is_ranked_match else (95 if human_won else 35)
 		var coins_gain := base_coins + int(tour_res.get("coins_bonus", 0))
 		var xp_gain := base_xp + int(tour_res.get("xp_bonus", 0))
+		var win_name := _online_n0 if rules.last_point_winner == 0 else _online_n1
 		hud.show_match_result({
 			"won": human_won,
 			"sets_home": my_sets,
@@ -1990,6 +2051,8 @@ func _apply_post_point_visuals_and_rewards() -> void:
 			"is_tournament": not tournament_config.is_empty(),
 			"is_champion": bool(tour_res.get("champion", false)),
 			"is_online": online_match,
+			"is_spectator": _is_spectator,
+			"winner_name": win_name,
 			"is_ranked": is_ranked_match and ProfileStore.is_logged_in,
 			"mmr_delta": mmr_delta,
 			"mmr_after": mmr_after,
@@ -2491,7 +2554,7 @@ func _on_net_event_serve_reset(data: Dictionary) -> void:
 	_setup_serve_positions()
 	hud.update_scoreboard(rules, _local_team)
 	_refresh_drama_and_jumbotron()
-	if rules.serving_team == _local_team and hud != null:
+	if not _is_spectator and rules.serving_team == _local_team and hud != null:
 		hud.flash_toast("LƯỢT BẠN PHÁT CẦU!", 1.10, UIPalette.ACCENT_CYAN)
 
 
@@ -2535,8 +2598,32 @@ func _on_online_ping_updated(ping_ms: int) -> void:
 		hud.update_online_ping(ping_ms)
 
 
+func _on_online_spectator_count(count: int) -> void:
+	if online_match and hud != null:
+		hud.update_spectator_count(count)
+
+
+func _on_online_spectate_ended(msg: String) -> void:
+	if not _is_spectator:
+		return
+	_abort_cinematic()
+	_stop_instant_replay()
+	Engine.time_scale = 1.0
+	AudioManager.set_cinematic_duck(false)
+	AudioManager.set_crowd_ambience(false)
+	if OnlineManager != null:
+		OnlineManager.connection_state_changed.emit("info", msg)
+	GameBus.request_open_online_lobby.emit()
+
+
 func _on_online_peer_left(peer_name: String) -> void:
 	if not online_match:
+		return
+	if _is_spectator:
+		if hud != null:
+			hud.flash_toast("%s ĐÃ RỜI TRẬN!" % peer_name.to_upper(), 2.2, Color(1.0, 0.42, 0.36))
+		if peer_name == "Máy chủ Online":
+			_on_online_spectate_ended("Mất kết nối máy chủ Online.")
 		return
 	# On Host in 2v2 / 2v2_coop, seamlessly hand any disconnected peer's character to an AI Bot so nobody freezes!
 	if _is_online_host:

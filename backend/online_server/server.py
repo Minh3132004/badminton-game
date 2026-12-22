@@ -449,6 +449,7 @@ class ConnectedPeer:
         self.mmr = 1000
         self.platform = "pc"
         self.room_code: str | None = None
+        self.is_spectator: bool = False
         self.team: int = 0
         self.slot_role: int = 0
         self.ready: bool = False
@@ -497,6 +498,9 @@ class ConnectedPeer:
         }
 
 
+MAX_SPECTATORS_PER_ROOM = 12
+
+
 class OnlineRoom:
     def __init__(
         self,
@@ -509,6 +513,7 @@ class OnlineRoom:
         is_public: bool = True,
         ai_diff: str = "normal",
         is_ranked: bool = False,
+        is_quickmatch: bool = False,
     ) -> None:
         self.code = code
         self.host_peer_id = host_peer.peer_id
@@ -519,10 +524,15 @@ class OnlineRoom:
         self.ai_diff = ai_diff if ai_diff in ("easy", "normal", "pro") else "normal"
         self.is_public = is_public
         self.is_ranked = bool(is_ranked) and self.mode_id in ("1v1", "2v2")
+        self.is_quickmatch = bool(is_quickmatch)
         self.in_match = False
         self.created_at = time.time()
         self.last_activity_at = time.time()
         self.peers: dict[int, ConnectedPeer] = {}
+        self.spectators: dict[int, ConnectedPeer] = {}
+
+    def all_members(self) -> list[ConnectedPeer]:
+        return list(self.peers.values()) + list(self.spectators.values())
 
     @property
     def max_slots(self) -> int:
@@ -562,10 +572,34 @@ class OnlineRoom:
             "in_match": self.in_match,
             "players": len(self.peers),
             "max_players": self.max_slots,
+            "spectators": len(self.spectators),
+            "max_spectators": MAX_SPECTATORS_PER_ROOM,
+            "can_spectate": bool(len(self.spectators) < MAX_SPECTATORS_PER_ROOM),
         }
 
     def roster_dict(self) -> dict[str, Any]:
         return {str(pid): p.to_roster_dict(self.host_peer_id) for pid, p in self.peers.items()}
+
+    def spectators_list(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "peer_id": sp.peer_id,
+                "name": sp.name,
+                "username": sp.username,
+                "verified": sp.is_authenticated,
+                "outfit_id": sp.outfit_id,
+                "platform": sp.platform,
+            }
+            for sp in self.spectators.values()
+        ]
+
+    def room_state_payload(self) -> dict[str, Any]:
+        return {
+            "t": "room_state",
+            "settings": self.settings_dict(),
+            "roster": self.roster_dict(),
+            "spectators": self.spectators_list(),
+        }
 
 
 class RelayHub:
@@ -635,9 +669,15 @@ class RelayHub:
     def _list_public_rooms_unlocked(self) -> list[dict[str, Any]]:
         out = []
         for room in self.rooms.values():
-            if room.is_public and not room.in_match and len(room.peers) < room.max_slots:
+            if not room.peers:
+                continue
+            if room.is_public or (room.in_match and room.is_quickmatch and len(room.peers) >= 2):
                 out.append(room.settings_dict())
-        out.sort(key=lambda x: x["players"], reverse=True)
+        out.sort(key=lambda x: (
+            2 if x["in_match"] else (1 if x["players"] >= x["max_players"] else 0),
+            -x["players"],
+            -x.get("spectators", 0),
+        ))
         return out
 
     def list_public_rooms(self) -> list[dict[str, Any]]:
@@ -695,7 +735,12 @@ class RelayHub:
                 if rm:
                     for p in rm.peers.values():
                         p.room_code = None
+                        p.is_spectator = False
                         p.ready = False
+                    for sp in rm.spectators.values():
+                        sp.room_code = None
+                        sp.is_spectator = False
+                        sp.ready = False
                     removed = True
         if removed:
             self.schedule_lobby_broadcast()
@@ -706,53 +751,93 @@ class RelayHub:
                 q_list.remove(peer.peer_id)
         peer.queue_mode = None
 
-    def _leave_room_unlocked(self, peer: ConnectedPeer) -> tuple[list[ConnectedPeer], dict[str, Any] | None, dict[str, Any] | None]:
+    def _detach_spectators_unlocked(self, room: OnlineRoom, reason: str) -> tuple[list[ConnectedPeer], dict[str, Any]]:
+        specs = list(room.spectators.values())
+        room.spectators.clear()
+        for sp in specs:
+            sp.room_code = None
+            sp.is_spectator = False
+            sp.team = 0
+            sp.slot_role = 0
+            sp.ready = False
+        return specs, {
+            "t": "spectate_ended",
+            "msg": reason,
+            "rooms": self._list_public_rooms_unlocked(),
+            "online_count": len(self.peers),
+        }
+
+    def _leave_room_unlocked(
+        self, peer: ConnectedPeer
+    ) -> tuple[list[ConnectedPeer], dict[str, Any] | None, dict[str, Any] | None, list[ConnectedPeer], dict[str, Any] | None]:
         if not peer.room_code:
-            return [], None, None
+            peer.is_spectator = False
+            return [], None, None, [], None
         code = peer.room_code
+        was_spec = peer.is_spectator
         peer.room_code = None
+        peer.is_spectator = False
         peer.ready = False
         room = self.rooms.get(code)
         if not room:
-            return [], None, None
+            return [], None, None, [], None
+        if was_spec or peer.peer_id in room.spectators:
+            room.spectators.pop(peer.peer_id, None)
+            room.last_activity_at = time.time()
+            spec_msg = {"t": "spectator_count", "count": len(room.spectators)}
+            lobby_state = None if room.in_match else room.room_state_payload()
+            return room.all_members(), spec_msg, lobby_state, [], None
+
         room.peers.pop(peer.peer_id, None)
         room.last_activity_at = time.time()
         if not room.peers:
             self.rooms.pop(code, None)
-            return [], None, None
+            spec_targets, spec_end = self._detach_spectators_unlocked(room, "Phòng đấu đã đóng.")
+            return [], None, None, spec_targets, spec_end
 
         was_host = peer.peer_id == room.host_peer_id
+        was_in_match = room.in_match
         leave_msg: dict[str, Any] = {"t": "peer_left", "peer_id": peer.peer_id, "name": peer.name, "was_host": was_host}
+        spec_targets: list[ConnectedPeer] = []
+        spec_end: dict[str, Any] | None = None
         if was_host:
             new_host = next(iter(room.peers.values()))
             room.host_peer_id = new_host.peer_id
             new_host.ready = True
             room.in_match = False
             leave_msg["new_host_id"] = new_host.peer_id
+            if was_in_match and room.spectators:
+                spec_targets, spec_end = self._detach_spectators_unlocked(room, "Chủ phòng đã rời trận đấu.")
         elif len(room.peers) < 2:
             room.in_match = False
-        targets = list(room.peers.values())
-        state_msg = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
-        return targets, leave_msg, state_msg
+            if was_in_match and room.spectators:
+                spec_targets, spec_end = self._detach_spectators_unlocked(room, f"{peer.name} đã rời trận đấu.")
+        targets = room.all_members()
+        state_msg = room.room_state_payload()
+        return targets, leave_msg, state_msg, spec_targets, spec_end
 
     async def leave_room(self, peer: ConnectedPeer) -> None:
         async with self._lock:
-            targets, leave_msg, state_msg = self._leave_room_unlocked(peer)
+            targets, leave_msg, state_msg, spec_targets, spec_end = self._leave_room_unlocked(peer)
         if targets and leave_msg:
             await self._send_json_many(targets, leave_msg)
         if targets and state_msg:
             await self._send_json_many(targets, state_msg)
+        if spec_targets and spec_end:
+            await self._send_json_many(spec_targets, spec_end)
         self.schedule_lobby_broadcast()
 
     async def disconnect_peer(self, peer: ConnectedPeer) -> None:
         async with self._lock:
             self._remove_from_queue_unlocked(peer)
-            targets, leave_msg, state_msg = self._leave_room_unlocked(peer)
+            targets, leave_msg, state_msg, spec_targets, spec_end = self._leave_room_unlocked(peer)
             self.peers.pop(peer.peer_id, None)
         if targets and leave_msg:
             await self._send_json_many(targets, leave_msg)
         if targets and state_msg:
             await self._send_json_many(targets, state_msg)
+        if spec_targets and spec_end:
+            await self._send_json_many(spec_targets, spec_end)
         self.schedule_lobby_broadcast()
 
     def _apply_ws_token(self, peer: ConnectedPeer, token_str: str) -> str | None:
@@ -848,7 +933,7 @@ class RelayHub:
         if msg_type == "create_room":
             async with self._lock:
                 self._remove_from_queue_unlocked(peer)
-                old_targets, old_leave, old_state = self._leave_room_unlocked(peer)
+                old_targets, old_leave, old_state, old_spec_targets, old_spec_end = self._leave_room_unlocked(peer)
                 if len(self.rooms) >= MAX_ROOMS:
                     err_msg = {"t": "error", "msg": "Máy chủ đang đạt giới hạn phòng, vui lòng thử lại sau!"}
                     room_targets, room_state = [], None
@@ -874,17 +959,20 @@ class RelayHub:
                         is_ranked=False,
                     )
                     peer.room_code = code
+                    peer.is_spectator = False
                     peer.team = 0
                     peer.slot_role = 0
                     peer.ready = True
                     room.peers[peer.peer_id] = peer
                     self.rooms[code] = room
-                    room_targets = list(room.peers.values())
-                    room_state = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
+                    room_targets = room.all_members()
+                    room_state = room.room_state_payload()
             if old_targets and old_leave:
                 await self._send_json_many(old_targets, old_leave)
             if old_targets and old_state:
                 await self._send_json_many(old_targets, old_state)
+            if old_spec_targets and old_spec_end:
+                await self._send_json_many(old_spec_targets, old_spec_end)
             if err_msg:
                 await self.safe_send_json(peer, err_msg)
                 return
@@ -896,7 +984,7 @@ class RelayHub:
         if msg_type == "join_room":
             async with self._lock:
                 self._remove_from_queue_unlocked(peer)
-                old_targets, old_leave, old_state = self._leave_room_unlocked(peer)
+                old_targets, old_leave, old_state, old_spec_targets, old_spec_end = self._leave_room_unlocked(peer)
                 if not peer.is_authenticated and "name" in data:
                     peer.name = str(data["name"])[:20] or peer.name
                 if "outfit_id" in data:
@@ -908,31 +996,132 @@ class RelayHub:
                 err_msg = None
                 room_targets: list[ConnectedPeer] = []
                 room_state: dict[str, Any] | None = None
+                auto_spec_launch: dict[str, Any] | None = None
+                auto_spec_count: dict[str, Any] | None = None
                 if not room:
                     err_msg = {"t": "error", "msg": f"Không tìm thấy phòng mã '{code}'!"}
-                elif room.in_match:
-                    err_msg = {"t": "error", "msg": "Phòng này đang trong trận đấu!"}
                 else:
-                    slot = room.allocate_free_slot()
-                    if slot is None:
-                        err_msg = {"t": "error", "msg": "Phòng đã đầy!"}
-                    else:
+                    slot = None if room.in_match else room.allocate_free_slot()
+                    if slot is not None:
                         peer.room_code = code
+                        peer.is_spectator = False
                         peer.team, peer.slot_role = slot
                         peer.ready = False
                         room.peers[peer.peer_id] = peer
                         room.last_activity_at = time.time()
-                        room_targets = list(room.peers.values())
-                        room_state = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
+                        room_targets = room.all_members()
+                        room_state = room.room_state_payload()
+                    elif len(room.spectators) < MAX_SPECTATORS_PER_ROOM:
+                        # Room is full or already in match -> seamlessly seat on Spectator Bench / Live Spectate!
+                        peer.room_code = code
+                        peer.is_spectator = True
+                        peer.team = -1
+                        peer.slot_role = -1
+                        peer.ready = False
+                        room.spectators[peer.peer_id] = peer
+                        room.last_activity_at = time.time()
+                        room_targets = room.all_members()
+                        room_state = room.room_state_payload()
+                        if room.in_match:
+                            auto_spec_launch = {
+                                "t": "launch_match",
+                                "cfg": {
+                                    "mode_id": room.mode_id,
+                                    "court_id": room.court_id,
+                                    "match_points": room.match_points,
+                                    "ai_diff": room.ai_diff,
+                                    "is_ranked": room.is_ranked,
+                                    "roster": room.roster_dict(),
+                                    "room_code": room.code,
+                                    "host_peer_id": room.host_peer_id,
+                                    "dedicated": False,
+                                    "is_spectator": True,
+                                    "spectator_count": len(room.spectators),
+                                },
+                            }
+                            auto_spec_count = {"t": "spectator_count", "count": len(room.spectators), "joined_name": peer.name}
+                    else:
+                        err_msg = {"t": "error", "msg": "Phòng và khán đài đều đã đầy!"}
             if old_targets and old_leave:
                 await self._send_json_many(old_targets, old_leave)
             if old_targets and old_state:
                 await self._send_json_many(old_targets, old_state)
+            if old_spec_targets and old_spec_end:
+                await self._send_json_many(old_spec_targets, old_spec_end)
             if err_msg:
                 await self.safe_send_json(peer, err_msg)
                 return
             if room_targets and room_state:
                 await self._send_json_many(room_targets, room_state)
+            if auto_spec_launch:
+                await self.safe_send_json(peer, auto_spec_launch)
+            if room_targets and auto_spec_count:
+                await self._send_json_many(room_targets, auto_spec_count)
+            self.schedule_lobby_broadcast()
+            return
+
+        if msg_type == "spectate_room":
+            async with self._lock:
+                self._remove_from_queue_unlocked(peer)
+                old_targets, old_leave, old_state, old_spec_targets, old_spec_end = self._leave_room_unlocked(peer)
+                if not peer.is_authenticated and "name" in data:
+                    peer.name = str(data["name"])[:20] or peer.name
+                if "outfit_id" in data:
+                    peer.outfit_id = str(data["outfit_id"])[:40]
+                code = str(data.get("room_code", "")).strip().upper()
+                room = self.rooms.get(code)
+                err_msg = None
+                room_targets = []
+                room_state = None
+                spec_launch = None
+                spec_count_msg = None
+                if not room:
+                    err_msg = {"t": "error", "msg": f"Không tìm thấy phòng mã '{code}'!"}
+                elif len(room.spectators) >= MAX_SPECTATORS_PER_ROOM:
+                    err_msg = {"t": "error", "msg": "Khán đài phòng này đã đầy người xem!"}
+                else:
+                    peer.room_code = code
+                    peer.is_spectator = True
+                    peer.team = -1
+                    peer.slot_role = -1
+                    peer.ready = False
+                    room.spectators[peer.peer_id] = peer
+                    room.last_activity_at = time.time()
+                    room_targets = room.all_members()
+                    room_state = room.room_state_payload()
+                    if room.in_match:
+                        spec_launch = {
+                            "t": "launch_match",
+                            "cfg": {
+                                "mode_id": room.mode_id,
+                                "court_id": room.court_id,
+                                "match_points": room.match_points,
+                                "ai_diff": room.ai_diff,
+                                "is_ranked": room.is_ranked,
+                                "roster": room.roster_dict(),
+                                "room_code": room.code,
+                                "host_peer_id": room.host_peer_id,
+                                "dedicated": False,
+                                "is_spectator": True,
+                                "spectator_count": len(room.spectators),
+                            },
+                        }
+                        spec_count_msg = {"t": "spectator_count", "count": len(room.spectators), "joined_name": peer.name}
+            if old_targets and old_leave:
+                await self._send_json_many(old_targets, old_leave)
+            if old_targets and old_state:
+                await self._send_json_many(old_targets, old_state)
+            if old_spec_targets and old_spec_end:
+                await self._send_json_many(old_spec_targets, old_spec_end)
+            if err_msg:
+                await self.safe_send_json(peer, err_msg)
+                return
+            if room_targets and room_state:
+                await self._send_json_many(room_targets, room_state)
+            if spec_launch:
+                await self.safe_send_json(peer, spec_launch)
+            if room_targets and spec_count_msg:
+                await self._send_json_many(room_targets, spec_count_msg)
             self.schedule_lobby_broadcast()
             return
 
@@ -949,7 +1138,7 @@ class RelayHub:
             launch_msg = None
             q_status = None
             async with self._lock:
-                old_targets, old_leave, old_state = self._leave_room_unlocked(peer)
+                old_targets, old_leave, old_state, old_spec_targets, old_spec_end = self._leave_room_unlocked(peer)
                 self._remove_from_queue_unlocked(peer)
                 if not peer.is_authenticated and "name" in data:
                     peer.name = str(data["name"])[:20] or peer.name
@@ -987,11 +1176,13 @@ class RelayHub:
                             is_public=False,
                             ai_diff=str(data.get("ai_diff", "normal")),
                             is_ranked=is_ranked,
+                            is_quickmatch=True,
                         )
                         slots = [(0, 0), (0, 1)] if mode_id == "2v2_coop" else [(0, 0), (1, 0), (0, 1), (1, 1)]
                         for idx, mp in enumerate(matched_peers):
                             mp.queue_mode = None
                             mp.room_code = code
+                            mp.is_spectator = False
                             mp.team, mp.slot_role = slots[idx]
                             mp.ready = True
                             room.peers[mp.peer_id] = mp
@@ -1019,9 +1210,12 @@ class RelayHub:
                 await self._send_json_many(old_targets, old_leave)
             if old_targets and old_state:
                 await self._send_json_many(old_targets, old_state)
+            if old_spec_targets and old_spec_end:
+                await self._send_json_many(old_spec_targets, old_spec_end)
             if matched_peers and room_state and launch_msg:
                 await self._send_json_many(matched_peers, room_state)
                 await self._send_json_many(matched_peers, launch_msg)
+                self.schedule_lobby_broadcast()
                 return
             if q_status:
                 await self.safe_send_json(peer, q_status)
@@ -1034,24 +1228,132 @@ class RelayHub:
             return
 
         # Below actions require being inside an active room
+        spec_launch_targets: list[ConnectedPeer] = []
+        spec_launch_payload: dict[str, Any] | None = None
         async with self._lock:
             if not peer.room_code or peer.room_code not in self.rooms:
                 return
             room = self.rooms[peer.room_code]
             room.last_activity_at = time.time()
 
-            if msg_type == "update_loadout":
+            if msg_type == "join_team":
+                if room.in_match:
+                    return
+                target_team = int(data.get("team", -1))
+                if target_team not in (0, 1):
+                    return
+                if room.mode_id == "2v2_coop" and target_team != 0:
+                    return
+                req_role = data.get("role", None)
+                max_per_team = 2 if room.mode_id in ("2v2", "2v2_coop") else 1
+                if not peer.is_spectator and peer.team == target_team and (req_role is None or int(req_role) == peer.slot_role):
+                    return
+                if peer.is_spectator and REQUIRE_LOGIN and not peer.is_authenticated:
+                    targets = [peer]
+                    payload = {"t": "error", "msg": "Vui lòng ĐĂNG NHẬP tài khoản để lên sân thi đấu!"}
+                    need_lobby = False
+                else:
+                    chosen_role: int | None = None
+                    if req_role is not None:
+                        rr = int(req_role)
+                        if 0 <= rr < max_per_team and room.find_slot_owner(target_team, rr) is None:
+                            chosen_role = rr
+                    if chosen_role is None:
+                        for r in range(max_per_team):
+                            if room.find_slot_owner(target_team, r) is None:
+                                chosen_role = r
+                                break
+                    if chosen_role is None:
+                        targets = [peer]
+                        payload = {"t": "error", "msg": "Đội này đã đầy!"}
+                        need_lobby = False
+                    else:
+                        if peer.is_spectator:
+                            room.spectators.pop(peer.peer_id, None)
+                            peer.is_spectator = False
+                            peer.ready = False
+                            room.peers[peer.peer_id] = peer
+                        peer.team = target_team
+                        peer.slot_role = chosen_role
+                        targets = room.all_members()
+                        payload = room.room_state_payload()
+                        need_lobby = True
+            elif msg_type == "toggle_spectator":
+                if room.in_match:
+                    return
+                if not peer.is_spectator:
+                    if len(room.spectators) >= MAX_SPECTATORS_PER_ROOM:
+                        targets = [peer]
+                        payload = {"t": "error", "msg": "Khán đài phòng này đã đầy người xem!"}
+                        need_lobby = False
+                    elif peer.peer_id == room.host_peer_id and len(room.peers) < 2:
+                        targets = [peer]
+                        payload = {"t": "error", "msg": "Cần ít nhất 1 người chơi khác trên sân trước khi Chủ phòng xuống xem!"}
+                        need_lobby = False
+                    else:
+                        room.peers.pop(peer.peer_id, None)
+                        if peer.peer_id == room.host_peer_id:
+                            new_host = next(iter(room.peers.values()))
+                            room.host_peer_id = new_host.peer_id
+                            new_host.ready = True
+                        peer.is_spectator = True
+                        peer.team = -1
+                        peer.slot_role = -1
+                        peer.ready = False
+                        room.spectators[peer.peer_id] = peer
+                        targets = room.all_members()
+                        payload = room.room_state_payload()
+                        need_lobby = True
+                else:
+                    if REQUIRE_LOGIN and not peer.is_authenticated:
+                        targets = [peer]
+                        payload = {"t": "error", "msg": "Vui lòng ĐĂNG NHẬP tài khoản để lên sân thi đấu!"}
+                        need_lobby = False
+                    else:
+                        slot = room.allocate_free_slot()
+                        if slot is None:
+                            targets = [peer]
+                            payload = {"t": "error", "msg": "Các vị trí thi đấu đã đầy!"}
+                            need_lobby = False
+                        else:
+                            room.spectators.pop(peer.peer_id, None)
+                            peer.is_spectator = False
+                            peer.team, peer.slot_role = slot
+                            peer.ready = False
+                            room.peers[peer.peer_id] = peer
+                            targets = room.all_members()
+                            payload = room.room_state_payload()
+                            need_lobby = True
+            elif msg_type == "chat":
+                if peer.is_muted:
+                    targets = [peer]
+                    payload = {"t": "error", "msg": "Tài khoản của bạn đang bị tắt chat."}
+                    need_lobby = False
+                else:
+                    now_m = time.monotonic()
+                    if now_m - peer._last_chat_at < 0.65:
+                        return
+                    peer._last_chat_at = now_m
+                    text = str(data.get("text", "")).strip()[:120]
+                    if not text:
+                        return
+                    targets = room.all_members()
+                    payload = {"t": "chat", "sender": peer.name, "text": text, "team": (-1 if peer.is_spectator else peer.team)}
+                    need_lobby = False
+            elif peer.is_spectator:
+                return
+            elif msg_type == "update_loadout":
                 peer.outfit_id = str(data.get("outfit_id", peer.outfit_id))[:40]
                 peer.racket_id = str(data.get("racket_id", peer.racket_id))[:40]
                 if not peer.is_authenticated and "name" in data:
                     peer.name = str(data["name"])[:20] or peer.name
-                targets = list(room.peers.values())
-                payload = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
+                targets = room.all_members()
+                payload = room.room_state_payload()
                 need_lobby = False
             elif msg_type == "toggle_ready":
                 peer.ready = not peer.ready
-                targets = list(room.peers.values())
-                payload = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
+                targets = room.all_members()
+                payload = room.room_state_payload()
                 need_lobby = False
             elif msg_type == "switch_team":
                 if room.in_match or room.mode_id == "2v2_coop":
@@ -1067,8 +1369,8 @@ class RelayHub:
                         break
                 if not switched:
                     return
-                targets = list(room.peers.values())
-                payload = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
+                targets = room.all_members()
+                payload = room.room_state_payload()
                 need_lobby = False
             elif msg_type == "update_settings":
                 if peer.peer_id != room.host_peer_id or room.in_match:
@@ -1101,44 +1403,30 @@ class RelayHub:
                             room.ai_diff = d_val
                     if "is_public" in data:
                         room.is_public = bool(data["is_public"])
-                    targets = list(room.peers.values())
-                    payload = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
+                    targets = room.all_members()
+                    payload = room.room_state_payload()
                     need_lobby = True
-            elif msg_type == "chat":
-                if peer.is_muted:
-                    targets = [peer]
-                    payload = {"t": "error", "msg": "Tài khoản của bạn đang bị tắt chat."}
-                    need_lobby = False
-                else:
-                    now_m = time.monotonic()
-                    if now_m - peer._last_chat_at < 0.65:
-                        return
-                    peer._last_chat_at = now_m
-                    text = str(data.get("text", "")).strip()[:120]
-                    if not text:
-                        return
-                    targets = list(room.peers.values())
-                    payload = {"t": "chat", "sender": peer.name, "text": text, "team": peer.team}
-                    need_lobby = False
             elif msg_type == "start_match":
                 if peer.peer_id != room.host_peer_id or room.in_match or len(room.peers) < 2:
                     return
                 room.in_match = True
-                targets = list(room.peers.values())
-                payload = {
-                    "t": "launch_match",
-                    "cfg": {
-                        "mode_id": room.mode_id,
-                        "court_id": room.court_id,
-                        "match_points": room.match_points,
-                        "ai_diff": room.ai_diff,
-                        "is_ranked": room.is_ranked,
-                        "roster": room.roster_dict(),
-                        "room_code": room.code,
-                        "host_peer_id": room.host_peer_id,
-                        "dedicated": False,
-                    },
+                base_cfg = {
+                    "mode_id": room.mode_id,
+                    "court_id": room.court_id,
+                    "match_points": room.match_points,
+                    "ai_diff": room.ai_diff,
+                    "is_ranked": room.is_ranked,
+                    "roster": room.roster_dict(),
+                    "room_code": room.code,
+                    "host_peer_id": room.host_peer_id,
+                    "dedicated": False,
+                    "spectator_count": len(room.spectators),
                 }
+                targets = list(room.peers.values())
+                payload = {"t": "launch_match", "cfg": {**base_cfg, "is_spectator": False}}
+                if room.spectators:
+                    spec_launch_targets = list(room.spectators.values())
+                    spec_launch_payload = {"t": "launch_match", "cfg": {**base_cfg, "is_spectator": True}}
                 need_lobby = True
             elif msg_type == "return_lobby":
                 if peer.peer_id != room.host_peer_id:
@@ -1146,14 +1434,16 @@ class RelayHub:
                 room.in_match = False
                 for rp in room.peers.values():
                     rp.ready = (rp.peer_id == room.host_peer_id)
-                targets = list(room.peers.values())
+                targets = room.all_members()
                 payload = {"t": "return_lobby"}
-                extra_state = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
+                extra_state = room.room_state_payload()
                 need_lobby = True
             else:
                 return
 
         await self._send_json_many(targets, payload)
+        if spec_launch_targets and spec_launch_payload:
+            await self._send_json_many(spec_launch_targets, spec_launch_payload)
         if msg_type == "return_lobby":
             await self._send_json_many(targets, extra_state)
         if need_lobby:
@@ -1172,19 +1462,21 @@ class RelayHub:
         framed = struct.pack("<BI", route_mode, peer.peer_id) + raw[5:]
 
         if route_mode == 0:
+            if peer.is_spectator:
+                return
             host = room.peers.get(room.host_peer_id)
             if host and host.peer_id != peer.peer_id:
                 await self.safe_send_bytes(host, framed)
         elif route_mode == 1:
             if peer.peer_id != room.host_peer_id:
                 return
-            targets = [p for pid, p in list(room.peers.items()) if pid != peer.peer_id]
+            targets = [p for pid, p in list(room.peers.items()) if pid != peer.peer_id] + list(room.spectators.values())
             if targets:
                 await asyncio.gather(*(self.safe_send_bytes(p, framed) for p in targets), return_exceptions=True)
         elif route_mode == 2:
-            if peer.is_muted:
+            if peer.is_spectator or peer.is_muted:
                 return
-            targets = list(room.peers.values())
+            targets = room.all_members()
             if targets:
                 await asyncio.gather(*(self.safe_send_bytes(p, framed) for p in targets), return_exceptions=True)
 

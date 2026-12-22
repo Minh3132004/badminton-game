@@ -14,6 +14,8 @@ signal jump_up
 signal emote_requested(idx: int)
 signal drill_cycle_requested
 signal camera_cycle_requested
+signal spectator_flip_requested
+signal spectator_leave_requested
 
 const SPEEDLINES_SHADER: Shader = preload("res://assets/shaders/anime_speedlines.gdshader")
 const EMOTE_BUTTON_DEFS: Array[Dictionary] = [
@@ -37,6 +39,16 @@ var _practice_drill_btn: Button
 var _online_banner: PanelContainer
 var _online_names_lbl: Label
 var _online_ping_lbl: Label
+var _online_spec_lbl: Label
+var _emote_wrap: HBoxContainer
+var _reset_btn: Button
+var _pc_hint_pill: PanelContainer
+var _touch_container: Control
+var _pause_restart_btn: Button
+var _res_lobby_btn: Button
+var _spectator_bar: PanelContainer
+var _spectator_lbl: Label
+var _is_spectator_ui: bool = false
 var _emote_bubble: PanelContainer
 var _emote_bubble_icon: TextureRect
 var _emote_bubble_lbl: Label
@@ -458,8 +470,11 @@ func _build_ui() -> void:
 	_online_banner.add_child(ob_row)
 	_online_names_lbl = UIPalette.make_label("BẠN  vs  ĐỐI THỦ", 11, UIPalette.TEXT_PRIMARY, &"extrabold")
 	_online_ping_lbl = UIPalette.make_label("PING 18ms", 11, UIPalette.ACCENT_MINT, &"extrabold")
+	_online_spec_lbl = UIPalette.make_label("👁 0", 11, UIPalette.ACCENT_GOLD, &"extrabold")
+	_online_spec_lbl.visible = false
 	ob_row.add_child(_online_names_lbl)
 	ob_row.add_child(_online_ping_lbl)
+	ob_row.add_child(_online_spec_lbl)
 
 	# Animated Quick Emote Speech Bubble with Nano Banana Chibi Sticker (top-left below pause button)
 	_emote_bubble = PanelContainer.new()
@@ -488,13 +503,13 @@ func _build_ui() -> void:
 	er.add_child(_emote_bubble_lbl)
 
 	# Sleek Collapsible Quick-Emote Toggle (6 Nano Banana Chibi Stickers; F1-F6 hotkeys always work!)
-	var emote_wrap := HBoxContainer.new()
-	emote_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	emote_wrap.position = Vector2(70.0, 16.0)
-	emote_wrap.add_theme_constant_override("separation", 6)
+	_emote_wrap = HBoxContainer.new()
+	_emote_wrap.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_emote_wrap.position = Vector2(70.0, 16.0)
+	_emote_wrap.add_theme_constant_override("separation", 6)
 	if PlatformProfile.is_mobile():
-		emote_wrap.position = Vector2(320.0, 16.0)
-	root.add_child(emote_wrap)
+		_emote_wrap.position = Vector2(320.0, 16.0)
+	root.add_child(_emote_wrap)
 
 	var emote_drawer := HBoxContainer.new()
 	emote_drawer.add_theme_constant_override("separation", 5)
@@ -512,8 +527,8 @@ func _build_ui() -> void:
 	emote_toggle.pressed.connect(func() -> void:
 		emote_drawer.visible = not emote_drawer.visible
 	)
-	emote_wrap.add_child(emote_toggle)
-	emote_wrap.add_child(emote_drawer)
+	_emote_wrap.add_child(emote_toggle)
+	_emote_wrap.add_child(emote_drawer)
 
 	for ei: int in range(EMOTE_BUTTON_DEFS.size()):
 		var edef: Dictionary = EMOTE_BUTTON_DEFS[ei]
@@ -581,9 +596,9 @@ func _build_ui() -> void:
 	)
 	util.add_child(gear_btn)
 
-	var reset_btn := UIPalette.make_button("↻", &"glass", Vector2(44.0, 38.0), 16)
-	reset_btn.pressed.connect(func() -> void: reset_pressed.emit())
-	util.add_child(reset_btn)
+	_reset_btn = UIPalette.make_button("↻", &"glass", Vector2(44.0, 38.0), 16)
+	_reset_btn.pressed.connect(func() -> void: reset_pressed.emit())
+	util.add_child(_reset_btn)
 
 	# Main Event / Point Toast
 	_toast_lbl = UIPalette.make_label("", 34, Color(1.0, 0.96, 0.65), &"extrabold")
@@ -614,11 +629,12 @@ func _build_ui() -> void:
 	# 6. Hero Ultimate Skill Gauge + Dash Meter
 	_build_skill_gauge(root)
 
-	# 7. Platform Controls
+	# 7. Platform Controls & Spectator Bar
 	if PlatformProfile.is_mobile():
 		_build_mobile_controls(root)
 	else:
 		_build_pc_controls_hint(root)
+	_build_spectator_bar(root)
 
 	# 8. Pause Modal, Match Result Modal, & Settings Modal
 	_build_pause_modal(root)
@@ -765,13 +781,13 @@ func _build_skill_gauge(root: Control) -> void:
 
 
 func _build_pc_controls_hint(root: Control) -> void:
-	var pill := PanelContainer.new()
-	pill.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	pill.offset_left = -636.0
-	pill.offset_right = -16.0
-	pill.offset_top = -44.0
-	pill.offset_bottom = -14.0
-	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pc_hint_pill = PanelContainer.new()
+	_pc_hint_pill.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_pc_hint_pill.offset_left = -636.0
+	_pc_hint_pill.offset_right = -16.0
+	_pc_hint_pill.offset_top = -44.0
+	_pc_hint_pill.offset_bottom = -14.0
+	_pc_hint_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.06, 0.09, 0.16, 0.66)
 	st.set_corner_radius_all(12)
@@ -779,13 +795,53 @@ func _build_pc_controls_hint(root: Control) -> void:
 	st.content_margin_right = 12
 	st.content_margin_top = 4
 	st.content_margin_bottom = 4
-	pill.add_theme_stylebox_override("panel", st)
-	root.add_child(pill)
+	_pc_hint_pill.add_theme_stylebox_override("panel", st)
+	root.add_child(_pc_hint_pill)
 
 	_pc_hint_lbl = UIPalette.make_label("", 10, Color(0.84, 0.90, 0.96, 0.72), &"medium")
 	_pc_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pill.add_child(_pc_hint_lbl)
+	_pc_hint_pill.add_child(_pc_hint_lbl)
 	refresh_pc_controls_hint()
+
+
+func _build_spectator_bar(root: Control) -> void:
+	_spectator_bar = PanelContainer.new()
+	_spectator_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_spectator_bar.offset_left = -315.0
+	_spectator_bar.offset_right = 315.0
+	_spectator_bar.offset_top = -62.0
+	_spectator_bar.offset_bottom = -14.0
+	_spectator_bar.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 0.74, 0.24, 0.72), 16))
+	_spectator_bar.visible = false
+	root.add_child(_spectator_bar)
+
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 14)
+	pad.add_theme_constant_override("margin_right", 14)
+	pad.add_theme_constant_override("margin_top", 6)
+	pad.add_theme_constant_override("margin_bottom", 6)
+	_spectator_bar.add_child(pad)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	pad.add_child(row)
+
+	_spectator_lbl = UIPalette.make_label("👁 ĐANG XEM TRỰC TIẾP  •  1 người xem", 12, UIPalette.ACCENT_GOLD, &"extrabold")
+	_spectator_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(_spectator_lbl)
+
+	var flip_btn := UIPalette.make_button("⇄ ĐỔI SÂN [TAB]", &"glass", Vector2(126.0, 32.0), 11)
+	flip_btn.pressed.connect(func() -> void: spectator_flip_requested.emit())
+	row.add_child(flip_btn)
+
+	var cam_s_btn := UIPalette.make_button("📷 CAMERA [V]", &"glass", Vector2(114.0, 32.0), 11)
+	cam_s_btn.pressed.connect(func() -> void: camera_cycle_requested.emit())
+	row.add_child(cam_s_btn)
+
+	var leave_s_btn := UIPalette.make_button("✕ RỜI PHÒNG", &"amber", Vector2(108.0, 32.0), 11)
+	leave_s_btn.pressed.connect(func() -> void: spectator_leave_requested.emit())
+	row.add_child(leave_s_btn)
 
 
 func set_serve_controls_hint(is_local_serving: bool) -> void:
@@ -807,10 +863,10 @@ func refresh_pc_controls_hint() -> void:
 
 
 func _build_mobile_controls(root: Control) -> void:
-	var touch_container := Control.new()
-	touch_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	touch_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(touch_container)
+	_touch_container = Control.new()
+	_touch_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_touch_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_touch_container)
 
 	move_stick = TouchJoystick.new()
 	move_stick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -818,26 +874,26 @@ func _build_mobile_controls(root: Control) -> void:
 	move_stick.offset_right = 210.0
 	move_stick.offset_top = -210.0
 	move_stick.offset_bottom = -30.0
-	touch_container.add_child(move_stick)
+	_touch_container.add_child(move_stick)
 
-	var clear_pad := _add_pad(touch_container, "CLEAR", UIPalette.ACCENT_BLUE, Vector2(-118.0, -118.0), 86.0)
+	var clear_pad := _add_pad(_touch_container, "CLEAR", UIPalette.ACCENT_BLUE, Vector2(-118.0, -118.0), 86.0)
 	clear_pad.shot_triggered.connect(func(ax: float, man: bool) -> void: clear_shot.emit(ax, man))
 
-	var smash_pad := _add_pad(touch_container, "SMASH", UIPalette.ACCENT_CORAL, Vector2(-214.0, -172.0), 92.0)
+	var smash_pad := _add_pad(_touch_container, "SMASH", UIPalette.ACCENT_CORAL, Vector2(-214.0, -172.0), 92.0)
 	smash_pad.shot_triggered.connect(func(ax: float, man: bool) -> void: smash_shot.emit(ax, man))
 
-	var drop_pad := _add_pad(touch_container, "DROP", UIPalette.ACCENT_MINT, Vector2(-298.0, -108.0), 80.0)
+	var drop_pad := _add_pad(_touch_container, "DROP", UIPalette.ACCENT_MINT, Vector2(-298.0, -108.0), 80.0)
 	drop_pad.shot_triggered.connect(func(ax: float, man: bool) -> void: drop_shot.emit(ax, man))
 
-	_mobile_skill_pad = _add_pad(touch_container, "SKILL", UIPalette.ACCENT_AMBER, Vector2(-114.0, -222.0), 82.0)
+	_mobile_skill_pad = _add_pad(_touch_container, "SKILL", UIPalette.ACCENT_AMBER, Vector2(-114.0, -222.0), 82.0)
 	_mobile_skill_pad.shot_triggered.connect(func(ax: float, man: bool) -> void: skill_shot.emit(ax, man))
 
-	var dash_pad := _add_pad(touch_container, "LƯỚT", UIPalette.ACCENT_CYAN, Vector2(-298.0, -206.0), 74.0)
+	var dash_pad := _add_pad(_touch_container, "LƯỚT", UIPalette.ACCENT_CYAN, Vector2(-298.0, -206.0), 74.0)
 	dash_pad.instant_fire = true
 	dash_pad.pad_pressed.connect(func() -> void: dash_pressed.emit())
 
 	# Dedicated Hold-and-Release JUMP pad -> full Mobile parity for Fake Jump & Charged Jump Smash!
-	var jump_pad := _add_pad(touch_container, "NHẢY", UIPalette.ACCENT_GOLD, Vector2(-206.0, -264.0), 76.0)
+	var jump_pad := _add_pad(_touch_container, "NHẢY", UIPalette.ACCENT_GOLD, Vector2(-206.0, -264.0), 76.0)
 	jump_pad.hold_mode = true
 	jump_pad.pad_pressed.connect(func() -> void: jump_down.emit())
 	jump_pad.pad_released.connect(func() -> void: jump_up.emit())
@@ -896,12 +952,12 @@ func _build_pause_modal(root: Control) -> void:
 	b_resume.pressed.connect(func() -> void: toggle_pause())
 	v.add_child(b_resume)
 
-	var b_restart := UIPalette.make_button("ĐẤU LẠI TỪ ĐẦU", &"primary", Vector2(0.0, 44.0), 14)
-	b_restart.pressed.connect(func() -> void:
+	_pause_restart_btn = UIPalette.make_button("ĐẤU LẠI TỪ ĐẦU", &"primary", Vector2(0.0, 44.0), 14)
+	_pause_restart_btn.pressed.connect(func() -> void:
 		_pause_overlay.visible = false
 		rematch_pressed.emit()
 	)
-	v.add_child(b_restart)
+	v.add_child(_pause_restart_btn)
 
 	var b_audio := UIPalette.make_button("⚙ CÀI ĐẶT ÂM THANH", &"glass", Vector2(0.0, 42.0), 14)
 	b_audio.pressed.connect(func() -> void:
@@ -992,10 +1048,10 @@ func _build_result_modal(root: Control) -> void:
 	_res_rematch_btn.pressed.connect(func() -> void: rematch_pressed.emit())
 	row.add_child(_res_rematch_btn)
 
-	var b_lobby := UIPalette.make_button("VỀ SẢNH", &"amber", Vector2(0.0, 48.0), 15)
-	b_lobby.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_lobby.pressed.connect(func() -> void: menu_pressed.emit())
-	row.add_child(b_lobby)
+	_res_lobby_btn = UIPalette.make_button("VỀ SẢNH", &"amber", Vector2(0.0, 48.0), 15)
+	_res_lobby_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_res_lobby_btn.pressed.connect(func() -> void: menu_pressed.emit())
+	row.add_child(_res_lobby_btn)
 
 
 func show_match_result(summary: Dictionary) -> void:
@@ -1005,19 +1061,33 @@ func show_match_result(summary: Dictionary) -> void:
 	var is_champ := bool(summary.get("is_champion", false))
 	var is_tour := bool(summary.get("is_tournament", false))
 	var is_onl := bool(summary.get("is_online", false))
-	if is_champ:
-		_res_title_lbl.text = "🏆 VÔ ĐỊCH GRAND SLAM!"
-		_res_title_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_AMBER)
+	var is_spec := bool(summary.get("is_spectator", false))
+	if is_spec:
+		var w_name := str(summary.get("winner_name", "ĐỘI THẮNG")).to_upper()
+		_res_title_lbl.text = "🏆 %s THẮNG!" % w_name
+		_res_title_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD)
+		if _res_rematch_btn != null:
+			_res_rematch_btn.visible = false
+		if _res_lobby_btn != null:
+			_res_lobby_btn.text = "VỀ SẢNH ONLINE"
 	else:
-		_res_title_lbl.text = "🏆 CHIẾN THẮNG!" if won else "THUA CUỘC"
-		_res_title_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_MINT if won else UIPalette.ACCENT_CORAL)
-	if _res_rematch_btn != null:
-		if is_tour:
-			_res_rematch_btn.text = "XEM NHÁNH ĐẤU CÚP"
-		elif is_onl:
-			_res_rematch_btn.text = "VỀ PHÒNG CHỜ PvP"
+		if _res_rematch_btn != null:
+			_res_rematch_btn.visible = true
+		if _res_lobby_btn != null:
+			_res_lobby_btn.text = "VỀ SẢNH"
+		if is_champ:
+			_res_title_lbl.text = "🏆 VÔ ĐỊCH GRAND SLAM!"
+			_res_title_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_AMBER)
 		else:
-			_res_rematch_btn.text = "ĐẤU LẠI"
+			_res_title_lbl.text = "🏆 CHIẾN THẮNG!" if won else "THUA CUỘC"
+			_res_title_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_MINT if won else UIPalette.ACCENT_CORAL)
+		if _res_rematch_btn != null:
+			if is_tour:
+				_res_rematch_btn.text = "XEM NHÁNH ĐẤU CÚP"
+			elif is_onl:
+				_res_rematch_btn.text = "VỀ PHÒNG CHỜ PvP"
+			else:
+				_res_rematch_btn.text = "ĐẤU LẠI"
 	_res_score_lbl.text = "SET %d - %d   •   TỈ SỐ CUỐI %d - %d" % [
 		int(summary.get("sets_home", 0)),
 		int(summary.get("sets_away", 0)),
@@ -1035,6 +1105,12 @@ func show_match_result(summary: Dictionary) -> void:
 	]
 	var ps := get_node_or_null("/root/ProfileStore")
 	var logged_in := ps != null and bool(ps.get("is_logged_in"))
+	if is_spec:
+		_res_reward_lbl.text = "👁 Chế độ Khán giả — Chờ Chủ phòng về phòng chờ hoặc rời phòng"
+		if _res_rank_row != null:
+			_res_rank_row.visible = false
+		_result_overlay.visible = true
+		return
 	if logged_in:
 		_res_reward_lbl.text = "+%d XU   •   +%d XP" % [int(summary.get("coins_gain", 25)), int(summary.get("xp_gain", 35))]
 	else:
@@ -1232,6 +1308,34 @@ func set_online_banner(show_banner: bool, home_name: String = "", away_name: Str
 		update_online_ping(ping_ms)
 	else:
 		_online_ping_lbl.visible = false
+
+
+func set_spectator_mode(enabled: bool, viewer_count: int = 1) -> void:
+	_is_spectator_ui = enabled
+	if _skill_bar_panel != null:
+		_skill_bar_panel.visible = not enabled
+	if _pc_hint_pill != null:
+		_pc_hint_pill.visible = not enabled
+	if _touch_container != null:
+		_touch_container.visible = not enabled
+	if _emote_wrap != null:
+		_emote_wrap.visible = not enabled
+	if _reset_btn != null:
+		_reset_btn.visible = not enabled
+	if _pause_restart_btn != null:
+		_pause_restart_btn.visible = not enabled
+	if _spectator_bar != null:
+		_spectator_bar.visible = enabled
+	update_spectator_count(viewer_count)
+
+
+func update_spectator_count(count: int) -> void:
+	var c := maxi(0, count)
+	if _spectator_lbl != null:
+		_spectator_lbl.text = "👁 ĐANG XEM TRỰC TIẾP  •  %d người xem" % maxi(1, c)
+	if _online_spec_lbl != null:
+		_online_spec_lbl.visible = c > 0
+		_online_spec_lbl.text = "👁 %d" % c
 
 
 func update_online_ping(ms: int) -> void:

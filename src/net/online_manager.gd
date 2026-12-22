@@ -42,6 +42,8 @@ signal match_launch_received(config: Dictionary)
 signal return_to_lobby_received
 signal ping_updated(ping_ms: int)
 signal peer_disconnected_notice(peer_name: String)
+signal spectator_count_updated(count: int)
+signal spectate_ended(message: String)
 
 # Live In-Match Network Signals (identical across BOTH Cloud WS and LAN ENet!)
 signal net_world_snapshot(snap: Dictionary)
@@ -94,6 +96,8 @@ var _ping_timer: float = 0.0
 var is_online_active: bool = false
 var is_in_online_match: bool = false
 var is_dedicated_server: bool = false
+var is_spectator: bool = false
+var spectator_count: int = 0
 var local_peer_id: int = 1
 var local_team: int = 0
 var local_role: int = 0
@@ -112,6 +116,7 @@ var room_settings: Dictionary = {
 	"is_public": true,
 }
 var roster: Dictionary = {}
+var room_spectators: Array = []
 var discovered_lan_rooms: Dictionary = {}
 
 # Server/Host-side Latest Remote Inputs (key = int peer_id)
@@ -140,14 +145,14 @@ func is_cloud_connected() -> bool:
 
 func is_in_room() -> bool:
 	if transport == Transport.CLOUD_WS:
-		return is_cloud_connected() and cloud_room_code != "" and not roster.is_empty()
+		return is_cloud_connected() and cloud_room_code != "" and (not roster.is_empty() or is_spectator)
 	if transport == Transport.LAN_ENET:
 		return is_online_active and (is_host() or not roster.is_empty())
 	return false
 
 
 func is_host() -> bool:
-	if not is_online_active:
+	if not is_online_active or is_spectator:
 		return false
 	if transport == Transport.CLOUD_WS:
 		return _ws_connected and cloud_room_code != "" and local_peer_id > 0 and local_peer_id == cloud_host_peer_id
@@ -160,7 +165,7 @@ func is_client() -> bool:
 	if not is_online_active:
 		return false
 	if transport == Transport.CLOUD_WS:
-		return _ws_connected and cloud_room_code != "" and local_peer_id > 0 and cloud_host_peer_id > 0 and local_peer_id != cloud_host_peer_id
+		return _ws_connected and cloud_room_code != "" and local_peer_id > 0 and cloud_host_peer_id > 0 and (is_spectator or local_peer_id != cloud_host_peer_id)
 	if transport == Transport.LAN_ENET:
 		return multiplayer.multiplayer_peer != null and not multiplayer.is_server()
 	return false
@@ -372,12 +377,52 @@ func cloud_join_room(room_code: String) -> void:
 	})
 
 
+func cloud_spectate_room(room_code: String) -> void:
+	if not is_cloud_connected():
+		connection_state_changed.emit("error", "Chưa kết nối máy chủ Cloud Online!")
+		return
+	var clean := room_code.strip_edges().to_upper()
+	if clean == "":
+		connection_state_changed.emit("error", "Hãy nhập mã phòng 6 ký tự để xem!")
+		return
+	_ws_send_json({
+		"t": "spectate_room",
+		"room_code": clean,
+		"name": str(ProfileStore.data.get("display_name", "Khán giả")),
+		"outfit_id": ProfileStore.get_equipped_outfit_id(),
+	})
+
+
+func cloud_toggle_spectator() -> void:
+	if transport != Transport.CLOUD_WS or not is_cloud_connected() or cloud_room_code == "":
+		return
+	_ws_send_json({"t": "toggle_spectator"})
+
+
+func join_team_slot(target_team: int, target_role: int = -1) -> void:
+	if not is_online_active:
+		return
+	if transport == Transport.CLOUD_WS:
+		if not is_cloud_connected() or cloud_room_code == "":
+			return
+		var msg := {"t": "join_team", "team": target_team}
+		if target_role >= 0:
+			msg["role"] = target_role
+		_ws_send_json(msg)
+		return
+	if target_team != local_team:
+		switch_my_team()
+
+
 func cloud_leave_room() -> void:
 	is_in_online_match = false
 	is_quickmatching = false
+	is_spectator = false
+	spectator_count = 0
 	cloud_room_code = ""
 	cloud_host_peer_id = 0
 	roster.clear()
+	room_spectators.clear()
 	_remote_inputs.clear()
 	_remote_pending_bits.clear()
 	_remote_last_action_tick.clear()
@@ -630,9 +675,12 @@ func _poll_cloud_ws(delta: float) -> void:
 		is_online_active = false
 		is_in_online_match = false
 		is_quickmatching = false
+		is_spectator = false
+		spectator_count = 0
 		cloud_room_code = ""
 		cloud_host_peer_id = 0
 		roster.clear()
+		room_spectators.clear()
 		var msg := "Mất kết nối máy chủ Online — đang tự động kết nối lại..." if (was_connected and _ws_want_reconnect) else ("Mất kết nối máy chủ Online." if was_connected else "Không kết nối được máy chủ Online (%s)" % _ws_url)
 		cloud_status_changed.emit(false, 0, msg)
 		connection_state_changed.emit("error", msg)
@@ -695,7 +743,7 @@ func _handle_ws_text(text: String) -> void:
 				current_ping_ms = rtt
 				ping_updated.emit(rtt)
 				_ws_send_json({"t": "report_ping", "ms": rtt})
-				if is_client() and is_in_online_match:
+				if is_client() and is_in_online_match and not is_spectator:
 					_ws_send_binary(0, NetPkt.CLIENT_PING, rtt)
 			if d.has("online_count"):
 				cloud_online_count = int(d["online_count"])
@@ -710,23 +758,58 @@ func _handle_ws_text(text: String) -> void:
 			cloud_room_code = str(room_settings.get("room_code", ""))
 			cloud_host_peer_id = int(room_settings.get("host_peer_id", 0))
 			roster = _parse_cloud_roster(d.get("roster", {}) as Dictionary)
-			if roster.has(local_peer_id):
+			room_spectators = (d.get("spectators", []) as Array).duplicate(true)
+			var in_specs := false
+			for sp_v in room_spectators:
+				if sp_v is Dictionary and int((sp_v as Dictionary).get("peer_id", -1)) == local_peer_id:
+					in_specs = true
+					break
+			is_spectator = in_specs or ((not roster.has(local_peer_id)) and bool(d.get("is_spectator", false)))
+			spectator_count = room_spectators.size() if not room_spectators.is_empty() else int(room_settings.get("spectators", 0))
+			if is_spectator:
+				local_team = 0
+				local_role = -1
+			elif roster.has(local_peer_id):
 				var me := roster[local_peer_id] as Dictionary
 				local_team = int(me.get("team", 0))
 				local_role = int(me.get("role", 0))
-			if roster.size() > prev_count:
+			if not is_spectator and roster.size() > prev_count:
 				AudioManager.play_online_join()
 			room_settings_updated.emit(room_settings)
 			roster_updated.emit(roster)
+			spectator_count_updated.emit(spectator_count)
 
 		"left_room":
+			is_spectator = false
+			spectator_count = 0
 			cloud_room_code = ""
 			cloud_host_peer_id = 0
 			roster.clear()
+			room_spectators.clear()
 			cloud_public_rooms = d.get("rooms", []) as Array
 			cloud_online_count = int(d.get("online_count", cloud_online_count))
 			roster_updated.emit(roster)
 			cloud_rooms_updated.emit(cloud_public_rooms, cloud_online_count)
+
+		"spectator_count":
+			spectator_count = int(d.get("count", 0))
+			spectator_count_updated.emit(spectator_count)
+
+		"spectate_ended":
+			var end_msg := str(d.get("msg", "Trận đấu đã kết thúc."))
+			is_in_online_match = false
+			is_spectator = false
+			spectator_count = 0
+			cloud_room_code = ""
+			cloud_host_peer_id = 0
+			roster.clear()
+			room_spectators.clear()
+			if d.has("rooms") and d["rooms"] is Array:
+				cloud_public_rooms = d["rooms"] as Array
+			if d.has("online_count"):
+				cloud_online_count = int(d["online_count"])
+			cloud_rooms_updated.emit(cloud_public_rooms, cloud_online_count)
+			spectate_ended.emit(end_msg)
 
 		"chat":
 			chat_received.emit(str(d.get("sender", "Player")), str(d.get("text", "")), int(d.get("team", 0)))
@@ -743,10 +826,15 @@ func _handle_ws_text(text: String) -> void:
 			var cfg := (d.get("cfg", {}) as Dictionary).duplicate(true)
 			cloud_host_peer_id = int(cfg.get("host_peer_id", cloud_host_peer_id))
 			cloud_room_code = str(cfg.get("room_code", cloud_room_code))
+			is_spectator = bool(cfg.get("is_spectator", false))
+			spectator_count = int(cfg.get("spectator_count", spectator_count))
 			if cfg.has("roster") and cfg["roster"] is Dictionary:
 				roster = _parse_cloud_roster(cfg["roster"] as Dictionary)
 				cfg["roster"] = roster.duplicate(true)
-			if roster.has(local_peer_id):
+			if is_spectator:
+				local_team = 0
+				local_role = -1
+			elif roster.has(local_peer_id):
 				var me := roster[local_peer_id] as Dictionary
 				local_team = int(me.get("team", 0))
 				local_role = int(me.get("role", 0))
@@ -962,10 +1050,13 @@ func disconnect_all(for_shutdown: bool = false) -> void:
 	is_online_active = false
 	is_in_online_match = false
 	is_dedicated_server = false
+	is_spectator = false
+	spectator_count = 0
 	local_team = 0
 	local_role = 0
 	current_ping_ms = 0
 	roster.clear()
+	room_spectators.clear()
 	_remote_inputs.clear()
 	_remote_pending_bits.clear()
 	_remote_last_action_tick.clear()
@@ -1357,7 +1448,7 @@ func host_return_to_lobby() -> void:
 # ==============================================================================
 
 func send_local_input(inp: InputFrame, dt: float = 0.016) -> void:
-	if not is_client() or not is_in_online_match:
+	if not is_client() or not is_in_online_match or is_spectator:
 		return
 	if transport == Transport.CLOUD_WS:
 		# Cloud TCP sweet-spot: 0ms immediate send on any edge click, held-state toggle (Space hold/release),
@@ -1509,7 +1600,7 @@ func broadcast_event_status(target_player_id: int, status_kind: StringName, dura
 
 
 func send_quick_emote(emote_text: String) -> void:
-	if not is_online_active or not is_in_online_match:
+	if not is_online_active or not is_in_online_match or is_spectator:
 		return
 	if transport == Transport.CLOUD_WS:
 		var me := roster.get(local_peer_id, {}) as Dictionary

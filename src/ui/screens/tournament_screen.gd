@@ -198,7 +198,7 @@ func _refresh_bracket() -> void:
 		var court := CatalogDB.get_court(str(cfg.get("court_id", "indoor_maple")))
 		_set_portrait(str(opp_sk.get("portrait", "")))
 		var diff_raw := str(cfg.get("ai_diff", "normal"))
-		var diff_vi := "Máy Dễ" if diff_raw == "easy" else ("Máy Cao Thủ" if diff_raw == "pro" else "Máy Chuẩn")
+		var diff_vi := "Máy Dễ" if diff_raw == "easy" else ("Máy Cao Thủ" if diff_raw == "pro" else "Máy Trung Bình")
 		_spotlight_title.text = "%s  •  vs %s" % [str(cfg.get("round_name", "TỨ KẾT")), str(cfg.get("opponent_name", "RIVAL")).to_upper()]
 		_spotlight_sub.text = "%s  ·  %s  ·  %d điểm  ·  %s" % [
 			str(opp_sk.get("badge", "")),
