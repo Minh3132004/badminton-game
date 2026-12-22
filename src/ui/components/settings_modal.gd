@@ -33,7 +33,6 @@ var _voice_val: Label
 # Graphics tab controls
 var _gfx_high_btn: Button
 var _gfx_smooth_btn: Button
-var _gfx_desc_lbl: Label
 
 # Account tab controls
 var _acc_summary_lbl: Label
@@ -136,9 +135,12 @@ func _build_ui() -> void:
 
 	# --- Header ---
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
 	root_v.add_child(head)
 
-	var ttl := UIPalette.make_label("⚙ CÀI ĐẶT", 21, UIPalette.TEXT_PRIMARY, &"extrabold")
+	head.add_child(UIPalette.make_icon_rect(&"settings", 26.0))
+
+	var ttl := UIPalette.make_label("CÀI ĐẶT", 21, UIPalette.TEXT_PRIMARY, &"extrabold")
 	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(ttl)
 
@@ -244,11 +246,11 @@ func _build_gameplay_tab(parent: Control) -> void:
 	var cam_box := VBoxContainer.new()
 	cam_box.add_theme_constant_override("separation", 6)
 	v.add_child(cam_box)
-	cam_box.add_child(UIPalette.make_label("Góc nhìn camera (phím tắt [V])", 13, UIPalette.TEXT_PRIMARY, &"bold"))
+	cam_box.add_child(UIPalette.make_label("Góc nhìn [V]", 13, UIPalette.TEXT_PRIMARY, &"bold"))
 	var cam_row := HBoxContainer.new()
 	cam_row.add_theme_constant_override("separation", 8)
 	cam_box.add_child(cam_row)
-	for c_cfg in [["balanced", "CÂN BẰNG"], ["behind", "SAU LƯNG"], ["tactical", "TOÀN SÂN"]]:
+	for c_cfg in [["dynamic", "GÓC ĐỘNG"], ["balanced", "CÂN BẰNG"], ["tactical", "TOÀN SÂN"]]:
 		var cid: String = c_cfg[0]
 		var cb := UIPalette.make_button(str(c_cfg[1]), &"glass", Vector2(0.0, 40.0), 12)
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -267,7 +269,7 @@ func _build_gameplay_tab(parent: Control) -> void:
 		var dash_box := VBoxContainer.new()
 		dash_box.add_theme_constant_override("separation", 6)
 		v.add_child(dash_box)
-		dash_box.add_child(UIPalette.make_label("Phím Lướt nhanh (Dash)", 13, UIPalette.TEXT_PRIMARY, &"bold"))
+		dash_box.add_child(UIPalette.make_label("Phím Lướt nhanh", 13, UIPalette.TEXT_PRIMARY, &"bold"))
 
 		var dash_key_row := HBoxContainer.new()
 		dash_key_row.add_theme_constant_override("separation", 8)
@@ -397,7 +399,7 @@ func _build_graphics_tab(parent: Control) -> void:
 	)
 	row.add_child(_gfx_high_btn)
 
-	_gfx_smooth_btn = UIPalette.make_button("⚡ MƯỢT (60 FPS)", &"glass", Vector2(0.0, 48.0), 14)
+	_gfx_smooth_btn = UIPalette.make_button("⚡ MƯỢT", &"glass", Vector2(0.0, 48.0), 14)
 	_gfx_smooth_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gfx_smooth_btn.pressed.connect(func() -> void:
 		var us := _get_settings()
@@ -408,10 +410,6 @@ func _build_graphics_tab(parent: Control) -> void:
 		_sync_from_settings()
 	)
 	row.add_child(_gfx_smooth_btn)
-
-	_gfx_desc_lbl = UIPalette.make_label("", 12, UIPalette.TEXT_MUTED, &"medium")
-	_gfx_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(_gfx_desc_lbl)
 
 
 func _build_account_tab(parent: Control) -> void:
@@ -565,9 +563,3 @@ func _sync_from_settings() -> void:
 		UIPalette.apply_toggle_style(_gfx_high_btn, not is_smooth, UIPalette.ACCENT_GOLD)
 	if _gfx_smooth_btn != null:
 		UIPalette.apply_toggle_style(_gfx_smooth_btn, is_smooth, UIPalette.ACCENT_MINT)
-	if _gfx_desc_lbl != null:
-		_gfx_desc_lbl.text = (
-			"Đang chọn chế độ Mượt: Giảm bóng đổ, tắt MSAA & viền khán giả giúp giữ 60 FPS ổn định trên máy cấu hình nhẹ và trình duyệt."
-			if is_smooth
-			else "Đang chọn chế độ Cao: Đổ bóng sắc nét, khử răng cưa MSAA 2x, hiệu ứng ánh sáng và viền anime đầy đủ."
-		)

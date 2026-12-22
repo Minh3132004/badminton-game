@@ -873,6 +873,8 @@ func _setup_serve_positions() -> void:
 	_rally_hits = 0
 	hud.update_rally_streak(0)
 	camera_rig.end_cinematic()
+	if rules != null and (rules.scores[0] + rules.scores[1] > 0 or rules.current_set > 1):
+		camera_rig.notify_serve_transition()
 	if _is_online_host and OnlineManager != null:
 		OnlineManager.flush_remote_actions()
 	if _pc_provider != null:
@@ -1278,7 +1280,12 @@ func _process(_delta: float) -> void:
 		return
 
 	var default_p := Vector3(0.0, 0.0, 3.5 if _local_team == 0 else -3.5)
-	var ppos := _human_player.global_position if _human_player != null else default_p
+	var focus_player: PlayerUnit = _human_player
+	if focus_player == null and _is_spectator:
+		var team_arr: Array = _team_players[_local_team]
+		if not team_arr.is_empty():
+			focus_player = team_arr[0] as PlayerUnit
+	var ppos := focus_player.global_position if focus_player != null else default_p
 
 	# 0. Step Pending Highlight Replay Transition (Beat 1: brief live celebration -> Beat 2: clean Broadcast Replay!)
 	if _pending_replay_timer > 0.0:
@@ -1370,7 +1377,8 @@ func _process(_delta: float) -> void:
 				Engine.time_scale = 1.0
 
 	# 3. Update Camera & Stadium at smooth unscaled FPS!
-	camera_rig.update_rig(real_dt, shuttle.global_position, ppos)
+	var is_serve_view := (not practice_mode) and rules != null and rules.phase == MatchRules.Phase.SERVE
+	camera_rig.update_rig(real_dt, shuttle.global_position, ppos, is_serve_view)
 	court.step_arena(real_dt, shuttle.global_position, _rally_hits)
 
 	# 4. Update Athletic Stamina & Dash status on HUD (dirty-checked — zero redundant label rebuilds!)

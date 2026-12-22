@@ -74,13 +74,20 @@ func _build_layout() -> void:
 	)
 	top.add_child(back_btn)
 
-	var title_lbl := UIPalette.make_label("🏆 CÚP GRAND SLAM", 22, UIPalette.ACCENT_GOLD, &"extrabold")
+	top.add_child(UIPalette.make_icon_rect(&"tournament", 34.0))
+
+	var title_lbl := UIPalette.make_label("CÚP GRAND SLAM", 22, UIPalette.ACCENT_GOLD, &"extrabold")
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(title_lbl)
 
-	_trophy_lbl = UIPalette.make_label("🏆 CÚP: 0", 14, UIPalette.ACCENT_AMBER, &"extrabold")
-	top.add_child(_trophy_lbl)
+	var cup_stat := HBoxContainer.new()
+	cup_stat.add_theme_constant_override("separation", 6)
+	cup_stat.alignment = BoxContainer.ALIGNMENT_CENTER
+	cup_stat.add_child(UIPalette.make_icon_rect(&"tournament", 22.0))
+	_trophy_lbl = UIPalette.make_label("CÚP: 0", 14, UIPalette.ACCENT_AMBER, &"extrabold")
+	cup_stat.add_child(_trophy_lbl)
+	top.add_child(cup_stat)
 
 	_reset_btn = UIPalette.make_button("↻ GIẢI MỚI", &"glass", Vector2(118.0, 40.0), 12)
 	_reset_btn.pressed.connect(func() -> void:
@@ -134,7 +141,7 @@ func _build_layout() -> void:
 
 func _refresh_bracket() -> void:
 	var cups := int(ProfileStore.data.get("stats", {}).get("trophies", 0))
-	_trophy_lbl.text = "🏆 CÚP ĐÃ ĐOẠT: %d" % cups
+	_trophy_lbl.text = "CÚP ĐÃ ĐOẠT: %d" % cups
 
 	for c in _bracket_cols.get_children():
 		c.queue_free()

@@ -8,7 +8,58 @@ const FONT_EMOJI: FontFile = preload("res://assets/fonts/UIEmojiColorFallback.tt
 const FONT_SYMBOLS: FontFile = preload("res://assets/fonts/UISymbolsFallback.ttf")
 const FONT_ARROWS: FontFile = preload("res://assets/fonts/UIArrowsFallback.ttf")
 
+const UI_ICON_PATHS: Dictionary = {
+	&"locker": "res://assets/textures/ui/ui_locker.png",
+	&"practice": "res://assets/textures/ui/ui_practice.png",
+	&"mode_1v1": "res://assets/textures/ui/ui_mode_1v1.png",
+	&"mode_2v2": "res://assets/textures/ui/ui_mode_2v2.png",
+	&"leaderboard": "res://assets/textures/ui/ui_leaderboard.png",
+	&"tournament": "res://assets/textures/ui/ui_tournament.png",
+	&"online_pvp": "res://assets/textures/ui/ui_online_pvp.png",
+	&"stadium": "res://assets/textures/ui/ui_stadium.png",
+	&"settings": "res://assets/textures/ui/ui_settings.png",
+	&"coin": "res://assets/textures/ui/ui_coin.png",
+	&"camera": "res://assets/textures/ui/ui_camera.png",
+	&"spectator": "res://assets/textures/ui/ui_spectator.png",
+	&"jersey": "res://assets/textures/ui/ui_jersey.png",
+	&"racket": "res://assets/textures/ui/ui_racket.png",
+}
+
 static var _fallbacks_wired: bool = false
+static var _ui_icon_cache: Dictionary = {}
+
+
+static func get_ui_icon(icon_id: StringName) -> Texture2D:
+	if _ui_icon_cache.has(icon_id):
+		return _ui_icon_cache[icon_id] as Texture2D
+	var path := str(UI_ICON_PATHS.get(icon_id, ""))
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	var tex := load(path) as Texture2D
+	_ui_icon_cache[icon_id] = tex
+	return tex
+
+
+static func make_icon_rect(icon_id: StringName, px_size: float = 24.0) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.custom_minimum_size = Vector2(px_size, px_size)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.texture = get_ui_icon(icon_id)
+	return tr
+
+
+static func set_button_icon(btn: Button, icon_id: StringName, max_px: int = 24) -> void:
+	if btn == null:
+		return
+	var tex := get_ui_icon(icon_id)
+	if tex == null:
+		return
+	btn.icon = tex
+	btn.expand_icon = true
+	btn.add_theme_constant_override("icon_max_width", max_px)
+	btn.add_theme_constant_override("h_separation", 7)
 
 
 static func ensure_font_fallbacks() -> void:

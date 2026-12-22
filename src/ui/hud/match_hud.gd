@@ -581,12 +581,17 @@ func _build_ui() -> void:
 	util.add_theme_constant_override("separation", 8)
 	root.add_child(util)
 
-	var cam_btn := UIPalette.make_button("📷", &"glass", Vector2(44.0, 38.0), 16)
+	var cam_btn := UIPalette.make_button("", &"glass", Vector2(44.0, 38.0), 16)
+	UIPalette.set_button_icon(cam_btn, &"camera", 24)
+	cam_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cam_btn.tooltip_text = "Đổi góc nhìn [V]"
 	cam_btn.pressed.connect(func() -> void: camera_cycle_requested.emit())
 	util.add_child(cam_btn)
 
-	var gear_btn := UIPalette.make_button("⚙", &"glass", Vector2(44.0, 38.0), 17)
+	var gear_btn := UIPalette.make_button("", &"glass", Vector2(44.0, 38.0), 17)
+	UIPalette.set_button_icon(gear_btn, &"settings", 24)
+	gear_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	gear_btn.tooltip_text = "Cài đặt"
 	gear_btn.pressed.connect(func() -> void:
 		var bus := get_node_or_null("/root/GameBus")
 		if bus != null:
@@ -827,7 +832,8 @@ func _build_spectator_bar(root: Control) -> void:
 	row.add_theme_constant_override("separation", 10)
 	pad.add_child(row)
 
-	_spectator_lbl = UIPalette.make_label("👁 ĐANG XEM TRỰC TIẾP  •  1 người xem", 12, UIPalette.ACCENT_GOLD, &"extrabold")
+	row.add_child(UIPalette.make_icon_rect(&"spectator", 22.0))
+	_spectator_lbl = UIPalette.make_label("ĐANG XEM TRỰC TIẾP  •  1 người xem", 12, UIPalette.ACCENT_GOLD, &"extrabold")
 	_spectator_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_spectator_lbl)
 
@@ -835,7 +841,8 @@ func _build_spectator_bar(root: Control) -> void:
 	flip_btn.pressed.connect(func() -> void: spectator_flip_requested.emit())
 	row.add_child(flip_btn)
 
-	var cam_s_btn := UIPalette.make_button("📷 CAMERA [V]", &"glass", Vector2(114.0, 32.0), 11)
+	var cam_s_btn := UIPalette.make_button("CAMERA [V]", &"glass", Vector2(114.0, 32.0), 11)
+	UIPalette.set_button_icon(cam_s_btn, &"camera", 18)
 	cam_s_btn.pressed.connect(func() -> void: camera_cycle_requested.emit())
 	row.add_child(cam_s_btn)
 
@@ -853,13 +860,13 @@ func refresh_pc_controls_hint() -> void:
 	if _pc_hint_lbl == null:
 		return
 	if _serve_hint_active:
-		_pc_hint_lbl.text = "GIAO CẦU: [LMB] Cao Sâu · [RMB] Ngắn Sát Lưới · [SPACE] Giao Vẩy Nhanh!"
+		_pc_hint_lbl.text = "GIAO CẦU: Chuột trái (Cao) · Chuột phải (Ngắn) · SPACE (Vẩy nhanh)"
 		_pc_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.45, 0.96))
 		return
 	_pc_hint_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96, 0.72))
 	var us := get_node_or_null("/root/UserSettings")
 	var dkl: String = str(us.call("get_dash_key_label")) if (us != null and us.has_method("get_dash_key_label")) else "SHIFT"
-	_pc_hint_lbl.text = "WASD Chạy · %s Lướt · SPACE Nhấp Giả / Giữ Gồng Nhảy · LMB/RMB Đánh · Q Tuyệt Kỹ" % dkl
+	_pc_hint_lbl.text = "WASD Chạy · %s Lướt · SPACE Nhảy · Chuột Đánh · Q Tuyệt Kỹ" % dkl
 
 
 func _build_mobile_controls(root: Control) -> void:
@@ -1106,7 +1113,7 @@ func show_match_result(summary: Dictionary) -> void:
 	var ps := get_node_or_null("/root/ProfileStore")
 	var logged_in := ps != null and bool(ps.get("is_logged_in"))
 	if is_spec:
-		_res_reward_lbl.text = "👁 Chế độ Khán giả — Chờ Chủ phòng về phòng chờ hoặc rời phòng"
+		_res_reward_lbl.text = "👁 Đang xem trận đấu"
 		if _res_rank_row != null:
 			_res_rank_row.visible = false
 		_result_overlay.visible = true
@@ -1332,7 +1339,7 @@ func set_spectator_mode(enabled: bool, viewer_count: int = 1) -> void:
 func update_spectator_count(count: int) -> void:
 	var c := maxi(0, count)
 	if _spectator_lbl != null:
-		_spectator_lbl.text = "👁 ĐANG XEM TRỰC TIẾP  •  %d người xem" % maxi(1, c)
+		_spectator_lbl.text = "ĐANG XEM TRỰC TIẾP  •  %d người xem" % maxi(1, c)
 	if _online_spec_lbl != null:
 		_online_spec_lbl.visible = c > 0
 		_online_spec_lbl.text = "👁 %d" % c
@@ -1408,7 +1415,7 @@ func _build_broadcast_overlays(root: Control) -> void:
 	_focus_vignette.visible = false
 	root.add_child(_focus_vignette)
 
-	_focus_lbl = UIPalette.make_label("⚡ TẬP TRUNG CỰC HẠN (0.44x)", 13, UIPalette.ACCENT_CYAN, &"extrabold")
+	_focus_lbl = UIPalette.make_label("⚡ TẬP TRUNG CỰC HẠN", 13, UIPalette.ACCENT_CYAN, &"extrabold")
 	_focus_lbl.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_focus_lbl.offset_left = -160.0
 	_focus_lbl.offset_right = 160.0
@@ -1470,7 +1477,7 @@ func _build_broadcast_overlays(root: Control) -> void:
 	rep_p.add_theme_constant_override("margin_top", 6)
 	rep_p.add_theme_constant_override("margin_bottom", 6)
 	_replay_badge.add_child(rep_p)
-	_replay_dot_lbl = UIPalette.make_label("● INSTANT REPLAY  •  0.45x", 15, Color(1.0, 0.36, 0.38), &"extrabold")
+	_replay_dot_lbl = UIPalette.make_label("● PHÁT LẠI", 15, Color(1.0, 0.36, 0.38), &"extrabold")
 	rep_p.add_child(_replay_dot_lbl)
 
 	_replay_skip_lbl = UIPalette.make_label("Nhấn [SPACE] hoặc CLICK để bỏ qua phát lại", 12, Color(0.94, 0.97, 1.0, 0.88), &"bold")
@@ -1715,7 +1722,7 @@ func set_replay_overlay(active: bool, speed_kmh: int = 0) -> void:
 		_replay_badge.visible = active
 		if active:
 			var spd := ("  •  %d KM/H" % speed_kmh) if speed_kmh >= 240 else ""
-			_replay_dot_lbl.text = "● INSTANT REPLAY  •  0.48x%s" % spd
+			_replay_dot_lbl.text = "● PHÁT LẠI%s" % spd
 	if _replay_skip_lbl != null:
 		_replay_skip_lbl.visible = active
 	_letterbox_target = 64.0 if active else (74.0 if _cutin_active else 0.0)

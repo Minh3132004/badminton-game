@@ -122,20 +122,24 @@ func _build_layout() -> void:
 	dpad.add_child(vbox)
 
 	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 10)
 	vbox.add_child(header)
+	header.add_child(UIPalette.make_icon_rect(&"locker", 34.0))
 	header.add_child(UIPalette.make_label("TỦ ĐỒ", 24, UIPalette.TEXT_PRIMARY, &"extrabold"))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(sp)
+	header.add_child(UIPalette.make_icon_rect(&"coin", 24.0))
 	_coins_lbl = UIPalette.make_label("800 XU", 16, UIPalette.ACCENT_GOLD, &"extrabold")
 	header.add_child(_coins_lbl)
 
 	var tab_row := HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 8)
 	vbox.add_child(tab_row)
-	for t in [["outfits", "NHÂN VẬT"], ["rackets", "VỢT"], ["courts", "SÂN ĐẤU"]]:
+	for t in [["outfits", "NHÂN VẬT", &"jersey"], ["rackets", "VỢT", &"racket"], ["courts", "SÂN ĐẤU", &"stadium"]]:
 		var cat: String = t[0]
-		var b := UIPalette.make_button(str(t[1]), &"glass", Vector2(120.0, 38.0), 13)
+		var b := UIPalette.make_button(str(t[1]), &"glass", Vector2(120.0, 42.0), 13)
+		UIPalette.set_button_icon(b, t[2] as StringName, 24)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func() -> void:
 			GameBus.ui_clicked.emit()

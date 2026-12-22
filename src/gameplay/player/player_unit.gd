@@ -1739,8 +1739,8 @@ func step_simulation(
 		global_position.x = cx
 		global_position.z = cz
 	else:
-		var bound_x := mode.court_half_width + 0.90
-		var bound_z_far := mode.court_half_length + 0.90
+		var bound_x := mode.court_half_width + 3.20
+		var bound_z_far := mode.court_half_length + 2.80
 		var net_margin := 0.56
 		global_position.x = clampf(global_position.x, -bound_x, bound_x)
 		if team == 0:
@@ -2676,8 +2676,8 @@ func clamp_to_court_bounds(mode: MatchModeData, rules: MatchRules) -> void:
 		global_position.x = cx
 		global_position.z = cz
 	elif mode != null:
-		var bound_x := mode.court_half_width + 0.90
-		var bound_z_far := mode.court_half_length + 0.90
+		var bound_x := mode.court_half_width + 3.20
+		var bound_z_far := mode.court_half_length + 2.80
 		var net_margin := 0.56
 		global_position.x = clampf(global_position.x, -bound_x, bound_x)
 		if team == 0:

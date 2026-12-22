@@ -237,6 +237,8 @@ func _build_layout() -> void:
 	)
 	top.add_child(back_btn)
 
+	top.add_child(UIPalette.make_icon_rect(&"online_pvp", 36.0))
+
 	var header_box := VBoxContainer.new()
 	header_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_box.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -666,14 +668,14 @@ func _build_lan_host_card() -> void:
 	v.add_theme_constant_override("separation", 10)
 	pad.add_child(v)
 
-	v.add_child(UIPalette.make_label("TẠO PHÒNG LAN TRỰC TIẾP (60Hz UDP)", 17, UIPalette.ACCENT_CYAN, &"extrabold"))
+	v.add_child(UIPalette.make_label("TẠO PHÒNG LAN", 17, UIPalette.ACCENT_CYAN, &"extrabold"))
 	_host_name_edit = _make_input("Phòng LAN " + str(ProfileStore.data.get("display_name", "Yuna")))
 	v.add_child(_host_name_edit)
 
 	var port_row := HBoxContainer.new()
 	port_row.add_theme_constant_override("separation", 8)
 	v.add_child(port_row)
-	port_row.add_child(UIPalette.make_label("Cổng UDP:", 13, UIPalette.TEXT_PRIMARY, &"bold"))
+	port_row.add_child(UIPalette.make_label("Cổng:", 13, UIPalette.TEXT_PRIMARY, &"bold"))
 	_host_port_edit = _make_input(str(OnlineManager.DEFAULT_PORT))
 	_host_port_edit.custom_minimum_size = Vector2(96.0, 38.0)
 	port_row.add_child(_host_port_edit)
@@ -924,7 +926,7 @@ func _build_room_left_panel() -> void:
 	act_row.add_theme_constant_override("separation", 8)
 	v.add_child(act_row)
 
-	_spec_hint_lbl = UIPalette.make_label("👁 Bạn đang ở Khán đài — Bấm vào ô ĐỘI XANH / ĐỘI ĐỎ ở trên để lên đánh", 12, UIPalette.ACCENT_GOLD, &"bold")
+	_spec_hint_lbl = UIPalette.make_label("👁 Đang ở Khán đài", 12, UIPalette.ACCENT_GOLD, &"bold")
 	_spec_hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_spec_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_spec_hint_lbl.visible = false
@@ -1289,7 +1291,9 @@ func _refresh_cloud_rooms(rooms: Array, _online_count: int) -> void:
 		if is_live:
 			info.add_child(UIPalette.make_label("🔴 ĐANG ĐẤU · %s  [%s]" % [rname, rcode], 13, UIPalette.ACCENT_GOLD, &"extrabold"))
 			info.add_child(UIPalette.make_label("%s · %dđ · %s · 👁 %d đang xem" % [m_txt, rpts, str(court.get("display_name", "")), rspec], 11, UIPalette.ACCENT_CYAN, &"medium"))
-			var sb := UIPalette.make_button("👁 XEM" if can_spec else "ĐẦY XEM", &"amber", Vector2(96.0, 34.0), 12)
+			var sb := UIPalette.make_button("XEM" if can_spec else "ĐẦY XEM", &"amber", Vector2(102.0, 34.0), 12)
+			if can_spec:
+				UIPalette.set_button_icon(sb, &"spectator", 20)
 			sb.disabled = not can_spec
 			sb.pressed.connect(func() -> void:
 				GameBus.ui_clicked.emit()
@@ -1299,7 +1303,9 @@ func _refresh_cloud_rooms(rooms: Array, _online_count: int) -> void:
 		elif is_full:
 			info.add_child(UIPalette.make_label("%s  [%s]" % [rname, rcode], 13, UIPalette.TEXT_PRIMARY, &"extrabold"))
 			info.add_child(UIPalette.make_label("%s · %dđ · %s · ĐÃ ĐẦY (%d/%d) · 👁 %d xem" % [m_txt, rpts, str(court.get("display_name", "")), rpl, rmax, rspec], 11, UIPalette.ACCENT_AMBER, &"medium"))
-			var sb_full := UIPalette.make_button("👁 XEM" if can_spec else "ĐẦY XEM", &"amber", Vector2(96.0, 34.0), 12)
+			var sb_full := UIPalette.make_button("XEM" if can_spec else "ĐẦY XEM", &"amber", Vector2(102.0, 34.0), 12)
+			if can_spec:
+				UIPalette.set_button_icon(sb_full, &"spectator", 20)
 			sb_full.disabled = not can_spec
 			sb_full.pressed.connect(func() -> void:
 				GameBus.ui_clicked.emit()
@@ -1318,7 +1324,8 @@ func _refresh_cloud_rooms(rooms: Array, _online_count: int) -> void:
 				OnlineManager.cloud_join_room(rcode)
 			)
 			h.add_child(jb)
-			var sb_wait := UIPalette.make_button("👁 XEM", &"glass", Vector2(78.0, 34.0), 12)
+			var sb_wait := UIPalette.make_button("XEM", &"glass", Vector2(86.0, 34.0), 12)
+			UIPalette.set_button_icon(sb_wait, &"spectator", 18)
 			sb_wait.disabled = not can_spec
 			sb_wait.tooltip_text = "Vào thẳng hàng Khán giả của phòng này để chờ xem"
 			sb_wait.pressed.connect(func() -> void:
@@ -1335,7 +1342,7 @@ func _refresh_lan_list(rooms: Array) -> void:
 	for c in _lan_list_box.get_children():
 		c.queue_free()
 	if rooms.is_empty():
-		var empty := UIPalette.make_label("Đang dò phòng cùng mạng Wi-Fi LAN (UDP 7779)...", 12, UIPalette.TEXT_MUTED, &"medium")
+		var empty := UIPalette.make_label("Đang tìm phòng trong mạng LAN...", 12, UIPalette.TEXT_MUTED, &"medium")
 		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_lan_list_box.add_child(empty)
 		return
@@ -1466,13 +1473,7 @@ func _on_roster_updated(_roster: Dictionary) -> void:
 		var max_sp := int(OnlineManager.room_settings.get("max_spectators", 12))
 		var sp_lbl_txt := "👁 KHÁN ĐÀI · NGƯỜI XEM (%d/%d)" % [specs.size(), max_sp]
 		if OnlineManager.is_spectator:
-			var sp_head := HBoxContainer.new()
-			sp_head.add_theme_constant_override("separation", 8)
-			_roster_box.add_child(sp_head)
-			var sp_lbl := UIPalette.make_label(sp_lbl_txt, 12, UIPalette.ACCENT_GOLD, &"extrabold")
-			sp_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			sp_head.add_child(sp_lbl)
-			sp_head.add_child(UIPalette.make_label("Tự động vào xem khi bắt đầu", 11, UIPalette.ACCENT_MINT, &"bold"))
+			_roster_box.add_child(UIPalette.make_label(sp_lbl_txt, 12, UIPalette.ACCENT_GOLD, &"extrabold"))
 		else:
 			_roster_box.add_child(_make_clickable_header(sp_lbl_txt, UIPalette.ACCENT_GOLD, func() -> void:
 				GameBus.ui_clicked.emit()
@@ -1484,11 +1485,12 @@ func _on_roster_updated(_roster: Dictionary) -> void:
 				_roster_box.add_child(_make_spectator_slot(sp_v as Dictionary))
 
 		if not OnlineManager.is_spectator:
-			var bench_txt := "🪑 Bấm vào đây để xuống hàng Khán đài xem trận" if specs.is_empty() else "🪑 + Bấm vào đây để xuống hàng Khán đài xem trận"
-			_roster_box.add_child(_make_clickable_slot_btn(bench_txt, UIPalette.ACCENT_GOLD, func() -> void:
+			var bench_btn := _make_clickable_slot_btn("Xuống Khán đài xem trận", UIPalette.ACCENT_GOLD, func() -> void:
 				GameBus.ui_clicked.emit()
 				OnlineManager.cloud_toggle_spectator()
-			))
+			)
+			UIPalette.set_button_icon(bench_btn, &"spectator", 22)
+			_roster_box.add_child(bench_btn)
 
 	if _start_btn != null and OnlineManager.is_host():
 		var cnt := OnlineManager.roster.size()

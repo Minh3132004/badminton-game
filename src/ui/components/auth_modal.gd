@@ -134,8 +134,9 @@ func _build_ui() -> void:
 	)
 	head.add_child(close_btn)
 
-	_sub_lbl = UIPalette.make_label("Đăng nhập để lưu tiến độ, xếp hạng & chơi trên mọi thiết bị.", 11, UIPalette.TEXT_MUTED, &"medium")
+	_sub_lbl = UIPalette.make_label("", 11, UIPalette.TEXT_MUTED, &"medium")
 	_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sub_lbl.visible = false
 	v.add_child(_sub_lbl)
 
 	# --- GUEST MODE: LOGIN / REGISTER TABS & FORM ---
@@ -169,7 +170,7 @@ func _build_ui() -> void:
 
 	var u_box := VBoxContainer.new()
 	u_box.add_theme_constant_override("separation", 4)
-	u_box.add_child(UIPalette.make_label("Tên đăng nhập (3-20 ký tự, không dấu)", 11, UIPalette.ACCENT_CYAN, &"extrabold"))
+	u_box.add_child(UIPalette.make_label("Tên đăng nhập", 11, UIPalette.ACCENT_CYAN, &"extrabold"))
 	_user_edit = _make_input("vd: minh_pro", false, 20)
 	_user_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
 	u_box.add_child(_user_edit)
@@ -177,7 +178,7 @@ func _build_ui() -> void:
 
 	var p_box := VBoxContainer.new()
 	p_box.add_theme_constant_override("separation", 4)
-	p_box.add_child(UIPalette.make_label("Mật khẩu (tối thiểu 6 ký tự)", 11, UIPalette.ACCENT_CYAN, &"extrabold"))
+	p_box.add_child(UIPalette.make_label("Mật khẩu", 11, UIPalette.ACCENT_CYAN, &"extrabold"))
 	_pass_edit = _make_input("••••••", true, 64)
 	_pass_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
 	p_box.add_child(_pass_edit)
@@ -185,7 +186,7 @@ func _build_ui() -> void:
 
 	_name_row = VBoxContainer.new()
 	_name_row.add_theme_constant_override("separation", 4)
-	_name_row.add_child(UIPalette.make_label("Tên hiển thị trong trận (tùy chọn)", 11, UIPalette.ACCENT_MINT, &"extrabold"))
+	_name_row.add_child(UIPalette.make_label("Tên hiển thị", 11, UIPalette.ACCENT_MINT, &"extrabold"))
 	_display_edit = _make_input("vd: Minh Pro", false, 18)
 	_display_edit.text_submitted.connect(func(_t: String) -> void: _on_submit_pressed())
 	_name_row.add_child(_display_edit)
@@ -308,9 +309,7 @@ func _refresh_view() -> void:
 
 	if logged:
 		_title_lbl.text = "QUẢN LÝ TÀI KHOẢN"
-		_sub_lbl.visible = true
-		_sub_lbl.text = "Tài khoản đã xác thực — tiến độ & xếp hạng tự động đồng bộ."
-		_sub_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
+		_sub_lbl.visible = false
 		var role_tag := "  [ADMIN]" if str(ps.get("account_role")) == "admin" else ""
 		_acc_badge_lbl.text = "✓ @%s%s" % [str(ps.get("username")), role_tag]
 		var pdata: Dictionary = ps.get("data") if ps.get("data") is Dictionary else {}

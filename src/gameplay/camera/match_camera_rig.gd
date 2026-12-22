@@ -29,15 +29,16 @@ const PRESET_CONFIGS: Dictionary = {
 		"track_x": 0.65,
 		"track_z": 0.50,
 	},
-	"behind": {
-		"pos": Vector3(0.0, 8.45, 16.55),
-		"look": Vector3(0.0, 0.40, -0.25),
-		"fov": 39.5,
-		"jump_y": 8.00,
-		"jump_z": 15.80,
-		"jump_fov": 37.8,
-		"track_x": 0.75,
-		"track_z": 0.55,
+	"dynamic": {
+		"pos": Vector3(0.0, 9.55, 16.45),
+		"look": Vector3(0.0, 0.18, 0.75),
+		"fov": 52.0,
+		"jump_y": 8.95,
+		"jump_z": 15.65,
+		"jump_fov": 50.8,
+		"track_x": 0.95,
+		"track_z": 0.85,
+		"dynamic": true,
 	},
 	"tactical": {
 		"pos": Vector3(0.0, 13.70, 14.25),
@@ -53,7 +54,7 @@ const PRESET_CONFIGS: Dictionary = {
 
 # Supports Online PvP Mirrored Perspective! viewer_team=0 sits at +Z looking -Z; viewer_team=1 sits at -Z looking +Z!
 var viewer_team: int = 0
-var camera_preset: String = "balanced"
+var camera_preset: String = "dynamic"
 var _preset_pos: Vector3 = NEUTRAL_POS
 var _preset_look: Vector3 = NEUTRAL_LOOK
 var _preset_fov: float = BASE_FOV
@@ -62,6 +63,12 @@ var _preset_jump_z: float = 14.35
 var _preset_jump_fov: float = 38.8
 var _preset_track_x: float = 0.70
 var _preset_track_z: float = 0.50
+var _preset_is_dynamic: bool = true
+var _orbit_yaw: float = 0.0
+var _serve_glide_timer: float = 0.0
+var _smooth_pos: Vector3 = NEUTRAL_POS
+var _smooth_look: Vector3 = NEUTRAL_LOOK
+var _smooth_fov: float = BASE_FOV
 var _aim_ref_cam: Camera3D
 var _mode: CamMode = CamMode.BROADCAST
 var _shake: float = 0.0
@@ -188,7 +195,8 @@ func end_cinematic() -> void:
 
 
 func set_camera_preset(preset: String, snap: bool = false) -> void:
-	var key := preset if PRESET_CONFIGS.has(preset) else "balanced"
+	var mapped := "dynamic" if (preset == "behind" or preset == "action") else preset
+	var key := mapped if PRESET_CONFIGS.has(mapped) else "dynamic"
 	camera_preset = key
 	var cfg: Dictionary = PRESET_CONFIGS[key]
 	_preset_pos = cfg["pos"] as Vector3
@@ -199,12 +207,17 @@ func set_camera_preset(preset: String, snap: bool = false) -> void:
 	_preset_jump_fov = float(cfg["jump_fov"])
 	_preset_track_x = float(cfg["track_x"])
 	_preset_track_z = float(cfg["track_z"])
+	_preset_is_dynamic = bool(cfg.get("dynamic", false))
 	if snap:
+		_orbit_yaw = 0.0
 		var zs := 1.0 if viewer_team == 0 else -1.0
 		var np := Vector3(0.0, _preset_pos.y, _preset_pos.z * zs)
 		var nl := Vector3(0.0, _preset_look.y, _preset_look.z * zs)
 		global_position = np
 		_current_look = nl
+		_smooth_pos = np
+		_smooth_look = nl
+		_smooth_fov = _preset_fov
 		if camera != null:
 			camera.fov = _preset_fov
 			camera.look_at(nl, Vector3.UP)
@@ -214,13 +227,21 @@ func set_camera_preset(preset: String, snap: bool = false) -> void:
 			_aim_ref_cam.look_at(nl, Vector3.UP)
 
 
+func notify_serve_transition() -> void:
+	_serve_glide_timer = 0.45
+
+
 func set_viewer_team(team_idx: int) -> void:
 	viewer_team = 1 if team_idx == 1 else 0
+	_orbit_yaw = 0.0
 	var zs := 1.0 if viewer_team == 0 else -1.0
 	var np := Vector3(0.0, _preset_pos.y, _preset_pos.z * zs)
 	var nl := Vector3(0.0, _preset_look.y, _preset_look.z * zs)
 	global_position = np
 	_current_look = nl
+	_smooth_pos = np
+	_smooth_look = nl
+	_smooth_fov = _preset_fov
 	if camera != null:
 		camera.fov = _preset_fov
 		camera.look_at(nl, Vector3.UP)
@@ -248,30 +269,70 @@ func raycast_to_court_stable(screen_pos: Vector2) -> Dictionary:
 	return {"hit": true, "pos": origin + dir * t}
 
 
-func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3) -> void:
+func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3, is_serving: bool = false) -> void:
 	var dt := minf(real_dt, 0.05)
 	_shake_time += dt
 	_shake = maxf(0.0, _shake - dt * 2.8)
+	_serve_glide_timer = maxf(0.0, _serve_glide_timer - dt)
 	var zoom_decay := 3.2 if _smash_focus_active else 6.8
 	_punch_zoom = lerpf(_punch_zoom, 0.0, 1.0 - exp(-zoom_decay * dt))
 
-	# 1. Unshaken Broadcast Reference Camera stays rock-solid for 1:1 mouse aiming across ALL 3 camera presets & BOTH sides!
+	# 1. Stabilized Auto-Framed Broadcast & Comfort-First Dynamic Camera (ZERO horizon roll, ZERO wobble!)
 	var zs := 1.0 if viewer_team == 0 else -1.0
-	var track_x := clampf(player_pos.x * 0.09 + shuttle_pos.x * 0.07, -_preset_track_x, _preset_track_x)
-	var track_z_back := clampf((player_pos.z * zs - 4.4) * 0.11, -0.15, _preset_track_z)
-	var base_pos := Vector3(track_x, _preset_pos.y, (_preset_pos.z + track_z_back) * zs)
-	var base_look := Vector3(track_x * 0.22, _preset_look.y, (_preset_look.z + track_z_back * 0.22) * zs)
+	var base_pos: Vector3
+	var base_look: Vector3
+	var eff_base_fov: float = _preset_fov
 
-	if _aim_ref_cam != null:
-		_aim_ref_cam.global_position = _aim_ref_cam.global_position.lerp(base_pos, 1.0 - exp(-8.0 * dt))
-		_aim_ref_cam.fov = lerpf(_aim_ref_cam.fov, _preset_fov, 1.0 - exp(-10.0 * dt))
-		_aim_ref_cam.look_at(base_look, Vector3.UP)
+	if _preset_is_dynamic:
+		# Wide-Arena Full-Court Dynamic Camera (Just Volleyball style spacious framing on ALL 4 sides!):
+		# - Shows 100% of BOTH court halves PLUS wide unobstructed outer free-zone behind near baseline,
+		#   left/right sidelines & far baseline (never clips the near back line off the bottom edge!)
+		# - Pulls wide on Serve; glides smoothly closer as you attack the net (0 deg horizon roll, zero wobble!)
+		var p_depth := clampf(player_pos.z * zs, 0.70, 9.20)
+		var net_prox := clampf(1.0 - (p_depth - 1.10) / 6.20, 0.0, 1.0)
+		var wing_raw := clampf((absf(player_pos.x) - 0.90) / 2.40, 0.0, 1.0)
+		var wing_smooth := wing_raw * wing_raw * (3.0 - 2.0 * wing_raw)
+		var wing_signed := signf(player_pos.x * zs) * wing_smooth
 
-	var desired_pos := Vector3(base_pos.x, base_pos.y - _punch_zoom * 0.24, base_pos.z - _punch_zoom * 0.62 * zs)
-	var desired_look := Vector3(base_look.x, base_look.y + clampf(shuttle_pos.y * 0.04, 0.0, 0.26), base_look.z)
-	var desired_fov := _preset_fov - _punch_zoom * 1.8
+		var target_yaw_deg: float
+		var orbit_r: float
+		var orbit_h: float
+		if is_serving:
+			target_yaw_deg = 0.0
+			orbit_r = 16.40
+			orbit_h = 9.75
+			base_look = Vector3(0.0, 0.15, 0.90 * zs)
+			eff_base_fov = 52.5
+		else:
+			target_yaw_deg = clampf(wing_signed * (5.0 + 3.5 * net_prox), -8.5, 8.5)
+			var pivot_x := clampf(player_pos.x * 0.18, -1.05, 1.05)
+			var pivot_y := clampf(0.22 + clampf(shuttle_pos.y * 0.035, 0.0, 0.22), 0.18, 0.48)
+			var pivot_z_mag := clampf((p_depth - 4.2) * 0.22 + 0.75, -0.25, 1.85)
+			base_look = Vector3(pivot_x, pivot_y, pivot_z_mag * zs)
+			orbit_r = lerpf(15.65, 13.45, net_prox)
+			orbit_h = lerpf(9.25, 7.85, net_prox)
+			eff_base_fov = 52.0
+
+		_orbit_yaw = lerpf(_orbit_yaw, deg_to_rad(target_yaw_deg), 1.0 - exp(-2.6 * dt))
+		var cam_off := Vector3(sin(_orbit_yaw) * orbit_r * zs, orbit_h, cos(_orbit_yaw) * orbit_r * zs)
+		base_pos = base_look + cam_off
+		base_pos.y = maxf(base_pos.y, 6.20)
+	else:
+		_orbit_yaw = lerpf(_orbit_yaw, 0.0, 1.0 - exp(-5.0 * dt))
+		var track_x := clampf(player_pos.x * 0.09 + shuttle_pos.x * 0.07, -_preset_track_x, _preset_track_x)
+		var track_z_back := clampf((player_pos.z * zs - 4.4) * 0.11, -0.15, _preset_track_z)
+		base_pos = Vector3(track_x, _preset_pos.y, (_preset_pos.z + track_z_back) * zs)
+		base_look = Vector3(track_x * 0.22, _preset_look.y, (_preset_look.z + track_z_back * 0.22) * zs)
+
+	var desired_pos := base_pos
+	var desired_look := base_look if _preset_is_dynamic else Vector3(base_look.x, base_look.y + clampf(shuttle_pos.y * 0.04, 0.0, 0.26), base_look.z)
+	var desired_fov := eff_base_fov
 	var desired_roll := 0.0
-	var follow_rate := 14.5 if (_mode == CamMode.BROADCAST and global_position.distance_squared_to(desired_pos) > 2.0) else 6.8
+	var follow_rate := 4.6 if _preset_is_dynamic else 6.8
+	if _serve_glide_timer > 0.0 and _mode == CamMode.BROADCAST:
+		follow_rate = 4.2
+	elif _mode == CamMode.BROADCAST and _smooth_pos.distance_squared_to(desired_pos) > 4.0:
+		follow_rate = 8.5
 
 	match _mode:
 		CamMode.JUMP_FOCUS:
@@ -446,18 +507,37 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3) -> vo
 			follow_rate = 12.0
 
 	if _hard_cut_pending:
-		global_position = desired_pos
-		_current_look = desired_look
-		camera.fov = clampf(desired_fov, 19.0, 52.0)
+		_smooth_pos = desired_pos
+		_smooth_look = desired_look
+		_smooth_fov = clampf(desired_fov, 19.0, 62.0)
 		_current_roll = desired_roll
 		_hard_cut_pending = false
 	else:
 		var k := 1.0 - exp(-follow_rate * dt)
-		global_position = global_position.lerp(desired_pos, k)
-		_current_look = _current_look.lerp(desired_look, 1.0 - exp(-(follow_rate + 3.0) * dt))
-		camera.fov = lerpf(camera.fov, clampf(desired_fov, 19.0, 52.0), 1.0 - exp(-12.0 * dt))
+		_smooth_pos = _smooth_pos.lerp(desired_pos, k)
+		_smooth_look = _smooth_look.lerp(desired_look, 1.0 - exp(-(follow_rate + 3.0) * dt))
+		_smooth_fov = lerpf(_smooth_fov, clampf(desired_fov, 19.0, 62.0), 1.0 - exp(-12.0 * dt))
 		var roll_rate := 16.0 if absf(desired_roll) < 0.001 else 10.0
 		_current_roll = lerpf(_current_roll, desired_roll, 1.0 - exp(-roll_rate * dt))
+
+	# Keep AimRefCamera 1:1 synchronized with unshaken smoothed camera for rock-solid mouse aiming!
+	if _aim_ref_cam != null:
+		if _mode == CamMode.BROADCAST or _mode == CamMode.JUMP_FOCUS:
+			_aim_ref_cam.global_position = _smooth_pos
+			_aim_ref_cam.fov = _smooth_fov
+			if _smooth_pos.distance_squared_to(_smooth_look) > 0.001:
+				_aim_ref_cam.look_at(_smooth_look, Vector3.UP)
+		else:
+			_aim_ref_cam.global_position = _aim_ref_cam.global_position.lerp(base_pos, 1.0 - exp(-10.0 * dt))
+			_aim_ref_cam.fov = lerpf(_aim_ref_cam.fov, eff_base_fov, 1.0 - exp(-10.0 * dt))
+			if _aim_ref_cam.global_position.distance_squared_to(base_look) > 0.001:
+				_aim_ref_cam.look_at(base_look, Vector3.UP)
+
+	var view_dir := (_smooth_look - _smooth_pos).normalized() if _smooth_pos.distance_squared_to(_smooth_look) > 0.001 else Vector3(0.0, 0.0, -zs)
+	var punch_offset := view_dir * (_punch_zoom * 0.62) if (_mode == CamMode.BROADCAST or _mode == CamMode.JUMP_FOCUS) else Vector3.ZERO
+	global_position = _smooth_pos + punch_offset
+	_current_look = _smooth_look
+	camera.fov = clampf(_smooth_fov - (_punch_zoom * 1.8 if (_mode == CamMode.BROADCAST or _mode == CamMode.JUMP_FOCUS) else 0.0), 19.0, 62.0)
 
 	if _shake > 0.001:
 		var amp := _shake * _shake * 0.26

@@ -130,7 +130,12 @@ func _build_layout() -> void:
 	p_div.custom_minimum_size = Vector2(1.0, 18.0)
 	p_div.color = Color(1.0, 1.0, 1.0, 0.18)
 	p_row.add_child(p_div)
-	p_row.add_child(_coins_lbl)
+	var coin_row := HBoxContainer.new()
+	coin_row.add_theme_constant_override("separation", 5)
+	coin_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	coin_row.add_child(UIPalette.make_icon_rect(&"coin", 22.0))
+	coin_row.add_child(_coins_lbl)
+	p_row.add_child(coin_row)
 
 	_auth_btn = UIPalette.make_button("🔐 ĐĂNG NHẬP", &"mint", Vector2(138.0, 38.0), 12)
 	_auth_btn.pressed.connect(func() -> void:
@@ -145,11 +150,13 @@ func _build_layout() -> void:
 	top_bar.add_child(spacer)
 
 	# Sleek Live Stage Switcher Pill (1 click to cycle all 6 arenas!)
-	_arena_pill_btn = UIPalette.make_button("🏟️ BWF MAPLE ARENA ↻", &"glass", Vector2(204.0, 38.0), 12)
+	_arena_pill_btn = UIPalette.make_button("BWF MAPLE ARENA ↻", &"glass", Vector2(214.0, 38.0), 12)
+	UIPalette.set_button_icon(_arena_pill_btn, &"stadium", 24)
 	_arena_pill_btn.pressed.connect(_cycle_arena)
 	top_bar.add_child(_arena_pill_btn)
 
-	_settings_btn = UIPalette.make_button("⚙ CÀI ĐẶT", &"glass", Vector2(118.0, 38.0), 12)
+	_settings_btn = UIPalette.make_button("CÀI ĐẶT", &"glass", Vector2(124.0, 38.0), 12)
+	UIPalette.set_button_icon(_settings_btn, &"settings", 22)
 	_settings_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		if _settings_modal != null:
@@ -179,14 +186,14 @@ func _build_layout() -> void:
 	left_col.add_child(card)
 
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 24)
-	pad.add_theme_constant_override("margin_right", 24)
-	pad.add_theme_constant_override("margin_top", 20)
-	pad.add_theme_constant_override("margin_bottom", 20)
+	pad.add_theme_constant_override("margin_left", 22)
+	pad.add_theme_constant_override("margin_right", 22)
+	pad.add_theme_constant_override("margin_top", 16)
+	pad.add_theme_constant_override("margin_bottom", 16)
 	card.add_child(pad)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 11)
+	vbox.add_theme_constant_override("separation", 9)
 	pad.add_child(vbox)
 
 	# Dynamic Eyebrow + Crisp Title Wordmark
@@ -287,36 +294,36 @@ func _build_layout() -> void:
 		pts_row.add_child(pb)
 		_pts_buttons[pval] = pb
 
-	# Clear Visual Hierarchy: ONLY the 2 Primary Play CTAs carry bold solid accent fills!
+	# Clear Visual Hierarchy: Primary Play CTAs with bespoke 1v1 / 2v2 emblems!
 	var mode_row := HBoxContainer.new()
 	mode_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(mode_row)
 
-	var btn_1v1 := UIPalette.make_button("1v1 ĐƠN", &"primary", Vector2(140.0, 54.0), 19)
+	var btn_1v1 := UIPalette.make_button("1v1 ĐƠN", &"primary", Vector2(140.0, 52.0), 18)
+	UIPalette.set_button_icon(btn_1v1, &"mode_1v1", 34)
 	btn_1v1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_1v1.pressed.connect(func() -> void: _launch_mode(&"1v1"))
 	mode_row.add_child(btn_1v1)
 
-	var btn_2v2 := UIPalette.make_button("2v2 ĐÔI", &"mint", Vector2(140.0, 54.0), 19)
+	var btn_2v2 := UIPalette.make_button("2v2 ĐÔI", &"mint", Vector2(140.0, 52.0), 18)
+	UIPalette.set_button_icon(btn_2v2, &"mode_2v2", 34)
 	btn_2v2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_2v2.pressed.connect(func() -> void: _launch_mode(&"2v2"))
 	mode_row.add_child(btn_2v2)
 
-	# Secondary Actions: Harmonious Dark Glass (no competing rainbow button clash!)
+	# Illustrated Interactive Asset Cards: Click the Practice Target or Sports Locker Cabinet directly!
 	var mid_row := HBoxContainer.new()
 	mid_row.add_theme_constant_override("separation", 10)
 	vbox.add_child(mid_row)
 
-	var practice_btn := UIPalette.make_button("🎯 TẬP LUYỆN", &"glass", Vector2(0.0, 42.0), 13)
-	practice_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var practice_btn := _make_asset_card(&"practice", "TẬP LUYỆN", UIPalette.ACCENT_CORAL, 54.0, 74.0)
 	practice_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_start_practice.emit()
 	)
 	mid_row.add_child(practice_btn)
 
-	var locker_btn := UIPalette.make_button("👕 TỦ ĐỒ", &"glass", Vector2(0.0, 42.0), 13)
-	locker_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var locker_btn := _make_asset_card(&"locker", "TỦ ĐỒ", UIPalette.ACCENT_CYAN, 54.0, 74.0)
 	locker_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_open_locker.emit()
@@ -329,23 +336,23 @@ func _build_layout() -> void:
 	sep.color = Color(1.0, 1.0, 1.0, 0.12)
 	vbox.add_child(sep)
 
-	# --- 3. Compact Feature Dock ---
+	# --- 3. Compact Illustrated Feature Dock ---
 	var dock := HBoxContainer.new()
 	dock.add_theme_constant_override("separation", 8)
 	vbox.add_child(dock)
 
-	var lb_btn := _make_dock_tile("XẾP HẠNG", "Thành tích", UIPalette.ACCENT_MINT, false)
+	var lb_btn := _make_dock_tile(&"leaderboard", "XẾP HẠNG", UIPalette.ACCENT_MINT, false)
 	lb_btn.pressed.connect(_open_leaderboard)
 	dock.add_child(lb_btn)
 
-	var cup_btn := _make_dock_tile("GIẢI ĐẤU", "Cúp 8 đội", UIPalette.ACCENT_GOLD, false)
+	var cup_btn := _make_dock_tile(&"tournament", "GIẢI ĐẤU", UIPalette.ACCENT_GOLD, false)
 	cup_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_open_tournament.emit()
 	)
 	dock.add_child(cup_btn)
 
-	var pvp_btn := _make_dock_tile("ONLINE", "Đấu PvP", UIPalette.ACCENT_CYAN, false)
+	var pvp_btn := _make_dock_tile(&"online_pvp", "ONLINE", UIPalette.ACCENT_CYAN, false)
 	pvp_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		if not ProfileStore.is_logged_in:
@@ -419,36 +426,79 @@ func _build_layout() -> void:
 				add_child(ver_lbl)
 
 
-func _make_dock_tile(title_text: String, badge_text: String, badge_col: Color, dimmed: bool) -> Button:
+func _make_asset_card(icon_id: StringName, title_text: String, accent_col: Color, icon_px: float = 52.0, card_h: float = 74.0) -> Button:
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(0.0, 56.0)
+	btn.custom_minimum_size = Vector2(0.0, card_h)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	var bg := Color(0.10, 0.16, 0.28, 0.80 if dimmed else 0.94)
-	var bg_h := Color(0.15, 0.24, 0.40, 0.95)
-	var bdr := Color(badge_col.r, badge_col.g, badge_col.b, 0.35 if dimmed else 0.75)
-	btn.add_theme_stylebox_override("normal", _make_pill_style(bg, bdr, 12))
-	btn.add_theme_stylebox_override("hover", _make_pill_style(bg_h, badge_col, 12))
-	btn.add_theme_stylebox_override("pressed", _make_pill_style(Color(0.06, 0.10, 0.18, 0.95), badge_col, 12))
+	var bg := Color(0.08, 0.135, 0.24, 0.90)
+	var bg_h := Color(0.13, 0.22, 0.38, 0.98)
+	var bdr := Color(accent_col.r, accent_col.g, accent_col.b, 0.58)
+	var st_n := _make_pill_style(bg, bdr, 14)
+	st_n.border_width_bottom = 3
+	var st_h := _make_pill_style(bg_h, accent_col, 14)
+	st_h.set_border_width_all(2)
+	st_h.border_width_bottom = 3
+	var st_p := _make_pill_style(Color(0.055, 0.095, 0.175, 0.96), accent_col, 14)
+	btn.add_theme_stylebox_override("normal", st_n)
+	btn.add_theme_stylebox_override("hover", st_h)
+	btn.add_theme_stylebox_override("pressed", st_p)
+
+	var pad := MarginContainer.new()
+	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_theme_constant_override("margin_left", 10)
+	pad.add_theme_constant_override("margin_right", 10)
+	pad.add_theme_constant_override("margin_top", 6)
+	pad.add_theme_constant_override("margin_bottom", 6)
+	btn.add_child(pad)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 9)
+	pad.add_child(row)
+
+	row.add_child(UIPalette.make_icon_rect(icon_id, icon_px))
+
+	var lbl := UIPalette.make_label(title_text, 14, UIPalette.TEXT_PRIMARY, &"extrabold")
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(lbl)
+	return btn
+
+
+func _make_dock_tile(icon_id: StringName, title_text: String, badge_col: Color, dimmed: bool) -> Button:
+	var btn := Button.new()
+	btn.custom_minimum_size = Vector2(0.0, 74.0)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+	var bg := Color(0.09, 0.15, 0.26, 0.80 if dimmed else 0.94)
+	var bg_h := Color(0.14, 0.23, 0.39, 0.98)
+	var bdr := Color(badge_col.r, badge_col.g, badge_col.b, 0.35 if dimmed else 0.72)
+	btn.add_theme_stylebox_override("normal", _make_pill_style(bg, bdr, 13))
+	btn.add_theme_stylebox_override("hover", _make_pill_style(bg_h, badge_col, 13))
+	btn.add_theme_stylebox_override("pressed", _make_pill_style(Color(0.06, 0.10, 0.18, 0.95), badge_col, 13))
 
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_constant_override("separation", 2)
+	box.add_theme_constant_override("separation", 3)
 	btn.add_child(box)
 
-	var l_title := UIPalette.make_label(title_text, 12, UIPalette.TEXT_PRIMARY if not dimmed else Color(0.86, 0.90, 0.96, 0.92), &"extrabold")
+	var ico_wrap := CenterContainer.new()
+	ico_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ico_wrap.add_child(UIPalette.make_icon_rect(icon_id, 40.0))
+	box.add_child(ico_wrap)
+
+	var l_title := UIPalette.make_label(title_text, 11, badge_col if not dimmed else Color(0.86, 0.90, 0.96, 0.92), &"extrabold")
 	l_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(l_title)
-
-	var l_badge := UIPalette.make_label(badge_text, 10, badge_col, &"bold")
-	l_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(l_badge)
 	return btn
 
 
@@ -493,7 +543,10 @@ func _build_leaderboard_modal() -> void:
 	pad.add_child(v)
 
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
 	v.add_child(head)
+
+	head.add_child(UIPalette.make_icon_rect(&"leaderboard", 30.0))
 
 	var h_title := UIPalette.make_label("BẢNG XẾP HẠNG", 22, UIPalette.TEXT_PRIMARY, &"extrabold")
 	h_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -520,12 +573,14 @@ func _build_leaderboard_modal() -> void:
 	_lb_tab_2v2.pressed.connect(func() -> void: _switch_lb_mode("2v2"))
 	tabs.add_child(_lb_tab_2v2)
 
-	_lb_tab_ranks = UIPalette.make_button("🏅 MỐC RANK", &"glass", Vector2(0.0, 38.0), 12)
+	_lb_tab_ranks = UIPalette.make_button("MỐC RANK", &"glass", Vector2(0.0, 38.0), 12)
+	UIPalette.set_button_icon(_lb_tab_ranks, &"leaderboard", 18)
 	_lb_tab_ranks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_ranks.pressed.connect(func() -> void: _switch_lb_mode("ranks"))
 	tabs.add_child(_lb_tab_ranks)
 
-	_lb_tab_ach = UIPalette.make_button("🏆 THÀNH TÍCH", &"glass", Vector2(0.0, 38.0), 11)
+	_lb_tab_ach = UIPalette.make_button("THÀNH TÍCH", &"glass", Vector2(0.0, 38.0), 11)
+	UIPalette.set_button_icon(_lb_tab_ach, &"tournament", 18)
 	_lb_tab_ach.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_ach.pressed.connect(func() -> void: _switch_lb_mode("achievements"))
 	tabs.add_child(_lb_tab_ach)
@@ -991,7 +1046,7 @@ func _refresh_header() -> void:
 		_season_tag.text = "✦ WINTER CHRISTMAS CONCERT ✦" if is_xmas else "PRO BADMINTON ARENA"
 		_season_tag.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD if is_xmas else UIPalette.ACCENT_CYAN)
 	if _arena_pill_btn != null:
-		_arena_pill_btn.text = ("🎄 " if is_xmas else "🏟️ ") + c_name.to_upper() + " ↻"
+		_arena_pill_btn.text = c_name.to_upper() + " ↻"
 		UIPalette.apply_toggle_style(_arena_pill_btn, is_xmas, UIPalette.ACCENT_GOLD if is_xmas else UIPalette.ACCENT_CYAN)
 	if is_xmas and not _chime_played:
 		_chime_played = true

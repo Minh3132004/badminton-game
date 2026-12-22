@@ -20,9 +20,9 @@ const ARENA_BACKDROPS: Dictionary = {
 	"cyber_dome": "res://assets/textures/backdrops/backdrop_cyber_dome.jpg",
 }
 
-const INDOOR_PERIM_PAD_X: float = 5.65
-const INDOOR_PERIM_PAD_Z: float = 4.20
-const INDOOR_CHAMFER: float = 2.75
+const INDOOR_PERIM_PAD_X: float = 8.40
+const INDOOR_PERIM_PAD_Z: float = 6.20
+const INDOOR_CHAMFER: float = 3.45
 
 static var _res_cache: Dictionary = {}
 
@@ -303,7 +303,7 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	var line_col := Color.html(str(court_cfg.get("line_color", "#ffffff")))
 
 	# Wide polished arena surround floor (subtle sheen for grand stadium feel!)
-	_add_box(Vector3(hw * 2.0 + 28.0, 0.30, hl * 2.0 + 30.0), Vector3(0.0, -0.15, 0.0), surround_col, 0.44 if cid != "sunset_beach" else 0.88)
+	_add_box(Vector3(hw * 2.0 + 44.0, 0.30, hl * 2.0 + 46.0), Vector3(0.0, -0.15, 0.0), surround_col, 0.44 if cid != "sunset_beach" else 0.88)
 
 	# Crisp BWF tournament court mat
 	var floor_mesh := PlaneMesh.new()
@@ -392,7 +392,7 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	_geometry_root.add_child(net_inst)
 
 	# Umpire chair + Animated 3D Chibi BWF Official Umpire (tucked neatly near outer board on indoor arenas!)
-	var ref_x := -(hw + 3.45) if is_indoor else -(post_x + 1.0)
+	var ref_x := -(hw + INDOOR_PERIM_PAD_X - 1.55) if is_indoor else -(post_x + 1.0)
 	var ref_stand := REF_STAND_SCENE.instantiate() as Node3D
 	ref_stand.position = Vector3(ref_x, 0.0, 0.0)
 	ref_stand.rotation.y = PI * 0.5
@@ -403,7 +403,7 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	_umpire.position = Vector3(0.0, 1.82, 0.04)
 	ref_stand.add_child(_umpire)
 
-	var bench_x := hw + 3.95 if is_indoor else hw + 1.85
+	var bench_x := (hw + INDOOR_PERIM_PAD_X - 1.15) if is_indoor else (hw + 1.85)
 	for sz: float in [-hl * 0.52, hl * 0.52]:
 		var bench := BENCH_SCENE.instantiate() as Node3D
 		bench.position = Vector3(bench_x, 0.0, sz)
@@ -472,7 +472,7 @@ func _build_clean_octagonal_indoor_shell(
 
 		# Side boards extend smoothly from far chamfer past the near bottom screen corners!
 		var side_z_far := far_sign * (perim_z - ch)
-		var side_z_near := -far_sign * (perim_z + 3.2)
+		var side_z_near := -far_sign * (perim_z + 7.2)
 		var side_len := absf(side_z_near - side_z_far) + 0.16
 		var side_mid_z := (side_z_far + side_z_near) * 0.5
 		_add_box(Vector3(board_t, board_h, side_len), Vector3(sx * perim_x, board_h * 0.5, side_mid_z), board_col, 0.42)
@@ -493,7 +493,7 @@ func _build_clean_octagonal_indoor_shell(
 		_add_box(Vector3(far_w - 0.18, 0.14, 0.50), Vector3(0.0, ty + 0.10, tz + in_z * 0.16), sc, 0.65)
 
 		var side_stand_z_far := far_sign * (perim_z - ch + 0.55)
-		var side_stand_z_near := -far_sign * (perim_z + 3.2)
+		var side_stand_z_near := -far_sign * (perim_z + 7.2)
 		var side_stand_len := absf(side_stand_z_near - side_stand_z_far)
 		var side_stand_mid := (side_stand_z_far + side_stand_z_near) * 0.5
 		for sx: float in [-1.0, 1.0]:
@@ -541,9 +541,9 @@ func _build_clean_octagonal_indoor_shell(
 
 	# 3. Low Recessed Outer Stadium Backing Skirt (flushes at top of 5th bleacher tier so the luminous Anime Panorama shines above!)
 	var far_wall_z := far_sign * (perim_z + 6.9)
-	_add_box(Vector3(perim_x * 3.8, 3.65, 0.45), Vector3(0.0, 1.825, far_wall_z), wall_dark, 0.90)
+	_add_box(Vector3(perim_x * 4.4, 3.65, 0.45), Vector3(0.0, 1.825, far_wall_z), wall_dark, 0.90)
 	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.45, 3.65, perim_z * 3.2), Vector3(sx * (perim_x + 6.8), 1.825, 0.0), wall_dark, 0.90)
+		_add_box(Vector3(0.45, 3.65, perim_z * 4.2), Vector3(sx * (perim_x + 6.8), 1.825, 0.0), wall_dark, 0.90)
 
 	# 4. Sleek Low-Profile Recessed Stadium Jumbo-Tron tucked cleanly at top of far stands!
 	var j_z := far_wall_z + in_z * 0.36
@@ -578,7 +578,7 @@ func _build_indoor_gym(hw: float, hl: float, is_night: bool, far_sign: float = -
 				_add_led_strip(Vector3(0.14, 3.4, 0.34), Vector3(sx * (perim_x + 6.35), 2.1, pz), Color(0.18, 0.92, 1.0) if int(absf(pz)) % 2 == 1 else Color(0.98, 0.26, 0.64), 1.65)
 		_add_anime_cyclorama_backdrop(
 			str(ARENA_BACKDROPS["tokyo_night"]), far_sign,
-			23.5, 112.0, 1.6, 17.8, far_sign * -4.2,
+			27.5, 148.0, 1.6, 20.0, far_sign * -4.2,
 			Color(0.04, 0.06, 0.14), Color(0.03, 0.05, 0.12), 1.08, 0.045
 		)
 	else:
@@ -595,7 +595,7 @@ func _build_indoor_gym(hw: float, hl: float, is_night: bool, far_sign: float = -
 		)
 		_add_anime_cyclorama_backdrop(
 			str(ARENA_BACKDROPS["indoor_maple"]), far_sign,
-			23.5, 112.0, 1.6, 17.8, far_sign * -4.2,
+			27.5, 148.0, 1.6, 20.0, far_sign * -4.2,
 			Color(0.07, 0.10, 0.14), Color(0.08, 0.12, 0.18), 1.06, 0.025
 		)
 
@@ -643,7 +643,7 @@ func _build_beach_scenery(hw: float, hl: float, far_sign: float = -1.0) -> void:
 	# Luminous Anime Sunset Ocean & Palm Skybox Panorama (1 draw call, zero lag!)
 	_add_anime_cyclorama_backdrop(
 		str(ARENA_BACKDROPS["sunset_beach"]), far_sign,
-		23.0, 110.0, -0.45, 15.2, far_sign * 0.5,
+		24.5, 138.0, -0.45, 16.2, far_sign * 0.5,
 		Color(0.08, 0.54, 0.78), Color(0.92, 0.48, 0.38), 1.05, 0.035
 	)
 
@@ -652,8 +652,8 @@ func _build_kyoto_sakura_scenery(hw: float, hl: float, far_sign: float = -1.0) -
 	# Kyoto Sakura Shrine: Luminous anime shrine & 3-story pagoda cyclorama framed by a grand wide Vermilion Torii arch,
 	# traditional stone tōrō lanterns, warm cedar rails, layered blossom boughs & 32 GPU-instanced drifting sakura petals!
 	_led_base_color = Color(1.0, 0.62, 0.80)
-	var perim_x := hw + 3.4
-	var perim_z := hl + 4.0
+	var perim_x := hw + 4.4
+	var perim_z := hl + 4.4
 	var in_z := -far_sign
 	var vermilion := Color(0.84, 0.20, 0.18)
 	var timber := Color(0.32, 0.18, 0.13)
@@ -664,7 +664,7 @@ func _build_kyoto_sakura_scenery(hw: float, hl: float, far_sign: float = -1.0) -
 	# 1. Curved Luminous Kyoto Sakura Shrine Anime Panorama right behind courtyard (1 draw call, 64 tris!)
 	_add_anime_cyclorama_backdrop(
 		str(ARENA_BACKDROPS["kyoto_sakura"]), far_sign,
-		21.0, 108.0, -0.35, 13.4, far_sign * -2.2,
+		23.5, 138.0, -0.35, 14.8, far_sign * -2.2,
 		Color(0.55, 0.36, 0.29), Color(0.45, 0.68, 0.94), 1.06, 0.030
 	)
 
@@ -759,7 +759,7 @@ func _build_cyber_dome_scenery(hw: float, hl: float, far_sign: float = -1.0) -> 
 	# Luminous Curved Glass-Dome Twilight Clouds & Holographic Rings Anime Panorama (1 draw call!)
 	_add_anime_cyclorama_backdrop(
 		str(ARENA_BACKDROPS["cyber_dome"]), far_sign,
-		23.5, 112.0, 1.4, 17.6, far_sign * -4.2,
+		27.5, 148.0, 1.4, 19.8, far_sign * -4.2,
 		Color(0.04, 0.09, 0.20), Color(0.10, 0.16, 0.36), 1.08, 0.045
 	)
 
@@ -794,7 +794,7 @@ func _build_christmas_concert_scenery(hw: float, hl: float, far_sign: float = -1
 	# Luminous Winter Christmas Concert Hall Panorama behind the live 3D trees & equalizer (1 draw call!)
 	_add_anime_cyclorama_backdrop(
 		str(ARENA_BACKDROPS["christmas_concert"]), far_sign,
-		23.5, 112.0, 1.6, 17.8, far_sign * -4.2,
+		27.5, 148.0, 1.6, 20.0, far_sign * -4.2,
 		Color(0.05, 0.08, 0.18), Color(0.04, 0.08, 0.18), 1.08, 0.045
 	)
 
