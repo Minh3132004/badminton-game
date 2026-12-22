@@ -5,6 +5,8 @@
 !backend/online_server/Dockerfile
 !backend/online_server/requirements.txt
 !backend/online_server/server.py
+!backend/online_server/static/
+!backend/online_server/static/**
 !dist/
 !dist/web/
 !dist/web/**

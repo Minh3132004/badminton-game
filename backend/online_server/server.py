@@ -841,7 +841,7 @@ class RelayHub:
             await self.safe_send_json(peer, rooms_payload)
             return
 
-        if msg_type in ("create_room", "join_room", "quickmatch", "ready", "start_match", "switch_team", "chat") and REQUIRE_LOGIN and not peer.is_authenticated:
+        if msg_type in ("create_room", "join_room", "quickmatch", "toggle_ready", "ready", "start_match", "switch_team", "update_settings", "update_loadout", "return_lobby", "chat") and REQUIRE_LOGIN and not peer.is_authenticated:
             await self.safe_send_json(peer, {"t": "error", "msg": "Vui lòng ĐĂNG NHẬP tài khoản để tham gia đấu Online!"})
             return
 
@@ -1716,12 +1716,7 @@ def locker_purchase(req: LockerUpdateReq, authorization: str = Header(default=""
         )
         conn.commit()
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
-    prof = _db_row_to_profile(row, acc_row)
-    cur_mmr = int(prof["mmr_2v2"] if req.mode_id == "2v2" else prof["mmr"])
-    prof["mmr_delta"] = mmr_delta
-    prof["is_ranked"] = eff_ranked
-    prof["rank_tier"] = _get_rank_tier(cur_mmr) if acc_row is not None else None
-    return prof
+    return _db_row_to_profile(row, acc_row)
 
 
 @app.post("/v1/locker/equip")
@@ -1745,12 +1740,7 @@ def locker_equip(req: LockerUpdateReq, authorization: str = Header(default="")) 
         conn.execute(f"UPDATE players SET {col} = ?, updated_at = ? WHERE device_id = ?", (req.item_id[:48], now, player_key))
         conn.commit()
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
-    prof = _db_row_to_profile(row, acc_row)
-    cur_mmr = int(prof["mmr_2v2"] if req.mode_id == "2v2" else prof["mmr"])
-    prof["mmr_delta"] = mmr_delta
-    prof["is_ranked"] = eff_ranked
-    prof["rank_tier"] = _get_rank_tier(cur_mmr) if acc_row is not None else None
-    return prof
+    return _db_row_to_profile(row, acc_row)
 
 
 @app.get("/v1/leaderboard")
@@ -2058,7 +2048,7 @@ class PrecompressedStaticFiles(StaticFiles):
                 accept_enc = headers.get(b"accept-encoding", b"").decode("latin-1").lower()
                 base_full = (Path(self.directory) / req_path).resolve()
                 root_dir = Path(self.directory).resolve()
-                if str(base_full).startswith(str(root_dir)):
+                if base_full.is_relative_to(root_dir):
                     for enc, suffix in (("br", ".br"), ("gzip", ".gz")):
                         if enc in accept_enc:
                             cand = Path(str(base_full) + suffix)

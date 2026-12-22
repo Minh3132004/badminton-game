@@ -116,9 +116,10 @@ func report_match(mode_id: String, court_id: String, score_a: int, score_b: int,
 	}, true)
 
 
-func _request_json(method: int, path: String, body: Dictionary, auth_required: bool) -> Dictionary:
+func _request_json(method: int, path: String, body: Dictionary, auth_required: bool, attempt: int = 0) -> Dictionary:
 	var http := HTTPRequest.new()
-	http.timeout = 5.0
+	http.timeout = 15.0
+	http.use_threads = not PlatformProfile.is_web()
 	add_child(http)
 
 	var url := UserSettings.api_base_url.trim_suffix("/") + path
@@ -140,6 +141,9 @@ func _request_json(method: int, path: String, body: Dictionary, auth_required: b
 	var status_code: int = completed[1]
 	var raw_bytes: PackedByteArray = completed[3]
 	if result != HTTPRequest.RESULT_SUCCESS:
+		# Retry once on transient cold-tunnel timeout for safe read/auth calls!
+		if attempt == 0 and (method == HTTPClient.METHOD_GET or path.begins_with("/v1/auth/")):
+			return await _request_json(method, path, body, auth_required, 1)
 		last_error = "Không thể kết nối tới máy chủ (%d)" % result
 		return {"ok": false, "code": 0, "error": last_error, "data": {}}
 

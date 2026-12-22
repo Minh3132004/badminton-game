@@ -573,7 +573,7 @@ func _poll_cloud_ws(delta: float) -> void:
 
 	if st == WebSocketPeer.STATE_CONNECTING:
 		_ws_connect_elapsed += delta
-		if _ws_connect_elapsed >= 5.0:
+		if _ws_connect_elapsed >= 15.0:
 			_ws.close()
 			_ws = null
 			if not _ws_failover_queue.is_empty():

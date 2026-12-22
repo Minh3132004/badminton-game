@@ -75,7 +75,7 @@ func _ready() -> void:
 
 	print("[AutoUpdater] Checking updates: local=%s server=%s" % [_local_ver, _base_url])
 	_check_http = HTTPRequest.new()
-	_check_http.timeout = 8.0
+	_check_http.timeout = 15.0
 	_check_http.use_threads = true
 	add_child(_check_http)
 	_check_http.request_completed.connect(_on_version_checked)

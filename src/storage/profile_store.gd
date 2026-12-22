@@ -88,7 +88,7 @@ static func _make_default_guest_data() -> Dictionary:
 				"frost_yuki", "volt_raiden", "sakura_mei", "viper_jin", "nova_sora", "emperor_kuro",
 			],
 			"rackets": [
-				"solar_flame", "aero_swift", "phantom_carbon", "dragon_gold",
+				"solar_flame", "aero_swift",
 				"glacier_edge", "plasma_volt", "sakura_bloom", "imperial_phoenix",
 			],
 			"courts": [
