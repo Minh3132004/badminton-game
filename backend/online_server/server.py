@@ -1672,14 +1672,22 @@ def nuke_stale_service_worker() -> HTMLResponse:
     return HTMLResponse(content=js, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
 
+PORTAL_ASSET_TYPES: dict[str, str] = {
+    "court_hero.jpg": "image/jpeg",
+    "logo.svg": "image/svg+xml",
+    "logo.png": "image/png",
+}
+
+
 @app.get("/portal-assets/{filename}")
 def portal_asset(filename: str):
-    if filename != "court_hero.jpg":
+    media_type = PORTAL_ASSET_TYPES.get(filename)
+    if not media_type:
         raise HTTPException(status_code=404, detail="Asset not found")
     target = PORTAL_STATIC_DIR / filename
     if not target.exists():
         raise HTTPException(status_code=404, detail="Asset not found")
-    return FileResponse(path=str(target), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+    return FileResponse(path=str(target), media_type=media_type, headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/download", response_class=HTMLResponse)
@@ -1705,23 +1713,39 @@ def download_portal() -> HTMLResponse:
     exe_sz = _mb("BadmintonPro.exe", "108&nbsp;MB")
     zip_sz = _mb("BadmintonPro-Windows-PC.zip", "44&nbsp;MB")
     apk_sz = _mb("BadmintonPro-Android.apk", "58&nbsp;MB")
-    ver_pill = f'<span class="ver-pill">v{ver_tag}</span>' if ver_tag else ""
 
     if has_exe:
-        win_href, win_label, win_sub = f"/download/BadmintonPro.exe{vq}", "Tải BadmintonPro.exe", f"Windows PC · {exe_sz} · Tự cập nhật"
+        win_href, win_label, win_sub = f"/download/BadmintonPro.exe{vq}", "Tải cho Windows", f"Windows PC · {exe_sz}"
     elif has_zip:
-        win_href, win_label, win_sub = f"/download/BadmintonPro-Windows-PC.zip{vq}", "Tải bản Windows", f"File nén .ZIP · {zip_sz}"
+        win_href, win_label, win_sub = f"/download/BadmintonPro-Windows-PC.zip{vq}", "Tải cho Windows", f"File nén .ZIP · {zip_sz}"
     else:
-        win_href, win_label, win_sub = "/", "Chơi ngay trên Web", "Không cần cài đặt · 60&nbsp;FPS"
+        win_href, win_label, win_sub = "", "", ""
+
+    if win_href:
+        win_cta = (
+            f'<a class="btn btn-primary" id="cta-win" href="{win_href}">'
+            '<span class="btn-icon" aria-hidden="true">'
+            '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'
+            '</svg></span>'
+            f'<span class="btn-text"><span class="btn-title">{win_label}</span>'
+            f'<span class="btn-meta">{win_sub}</span></span></a>'
+        )
+        web_btn_class = "btn-secondary"
+        foot_win_link = f'<a href="{win_href}">Tải Windows</a>'
+    else:
+        win_cta = ""
+        web_btn_class = "btn-primary"
+        foot_win_link = ""
 
     alt_links: list[str] = []
     if has_exe and has_zip:
-        alt_links.append(f'<a class="text-link" href="/download/BadmintonPro-Windows-PC.zip{vq}">Bản nén .ZIP nhẹ hơn ({zip_sz})</a>')
+        alt_links.append(f'<a class="text-link" href="/download/BadmintonPro-Windows-PC.zip{vq}">Tải bản nén .ZIP ({zip_sz})</a>')
     if has_apk:
         alt_links.append(f'<a class="text-link" href="/download/BadmintonPro-Android.apk">Tải Android .APK ({apk_sz})</a>')
-    alt_row = f'<div class="alt-links">{"<span class=dot-sep aria-hidden=true>·</span>".join(alt_links)}</div>' if alt_links else ""
+    alt_row = f'<div class="alt-links reveal d4">{"<span class=dot-sep aria-hidden=true>·</span>".join(alt_links)}</div>' if alt_links else ""
     hero_media = (
-        f'<img src="/portal-assets/court_hero.jpg{vq}" alt="Trận đấu đôi 2v2 trong sân cầu lông 3D Badminton Pro" width="1280" height="720" loading="eager" decoding="async" />'
+        f'<img src="/portal-assets/court_hero.jpg{vq}" alt="Trận đấu cầu lông 3D Badminton Pro" width="1280" height="720" loading="eager" decoding="async" />'
         if has_hero
         else '<div class="stage-fallback" aria-hidden="true"></div>'
     )
@@ -1731,12 +1755,10 @@ def download_portal() -> HTMLResponse:
         return HTMLResponse(content="<h1>Badminton Pro</h1><p><a href='/'>Play Web</a></p>")
     html = tpl_path.read_text(encoding="utf-8")
     replacements = {
-        "__ONLINE_NOW__": str(len(hub.peers)),
-        "__ROOMS_NOW__": str(len(hub.rooms)),
-        "__VER_PILL__": ver_pill,
-        "__WIN_HREF__": win_href,
-        "__WIN_LABEL__": win_label,
-        "__WIN_SUB__": win_sub,
+        "__VER_Q__": vq,
+        "__WIN_CTA__": win_cta,
+        "__WEB_BTN_CLASS__": web_btn_class,
+        "__FOOT_WIN_LINK__": foot_win_link,
         "__ALT_ROW__": alt_row,
         "__HERO_MEDIA__": hero_media,
     }

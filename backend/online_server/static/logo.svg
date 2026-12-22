@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <!-- Rich midnight esports arena squircle -->
+    <linearGradient id="bgGrad" x1="12%" y1="4%" x2="88%" y2="96%">
+      <stop offset="0%" stop-color="#133357"/>
+      <stop offset="50%" stop-color="#0B1E38"/>
+      <stop offset="100%" stop-color="#061122"/>
+    </linearGradient>
+    <radialGradient id="spotGlow" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#22F0B0" stop-opacity="0.32"/>
+      <stop offset="56%" stop-color="#0EA5E9" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#061122" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Championship metallic border -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#45FFBE"/>
+      <stop offset="50%" stop-color="#22D3EE"/>
+      <stop offset="100%" stop-color="#FBBF24"/>
+    </linearGradient>
+    <!-- Tapered comet energy rings -->
+    <linearGradient id="arcMint" x1="0%" y1="80%" x2="90%" y2="10%">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="55%" stop-color="#1DF0AE"/>
+      <stop offset="100%" stop-color="#B9FFF0"/>
+    </linearGradient>
+    <linearGradient id="arcGold" x1="10%" y1="90%" x2="95%" y2="15%">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="52%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#FFF5AD"/>
+    </linearGradient>
+    <!-- Lush cel-shaded shuttlecock feathers -->
+    <linearGradient id="featherMain" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="68%" stop-color="#E6F4FF"/>
+      <stop offset="100%" stop-color="#B9D7F0"/>
+    </linearGradient>
+    <linearGradient id="featherSide" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F0F8FF"/>
+      <stop offset="100%" stop-color="#9BC2E3"/>
+    </linearGradient>
+    <linearGradient id="goldTip" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFF49E"/>
+      <stop offset="52%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <!-- Cork dome & emerald collar -->
+    <radialGradient id="corkGrad" cx="34%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="38%" stop-color="#FFF4D8"/>
+      <stop offset="76%" stop-color="#F6B84C"/>
+      <stop offset="100%" stop-color="#C86A12"/>
+    </radialGradient>
+    <linearGradient id="bandGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284C7"/>
+      <stop offset="50%" stop-color="#2EF2B2"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Rounded Championship Badge -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bgGrad)" stroke="url(#rimGrad)" stroke-width="14"/>
+  <rect x="30" y="30" width="452" height="452" rx="98" fill="url(#spotGlow)" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="2.5"/>
+
+  <!-- Graceful Tapered Orbital Smash Swooshes (pointed tips at both ends!) -->
+  <path d="M 102 368 C 66 254, 128 118, 286 84 C 176 138, 126 248, 134 342 C 136 364, 114 384, 102 368 Z"
+        fill="url(#arcMint)" stroke="#071324" stroke-width="9" stroke-linejoin="round"/>
+  <path d="M 164 414 C 284 446, 412 362, 434 210 C 386 322, 294 378, 198 380 C 174 381, 146 408, 164 414 Z"
+        fill="url(#arcGold)" stroke="#071324" stroke-width="9" stroke-linejoin="round"/>
+
+  <!-- Hero Bold Overlapping-Feather Shuttlecock soaring at 34 deg -->
+  <g transform="translate(262, 258) rotate(34)">
+    <!-- Back outer left & right wide feathers -->
+    <path d="M -32 14 L -116 -108 C -122 -128, -94 -148, -72 -136 L -12 -4 Z"
+          fill="url(#featherSide)" stroke="#071324" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M 32 14 L 116 -108 C 122 -128, 94 -148, 72 -136 L 12 -4 Z"
+          fill="url(#featherSide)" stroke="#071324" stroke-width="12" stroke-linejoin="round"/>
+
+    <!-- Mid overlapping left & right wide feathers -->
+    <path d="M -22 14 L -74 -134 C -76 -156, -40 -168, -24 -150 L 2 -4 Z"
+          fill="url(#featherMain)" stroke="#071324" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M 22 14 L 74 -134 C 76 -156, 40 -168, 24 -150 L -2 -4 Z"
+          fill="url(#featherMain)" stroke="#071324" stroke-width="12" stroke-linejoin="round"/>
+
+    <!-- Center hero wide feather -->
+    <path d="M -20 14 L -32 -146 C -32 -170, 32 -170, 32 -146 L 20 14 Z"
+          fill="url(#featherMain)" stroke="#071324" stroke-width="12" stroke-linejoin="round"/>
+
+    <!-- Golden championship tips along feather crown -->
+    <path d="M -25 -140 C -20 -162, 20 -162, 25 -140 C 12 -148, -12 -148, -25 -140 Z" fill="url(#goldTip)"/>
+    <path d="M -68 -130 C -64 -150, -38 -156, -27 -142 C -42 -146, -56 -140, -68 -130 Z" fill="url(#goldTip)"/>
+    <path d="M 68 -130 C 64 -150, 38 -156, 27 -142 C 42 -146, 56 -140, 68 -130 Z" fill="url(#goldTip)"/>
+
+    <!-- Clean woven shuttlecock stem ribs -->
+    <line x1="0" y1="-138" x2="0" y2="20" stroke="#24476E" stroke-width="4.5" stroke-linecap="round"/>
+    <line x1="-46" y1="-126" x2="-18" y2="20" stroke="#24476E" stroke-width="4" stroke-linecap="round"/>
+    <line x1="46" y1="-126" x2="18" y2="20" stroke="#24476E" stroke-width="4" stroke-linecap="round"/>
+
+    <!-- Classic woven skirt string bands (crisp white with dark ink edges) -->
+    <path d="M -70 -50 Q 0 -30 70 -50" fill="none" stroke="#071324" stroke-width="12" stroke-linecap="round"/>
+    <path d="M -70 -50 Q 0 -30 70 -50" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="M -56 -14 Q 0 4 56 -14" fill="none" stroke="#071324" stroke-width="12" stroke-linecap="round"/>
+    <path d="M -56 -14 Q 0 4 56 -14" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round"/>
+
+    <!-- Emerald-Cyan Collar Band -->
+    <path d="M -46 14 L 46 14 L 49 46 L -49 46 Z" fill="url(#bandGrad)" stroke="#071324" stroke-width="12" stroke-linejoin="round"/>
+    <rect x="-34" y="22" width="68" height="8" rx="4" fill="#A7F3D0" opacity="0.78"/>
+
+    <!-- Bold Glossy Rounded Cork Dome -->
+    <path d="M -49 46 L 49 46 L 49 72 C 49 112, 26 136, 0 136 C -26 136, -49 112, -49 72 Z"
+          fill="url(#corkGrad)" stroke="#071324" stroke-width="13" stroke-linejoin="round"/>
+    <!-- Specular shine on cork -->
+    <ellipse cx="-18" cy="82" rx="12" ry="22" transform="rotate(-14 -18 82)" fill="#FFFFFF" opacity="0.90"/>
+    <circle cx="-20" cy="111" r="5" fill="#FFFFFF" opacity="0.72"/>
+  </g>
+
+  <!-- Crisp Star Sparkles -->
+  <path d="M 412 88 L 420 110 L 442 118 L 420 126 L 412 148 L 404 126 L 382 118 L 404 110 Z"
+        fill="#FFF3A1" stroke="#071324" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M 102 118 L 107 132 L 121 137 L 107 142 L 102 156 L 97 142 L 83 137 L 97 132 Z"
+        fill="#7AFCE0" stroke="#071324" stroke-width="4" stroke-linejoin="round"/>
+</svg>
