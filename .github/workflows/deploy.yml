@@ -16,9 +16,9 @@ permissions:
 env:
   GODOT_VERSION: 4.8-stable
   GODOT_TEMPLATE_DIR: 4.8.stable
-  DEPLOY_HOST: 100.65.95.32
-  DEPLOY_USER: sever-public
-  DEPLOY_PATH: /home/sever-public/badminton-game
+  DEPLOY_HOST: 180.93.113.222
+  DEPLOY_USER: root
+  DEPLOY_PATH: /opt/badminton-game
   SITE_URL: https://badminton.adora.io.vn
 
 jobs:
@@ -189,12 +189,6 @@ jobs:
           path: stage_release/BadmintonPro-Windows-PC.zip
           retention-days: 14
 
-      - name: Connect Tailscale
-        uses: tailscale/github-action@v3
-        with:
-          authkey: ${{ secrets.TS_AUTHKEY }}
-          timeout: 2m
-
       - name: Deploy to VPS via SSH
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -205,39 +199,39 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
 
           SSH_OPTS="-i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=25 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -o TCPKeepAlive=yes"
-          echo "Warming up Tailscale route to ${DEPLOY_HOST}..."
-          tailscale ping --timeout=5s --c=3 "${DEPLOY_HOST}" || true
           SSH_READY=0
           for attempt in 1 2 3 4 5; do
             if ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" "echo SSH_READY_OK"; then
               SSH_READY=1
               break
             fi
-            echo "SSH attempt $attempt failed, re-pinging Tailscale and retrying in 5s..."
-            tailscale ping --timeout=5s --c=2 "${DEPLOY_HOST}" || true
+            echo "SSH attempt $attempt failed, retrying in 5s..."
             sleep 5
           done
           if [ "$SSH_READY" -ne 1 ]; then
-            echo "ERROR: Cannot reach ${DEPLOY_HOST}:22 via Tailscale after 5 attempts."
-            tailscale status || true
+            echo "ERROR: Cannot reach ${DEPLOY_HOST}:22 after 5 attempts."
             exit 1
           fi
 
-          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
+          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- "${DEPLOY_PATH}" <<'EOF'
           set -euo pipefail
-          cd /home/sever-public/badminton-game
+          DEPLOY_PATH="$1"
+          if [ ! -d "${DEPLOY_PATH}/.git" ]; then
+            git clone https://github.com/Minh3132004/badminton-game.git "${DEPLOY_PATH}"
+          fi
+          cd "${DEPLOY_PATH}"
           git rev-parse HEAD > /tmp/badminton_old_rev
           git fetch origin main
           git reset --hard origin/main
           NEW_REV=$(git rev-parse HEAD)
           echo "Updated: $(cat /tmp/badminton_old_rev) -> $NEW_REV"
-          rm -rf /home/sever-public/badminton-game/dist/web.new
-          mkdir -p /home/sever-public/badminton-game/dist/web.new /home/sever-public/badminton-game/releases /home/sever-public/badminton-game/releases.stage
-          # Seed web.new from current live dist/web (independent copies) so rsync delta-transfers only changed blocks (e.g. skips unchanged 35MB index.wasm!)
-          if [ -d /home/sever-public/badminton-game/dist/web ]; then
-            cp -a /home/sever-public/badminton-game/dist/web/. /home/sever-public/badminton-game/dist/web.new/ || true
+          rm -rf "${DEPLOY_PATH}/dist/web.new"
+          mkdir -p "${DEPLOY_PATH}/dist/web.new" "${DEPLOY_PATH}/releases" "${DEPLOY_PATH}/releases.stage"
+          # Seed web.new from current live dist/web so rsync delta-transfers only changed blocks
+          if [ -d "${DEPLOY_PATH}/dist/web" ]; then
+            cp -a "${DEPLOY_PATH}/dist/web/." "${DEPLOY_PATH}/dist/web.new/" || true
           fi
-          rm -rf /home/sever-public/badminton-game/releases.stage/*
+          rm -rf "${DEPLOY_PATH}/releases.stage/"*
           EOF
 
           HAS_RSYNC=0
@@ -262,23 +256,24 @@ jobs:
                   return 0
                 fi
               fi
-              echo "Upload attempt ${attempt} interrupted; re-pinging Tailscale and resuming in 5s..."
-              tailscale ping --timeout=5s --c=2 "${DEPLOY_HOST}" || true
+              echo "Upload attempt ${attempt} interrupted; resuming in 5s..."
               sleep 5
             done
             echo "ERROR: Failed to upload ${src} after 5 attempts."
             return 1
           }
 
-          sync_dir_with_retry "stage_web" "/home/sever-public/badminton-game/dist/web.new" --checksum --delete --exclude='*.gz' --exclude='*.br'
-          sync_dir_with_retry "stage_release" "/home/sever-public/badminton-game/releases.stage"
+          sync_dir_with_retry "stage_web" "${DEPLOY_PATH}/dist/web.new" --checksum --delete --exclude='*.gz' --exclude='*.br'
+          sync_dir_with_retry "stage_release" "${DEPLOY_PATH}/releases.stage"
 
-          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" bash <<'EOF'
+          ssh $SSH_OPTS "${DEPLOY_USER}@${DEPLOY_HOST}" bash -s -- "${DEPLOY_PATH}" <<'EOF'
           set -euo pipefail
-          cd /home/sever-public/badminton-game
+          DEPLOY_PATH="$1"
+          cd "${DEPLOY_PATH}"
           OLD_REV=$(cat /tmp/badminton_old_rev 2>/dev/null || git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)
           NEW_REV=$(git rev-parse HEAD)
-          # Pre-compress heavy Web assets locally on VPS (avoids uploading 75MB of redundant .gz/.br over Tailscale!)
+
+          # Pre-compress heavy Web assets locally on VPS
           for f in dist/web.new/index.wasm dist/web.new/index.pck dist/web.new/index.js; do
             if [ -f "$f" ]; then
               if [ ! -f "${f}.gz" ] || [ "$f" -nt "${f}.gz" ]; then
@@ -297,7 +292,7 @@ jobs:
           rm -rf dist/web.old
 
           # Atomically publish Windows ZIP + extracted standalone BadmintonPro.exe + version.json (preserves any existing APK!)
-          PY_BIN=$(command -v python3 || echo ~/venv/bin/python)
+          PY_BIN=$(command -v python3)
           "$PY_BIN" -c "import zipfile; z=zipfile.ZipFile('releases.stage/BadmintonPro-Windows-PC.zip'); open('releases.stage/BadmintonPro.exe','wb').write(z.read('BadmintonPro.exe')); z.close()"
           mv -f releases.stage/BadmintonPro-Windows-PC.zip releases/BadmintonPro-Windows-PC.zip
           mv -f releases.stage/BadmintonPro.exe releases/BadmintonPro.exe
@@ -311,7 +306,7 @@ jobs:
             if sudo -n docker info >/dev/null 2>&1; then
               DOCKER_CMD="sudo docker"
             else
-              echo "ERROR: user $USER cannot run docker. Run on VPS: sudo usermod -aG docker $USER && newgrp docker"
+              echo "ERROR: user $USER cannot run docker."
               exit 1
             fi
           fi
@@ -320,32 +315,39 @@ jobs:
           elif command -v docker-compose >/dev/null 2>&1; then
             COMPOSE_CMD=$([ "$DOCKER_CMD" = "sudo docker" ] && echo "sudo docker-compose" || echo "docker-compose")
           else
-            echo "ERROR: neither 'docker compose' nor 'docker-compose' found on VPS. Run: sudo apt-get install -y docker-compose-plugin"
+            echo "ERROR: neither 'docker compose' nor 'docker-compose' found on VPS."
             exit 1
           fi
 
-          # Retire legacy bare host venv uvicorn process cleanly so Docker badminton-server owns :8765
-          if pgrep -f 'venv/bin/uvicorn server:app' >/dev/null 2>&1; then
-            echo "Stopping legacy bare uvicorn process..."
-            pkill -f 'venv/bin/uvicorn server:app' 2>/dev/null || true
-            sleep 1
-          fi
+          # Track last successfully built backend revision so retries after failed deploys still rebuild cleanly
+          BACKEND_REV=$(git rev-list -1 HEAD -- backend/online_server/ docker-compose.prod.yml 2>/dev/null || echo "$NEW_REV")
+          LAST_BUILT_REV=$(cat .last_built_backend_rev 2>/dev/null || echo "")
 
           NEED_BUILD=0
           if ! $DOCKER_CMD image inspect badminton-pro-server:latest >/dev/null 2>&1; then
             NEED_BUILD=1
-          elif [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -q '^backend/online_server/'; then
+          elif [ "$BACKEND_REV" != "$LAST_BUILT_REV" ]; then
+            NEED_BUILD=1
+          elif [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -qE '^(backend/online_server/|docker-compose\.prod\.yml)'; then
             NEED_BUILD=1
           fi
 
           if [ "$NEED_BUILD" -eq 1 ]; then
-            echo "Building and starting Docker production stack (badminton-server + caddy)..."
+            echo "Building and starting badminton-server Docker container..."
             $COMPOSE_CMD -f docker-compose.prod.yml up -d --build --remove-orphans
+            printf '%s\n' "$BACKEND_REV" > .last_built_backend_rev
           else
-            echo "Starting/updating Docker production stack (badminton-server + caddy)..."
+            echo "Starting/updating badminton-server Docker container..."
             $COMPOSE_CMD -f docker-compose.prod.yml up -d --remove-orphans
           fi
-          $DOCKER_CMD exec badminton-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || true
+
+          # Attach badminton-server to shared host Caddy network (alumnect_default) when present
+          if $DOCKER_CMD network inspect alumnect_default >/dev/null 2>&1; then
+            $DOCKER_CMD network connect alumnect_default badminton-server 2>/dev/null || true
+            $DOCKER_CMD exec alumnect-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || true
+          else
+            $DOCKER_CMD exec badminton-caddy caddy reload --config /etc/caddy/Caddyfile 2>/dev/null || true
+          fi
 
           for i in $(seq 1 20); do
             if curl -fsS http://127.0.0.1:8765/health >/dev/null 2>&1; then
@@ -355,28 +357,8 @@ jobs:
             sleep 1
           done
 
+          $DOCKER_CMD image prune -f >/dev/null 2>&1 || true
           $COMPOSE_CMD -f docker-compose.prod.yml ps
-
-          # Smart Zero-Downtime Cutover: retire cloudflared automatically once DNS points directly to VPS IPv4!
-          PUBLIC_IP=$(curl -4 -fsS -m 5 https://api.ipify.org 2>/dev/null || curl -4 -fsS -m 5 https://ifconfig.me 2>/dev/null || echo "")
-          DNS_IPS=$(getent ahostsv4 badminton.adora.io.vn 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || echo "")
-          echo "VPS_PUBLIC_IPV4=${PUBLIC_IP}"
-          echo "DOMAIN_DNS_IPV4=${DNS_IPS}"
-
-          if [ -n "$PUBLIC_IP" ] && echo " $DNS_IPS " | grep -q " $PUBLIC_IP "; then
-            echo "Direct DNS verified ($PUBLIC_IP)! Retiring legacy cloudflared tunnel..."
-            pkill -f 'cloudflared tunnel.*run badminton' 2>/dev/null || true
-          else
-            echo "NOTICE: DNS for badminton.adora.io.vn ($DNS_IPS) still routes via Cloudflare."
-            echo "NOTICE: Caddy is ALREADY listening on :80/:443. Point Cloudflare A record -> ${PUBLIC_IP} (DNS Only / grey cloud) to go 100% direct!"
-            if ! pgrep -f 'cloudflared tunnel.*run badminton' >/dev/null 2>&1 && [ -x ~/.local/bin/cloudflared ]; then
-              echo "Keeping temporary cloudflared bridge to Docker :8765 until DNS switches..."
-              mkdir -p ~/logs
-              nohup ~/.local/bin/cloudflared tunnel --no-autoupdate --protocol http2 --edge-ip-version 4 run badminton \
-                </dev/null >> ~/logs/cloudflared.log 2>&1 &
-              sleep 3
-            fi
-          fi
           EOF
 
       - name: Verify Production
