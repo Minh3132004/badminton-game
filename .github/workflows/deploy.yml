@@ -67,7 +67,7 @@ jobs:
           runnable=true
           advanced_options=false
           dedicated_server=false
-          custom_features=""
+          custom_features="desktop_fullscreen"
           export_filter="all_resources"
           include_filter="data/online_server_default.txt, data/build_version.txt"
           exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, src/tests/*, *.bat, *.ps1, *.md, docker-compose*.yml, fly.toml, render.yaml"

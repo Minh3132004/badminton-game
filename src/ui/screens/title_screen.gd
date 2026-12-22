@@ -24,7 +24,6 @@ var _hero_skill_icon: TextureRect
 var _hero_skill_lbl: Label
 var _diff_buttons: Dictionary = {}
 var _pts_buttons: Dictionary = {}
-var _download_btn: Button
 var _settings_btn: Button
 var _settings_modal: SettingsModal
 var _notice_panel: PanelContainer
@@ -147,11 +146,6 @@ func _build_layout() -> void:
 	_arena_pill_btn = UIPalette.make_button("🏟️ BWF MAPLE ARENA ↻", &"glass", Vector2(204.0, 38.0), 12)
 	_arena_pill_btn.pressed.connect(_cycle_arena)
 	top_bar.add_child(_arena_pill_btn)
-
-	_download_btn = UIPalette.make_button("↓ TẢI APP", &"gold", Vector2(114.0, 38.0), 12)
-	_download_btn.tooltip_text = "Mở trang tải Badminton Pro (.exe / .zip) cho Windows PC"
-	_download_btn.pressed.connect(_open_download_portal)
-	top_bar.add_child(_download_btn)
 
 	_settings_btn = UIPalette.make_button("⚙ CÀI ĐẶT", &"glass", Vector2(118.0, 38.0), 12)
 	_settings_btn.pressed.connect(func() -> void:
@@ -814,16 +808,6 @@ func _show_notice(msg: String) -> void:
 	_notice_lbl.text = msg
 	_notice_panel.visible = true
 	_notice_timer = 2.4
-
-
-func _open_download_portal() -> void:
-	GameBus.ui_clicked.emit()
-	if PlatformProfile.is_web():
-		JavaScriptBridge.eval("(function(){var w=window.open('/download','_blank','noopener');if(!w)window.location.href='/download';})()")
-		return
-	var dl_url := UserSettings.api_base_url.trim_suffix("/") + "/download"
-	OS.shell_open(dl_url)
-	_show_notice("Đã mở trang tải game: " + dl_url)
 
 
 func _cycle_arena() -> void:

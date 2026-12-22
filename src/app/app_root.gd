@@ -12,6 +12,7 @@ var _current_scene: Node
 
 
 func _ready() -> void:
+	_apply_desktop_fullscreen()
 	UIPalette.ensure_font_fallbacks()
 	GameBus.request_start_match.connect(_on_start_match)
 	GameBus.request_start_practice.connect(_on_start_practice)
@@ -23,6 +24,31 @@ func _ready() -> void:
 	GameBus.request_return_to_title.connect(_on_return_to_title)
 	_swap_scene(TITLE_SCENE.instantiate())
 	add_child(AUTO_UPDATER_SCRIPT.new())
+
+
+func _apply_desktop_fullscreen() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if OS.has_feature("web") or OS.has_feature("android") or OS.has_feature("ios"):
+		return
+	# Exported desktop standalone build (.exe) opens fullscreen automatically
+	# while keeping editor / play_mobile.bat previews windowed.
+	if OS.has_feature("template") and not OS.has_feature("editor") and PlatformProfile.is_pc():
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if DisplayServer.get_name() == "headless" or PlatformProfile.is_web() or PlatformProfile.is_mobile():
+		return
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo and (ke.keycode == KEY_F11 or (ke.keycode == KEY_ENTER and ke.alt_pressed)):
+			var cur := DisplayServer.window_get_mode()
+			if cur == DisplayServer.WINDOW_MODE_FULLSCREEN or cur == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			else:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+			get_viewport().set_input_as_handled()
 
 
 func _on_start_match(mode_id: StringName) -> void:
