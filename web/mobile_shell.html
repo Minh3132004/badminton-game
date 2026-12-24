@@ -8,6 +8,7 @@
 		<meta name="mobile-web-app-capable" content="yes">
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 		<meta name="apple-mobile-web-app-title" content="Badminton Pro">
+		<link rel="icon" type="image/png" href="/portal-assets/logo.png">
 		<link rel="manifest" href="/manifest.webmanifest">
 		<title>$GODOT_PROJECT_NAME</title>
 		<style>
@@ -87,6 +88,15 @@ html, body {
 
 #status-splash {
 	display: none;
+}
+
+.loader-logo {
+	width: 74px;
+	height: 74px;
+	margin: 0 auto 12px;
+	display: block;
+	border-radius: 18px;
+	filter: drop-shadow(0 8px 20px rgba(34, 211, 238, 0.34));
 }
 
 .loader-card {
@@ -338,6 +348,7 @@ html, body {
 		<div id="status">
 			<img id="status-splash" class="$GODOT_SPLASH_CLASSES" src="$GODOT_SPLASH" alt="">
 			<div class="loader-card">
+				<img class="loader-logo" src="/portal-assets/logo.png" alt="Badminton Pro" width="74" height="74">
 				<div class="loader-badge">3D BADMINTON ARENA</div>
 				<h1 class="loader-title">BADMINTON PRO</h1>
 				<p class="loader-sub">Đang tải sân đấu, nhân vật &amp; âm thanh...</p>

@@ -9,7 +9,7 @@ config/name="Badminton Mobile"
 config/description="2.5D Chibi Anime Arcade Badminton (1v1 / 2v2 / Practice)"
 run/main_scene="res://src/app/app_root.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://icon.png"
 
 [autoload]
 
