@@ -25,6 +25,7 @@ const INDOOR_PERIM_PAD_Z: float = 6.20
 const INDOOR_CHAMFER: float = 3.45
 
 static var _res_cache: Dictionary = {}
+static var _unit_box_mesh: BoxMesh = null
 
 
 static func _load_res_cached(path: String) -> Resource:
@@ -62,6 +63,7 @@ var _net_ripple_dir: float = 1.0
 # Reactive stadium LED perimeter & Live 3D Jumbo-Tron Broadcast Screen!
 var _led_shared_mat: StandardMaterial3D = null
 var _mat_cache: Dictionary = {}
+var _static_batches: Dictionary = {}
 var _led_base_color: Color = Color(0.20, 0.90, 0.72)
 var _hype_color_a: Color = Color(1.0, 0.58, 0.14)
 var _hype_color_b: Color = Color(1.0, 0.90, 0.30)
@@ -290,6 +292,7 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	_geometry_root = Node3D.new()
 	_geometry_root.name = "CourtGeometry"
 	add_child(_geometry_root)
+	_begin_static_batch()
 
 	var cid := str(court_cfg.get("id", "indoor_maple"))
 	var hw := mode.court_half_width
@@ -303,7 +306,7 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	var line_col := Color.html(str(court_cfg.get("line_color", "#ffffff")))
 
 	# Wide polished arena surround floor (subtle sheen for grand stadium feel!)
-	_add_box(Vector3(hw * 2.0 + 44.0, 0.30, hl * 2.0 + 46.0), Vector3(0.0, -0.15, 0.0), surround_col, 0.44 if cid != "sunset_beach" else 0.88)
+	_add_static_box(Vector3(hw * 2.0 + 44.0, 0.30, hl * 2.0 + 46.0), Vector3(0.0, -0.15, 0.0), surround_col, 0.44 if cid != "sunset_beach" else 0.88)
 
 	# Crisp BWF tournament court mat
 	var floor_mesh := PlaneMesh.new()
@@ -324,15 +327,15 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	if not is_indoor and cid != "sunset_beach":
 		var apron_col := Color(0.18, 0.10, 0.14)
 		for sx: float in [-1.0, 1.0]:
-			_add_box(Vector3(0.45, 0.010, hl * 2.0 + 0.9), Vector3(sx * (hw + 0.24), 0.008, 0.0), apron_col, 0.46)
+			_add_static_box(Vector3(0.45, 0.010, hl * 2.0 + 0.9), Vector3(sx * (hw + 0.24), 0.008, 0.0), apron_col, 0.46)
 		for sz: float in [-1.0, 1.0]:
-			_add_box(Vector3(hw * 2.0 + 0.9, 0.010, 0.45), Vector3(0.0, 0.008, sz * (hl + 0.24)), apron_col, 0.46)
+			_add_static_box(Vector3(hw * 2.0 + 0.9, 0.010, 0.45), Vector3(0.0, 0.008, sz * (hl + 0.24)), apron_col, 0.46)
 
 	# Official BWF Badminton Court Lines
 	var inner_line_x := (hw - 0.50) if mode.is_doubles() else MatchModeData.SINGLES_HALF_WIDTH
 	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(lw, 0.008, hl * 2.0 + lw), Vector3(sx * hw, yl, 0.0), line_col, 0.42)
-		_add_box(Vector3(lw * 0.75, 0.008, hl * 2.0), Vector3(sx * inner_line_x, yl, 0.0), line_col, 0.42)
+		_add_static_box(Vector3(lw, 0.008, hl * 2.0 + lw), Vector3(sx * hw, yl, 0.0), line_col, 0.42)
+		_add_static_box(Vector3(lw * 0.75, 0.008, hl * 2.0), Vector3(sx * inner_line_x, yl, 0.0), line_col, 0.42)
 
 	if not mode.is_doubles():
 		var tram_w := hw - MatchModeData.SINGLES_HALF_WIDTH
@@ -355,22 +358,22 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	var short_z := MatchModeData.SHORT_SERVICE_LINE
 	var dbl_long_z := MatchModeData.DOUBLES_LONG_SERVICE_LINE
 	for sz: float in [-1.0, 1.0]:
-		_add_box(Vector3(hw * 2.0 + lw, 0.008, lw), Vector3(0.0, yl, sz * hl), line_col, 0.42)
-		_add_box(Vector3(hw * 2.0, 0.008, lw * 0.8), Vector3(0.0, yl, sz * dbl_long_z), line_col, 0.42)
-		_add_box(Vector3(hw * 2.0, 0.008, lw * 0.8), Vector3(0.0, yl, sz * short_z), line_col, 0.42)
-		_add_box(Vector3(lw * 0.75, 0.008, hl - short_z), Vector3(0.0, yl, sz * (short_z + (hl - short_z) * 0.5)), line_col, 0.42)
+		_add_static_box(Vector3(hw * 2.0 + lw, 0.008, lw), Vector3(0.0, yl, sz * hl), line_col, 0.42)
+		_add_static_box(Vector3(hw * 2.0, 0.008, lw * 0.8), Vector3(0.0, yl, sz * dbl_long_z), line_col, 0.42)
+		_add_static_box(Vector3(hw * 2.0, 0.008, lw * 0.8), Vector3(0.0, yl, sz * short_z), line_col, 0.42)
+		_add_static_box(Vector3(lw * 0.75, 0.008, hl - short_z), Vector3(0.0, yl, sz * (short_z + (hl - short_z) * 0.5)), line_col, 0.42)
 
 	# Tournament Net Posts + Weighted Bases
 	var post_x := hw + 0.16
 	for sx: float in [-1.0, 1.0]:
 		_add_cylinder(0.058, net_h + 0.10, Vector3(sx * post_x, (net_h + 0.10) * 0.5, 0.0), Color(0.14, 0.22, 0.36))
-		_add_box(Vector3(0.24, 0.14, 0.36), Vector3(sx * (post_x + 0.06), 0.07, 0.0), Color(0.10, 0.14, 0.22), 0.45)
+		_add_static_box(Vector3(0.24, 0.14, 0.36), Vector3(sx * (post_x + 0.06), 0.07, 0.0), Color(0.10, 0.14, 0.22), 0.45)
 
 	# Interactive Rippling Badminton Net Mesh (24x6 subdivisions so waves visibly ripple on shuttle impact!)
 	_net_span = hw * 2.0 + 0.28
 	var net_body_h := 0.76
 	_net_top_tape = _add_box(Vector3(_net_span, 0.075, 0.055), Vector3(0.0, net_h - 0.035, 0.0), Color(1.0, 1.0, 1.0), 0.32)
-	_add_box(Vector3(_net_span, 0.028, 0.034), Vector3(0.0, net_h - net_body_h - 0.04, 0.0), Color(0.92, 0.94, 0.98), 0.48)
+	_add_static_box(Vector3(_net_span, 0.028, 0.034), Vector3(0.0, net_h - net_body_h - 0.04, 0.0), Color(0.92, 0.94, 0.98), 0.48)
 
 	var net_plane := PlaneMesh.new()
 	net_plane.size = Vector2(_net_span, net_body_h)
@@ -423,6 +426,8 @@ func rebuild(mode: MatchModeData, court_cfg: Dictionary, physics: BadmintonPhysi
 	else:
 		_build_indoor_gym(hw, hl, cid == "tokyo_night", far_sign)
 
+	_commit_static_batches()
+
 	_crowd = CrowdManager.new()
 	_crowd.name = "StadiumCrowd"
 	_geometry_root.add_child(_crowd)
@@ -455,8 +460,8 @@ func _build_clean_octagonal_indoor_shell(
 
 	# 1. Octagonal Low Perimeter Sponsor Boards (Far center + 2x 45-deg Chamfered Corners + Long Side Boards)
 	var far_straight_w := (perim_x - ch) * 2.0 + 0.14
-	_add_box(Vector3(far_straight_w, board_h, board_t), Vector3(0.0, board_h * 0.5, far_sign * perim_z), board_col, 0.42)
-	_add_box(Vector3(far_straight_w + 0.04, 0.07, board_t + 0.05), Vector3(0.0, board_h + 0.025, far_sign * perim_z), top_rail_col, 0.30)
+	_add_static_box(Vector3(far_straight_w, board_h, board_t), Vector3(0.0, board_h * 0.5, far_sign * perim_z), board_col, 0.42)
+	_add_static_box(Vector3(far_straight_w + 0.04, 0.07, board_t + 0.05), Vector3(0.0, board_h + 0.025, far_sign * perim_z), top_rail_col, 0.30)
 	_add_led_strip(Vector3(far_straight_w, 0.055, board_t + 0.04), Vector3(0.0, board_h - 0.08, far_sign * perim_z), trim_col, 1.35)
 
 	var diag_len := ch * sqrt(2.0) + 0.24
@@ -464,10 +469,8 @@ func _build_clean_octagonal_indoor_shell(
 		var mid_x := sx * (perim_x - ch * 0.5)
 		var mid_z := far_sign * (perim_z - ch * 0.5)
 		var rot_y := sx * far_sign * PI * 0.25
-		var db := _add_box(Vector3(diag_len, board_h, board_t), Vector3(mid_x, board_h * 0.5, mid_z), board_col, 0.42)
-		db.rotation.y = rot_y
-		var dr := _add_box(Vector3(diag_len + 0.04, 0.07, board_t + 0.05), Vector3(mid_x, board_h + 0.025, mid_z), top_rail_col, 0.30)
-		dr.rotation.y = rot_y
+		_add_static_box(Vector3(diag_len, board_h, board_t), Vector3(mid_x, board_h * 0.5, mid_z), board_col, 0.42, rot_y)
+		_add_static_box(Vector3(diag_len + 0.04, 0.07, board_t + 0.05), Vector3(mid_x, board_h + 0.025, mid_z), top_rail_col, 0.30, rot_y)
 		var dl := _add_led_strip(Vector3(diag_len, 0.055, board_t + 0.04), Vector3(mid_x, board_h - 0.08, mid_z), trim_col, 1.35)
 		dl.rotation.y = rot_y
 
@@ -476,11 +479,11 @@ func _build_clean_octagonal_indoor_shell(
 		var side_z_near := -far_sign * (perim_z + 7.2)
 		var side_len := absf(side_z_near - side_z_far) + 0.16
 		var side_mid_z := (side_z_far + side_z_near) * 0.5
-		_add_box(Vector3(board_t, board_h, side_len), Vector3(sx * perim_x, board_h * 0.5, side_mid_z), board_col, 0.42)
-		_add_box(Vector3(board_t + 0.05, 0.07, side_len + 0.04), Vector3(sx * perim_x, board_h + 0.025, side_mid_z), top_rail_col, 0.30)
+		_add_static_box(Vector3(board_t, board_h, side_len), Vector3(sx * perim_x, board_h * 0.5, side_mid_z), board_col, 0.42)
+		_add_static_box(Vector3(board_t + 0.05, 0.07, side_len + 0.04), Vector3(sx * perim_x, board_h + 0.025, side_mid_z), top_rail_col, 0.30)
 		_add_led_strip(Vector3(board_t + 0.04, 0.055, side_len), Vector3(sx * perim_x, board_h - 0.08, side_mid_z), trim_col, 1.35)
 
-	# 2. Darkened 5-Tier Stadium Bleachers (Left, Right, Far Back + Diagonal Corner Risers!)
+	# 2. Darkened 5-Tier Stadium Bleachers (Left, Right, Far Back + Diagonal Corner Risers — batched by material!)
 	var concrete_dark := Color(0.055, 0.070, 0.105)
 	var wall_dark := Color(0.035, 0.045, 0.072)
 	var tier_count := 5
@@ -490,22 +493,21 @@ func _build_clean_octagonal_indoor_shell(
 		var tx := perim_x + 0.95 + float(tier) * 1.15
 		var sc := seat_a if tier % 2 == 0 else seat_b
 		var far_w := far_straight_w + float(tier) * 1.45
-		_add_box(Vector3(far_w, ty, 1.12), Vector3(0.0, ty * 0.5, tz), concrete_dark, 0.88)
-		_add_box(Vector3(far_w - 0.18, 0.14, 0.50), Vector3(0.0, ty + 0.10, tz + in_z * 0.16), sc, 0.65)
+		_add_static_box(Vector3(far_w, ty, 1.12), Vector3(0.0, ty * 0.5, tz), concrete_dark, 0.88)
+		_add_static_box(Vector3(far_w - 0.18, 0.14, 0.50), Vector3(0.0, ty + 0.10, tz + in_z * 0.16), sc, 0.65)
 
 		var side_stand_z_far := far_sign * (perim_z - ch + 0.55)
 		var side_stand_z_near := -far_sign * (perim_z + 7.2)
 		var side_stand_len := absf(side_stand_z_near - side_stand_z_far)
 		var side_stand_mid := (side_stand_z_far + side_stand_z_near) * 0.5
 		for sx: float in [-1.0, 1.0]:
-			_add_box(Vector3(1.18, ty, side_stand_len), Vector3(sx * tx, ty * 0.5, side_stand_mid), concrete_dark, 0.88)
-			_add_box(Vector3(0.50, 0.14, side_stand_len - 0.2), Vector3(sx * (tx - 0.16), ty + 0.10, side_stand_mid), sc, 0.65)
+			_add_static_box(Vector3(1.18, ty, side_stand_len), Vector3(sx * tx, ty * 0.5, side_stand_mid), concrete_dark, 0.88)
+			_add_static_box(Vector3(0.50, 0.14, side_stand_len - 0.2), Vector3(sx * (tx - 0.16), ty + 0.10, side_stand_mid), sc, 0.65)
 			# Dark diagonal corner riser blocks seamlessly bridging side & far stands (zero floor gaps!)
 			var c_off := (0.95 + float(tier) * 1.15) * 0.707
 			var cmx := sx * (perim_x - ch * 0.5 + c_off)
 			var cmz := far_sign * (perim_z - ch * 0.5 + c_off)
-			var c_blk := _add_box(Vector3(diag_len + 1.25 + float(tier) * 1.55, ty, 1.28), Vector3(cmx, ty * 0.5, cmz), concrete_dark, 0.88)
-			c_blk.rotation.y = sx * far_sign * PI * 0.25
+			_add_static_box(Vector3(diag_len + 1.25 + float(tier) * 1.55, ty, 1.28), Vector3(cmx, ty * 0.5, cmz), concrete_dark, 0.88, sx * far_sign * PI * 0.25)
 
 	# Subtle Vertical Illuminated Aisle Step Markers batched into 1 GPU-Instanced MultiMesh (1 draw call vs 30!)
 	if not aisle_cols.is_empty():
@@ -542,14 +544,14 @@ func _build_clean_octagonal_indoor_shell(
 
 	# 3. Low Recessed Outer Stadium Backing Skirt (flushes at top of 5th bleacher tier so the luminous Anime Panorama shines above!)
 	var far_wall_z := far_sign * (perim_z + 6.9)
-	_add_box(Vector3(perim_x * 4.4, 3.65, 0.45), Vector3(0.0, 1.825, far_wall_z), wall_dark, 0.90)
+	_add_static_box(Vector3(perim_x * 4.4, 3.65, 0.45), Vector3(0.0, 1.825, far_wall_z), wall_dark, 0.90)
 	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.45, 3.65, perim_z * 4.2), Vector3(sx * (perim_x + 6.8), 1.825, 0.0), wall_dark, 0.90)
+		_add_static_box(Vector3(0.45, 3.65, perim_z * 4.2), Vector3(sx * (perim_x + 6.8), 1.825, 0.0), wall_dark, 0.90)
 
 	# 4. Sleek Low-Profile Recessed Stadium Jumbo-Tron tucked cleanly at top of far stands!
 	var j_z := far_wall_z + in_z * 0.36
 	var j_y := 4.70
-	_add_box(Vector3(6.6, 1.95, 0.34), Vector3(0.0, j_y, j_z), Color(0.04, 0.06, 0.11), 0.38)
+	_add_static_box(Vector3(6.6, 1.95, 0.34), Vector3(0.0, j_y, j_z), Color(0.04, 0.06, 0.11), 0.38)
 	_add_led_strip(Vector3(6.8, 0.09, 0.38), Vector3(0.0, j_y + 1.00, j_z + in_z * 0.02), trim_col, 1.55)
 	_add_led_strip(Vector3(6.8, 0.09, 0.38), Vector3(0.0, j_y - 1.00, j_z + in_z * 0.02), trim_col, 1.55)
 	_add_emissive_box(Vector3(6.1, 1.60, 0.10), Vector3(0.0, j_y, j_z + in_z * 0.18), Color(0.04, 0.08, 0.16), 0.80)
@@ -670,32 +672,32 @@ func _build_kyoto_sakura_scenery(hw: float, hl: float, far_sign: float = -1.0) -
 	)
 
 	# 2. Low cedar shrine courtyard railing + soft sakura-rose LED rim
-	_add_box(Vector3(perim_x * 2.2, 0.64, 0.22), Vector3(0.0, 0.32, far_sign * perim_z), timber, 0.68)
+	_add_static_box(Vector3(perim_x * 2.2, 0.64, 0.22), Vector3(0.0, 0.32, far_sign * perim_z), timber, 0.68)
 	_add_led_strip(Vector3(perim_x * 2.2, 0.07, 0.26), Vector3(0.0, 0.66, far_sign * perim_z), _led_base_color, 1.35)
 	for sx: float in [-1.0, 1.0]:
-		_add_box(Vector3(0.22, 0.64, perim_z * 2.2), Vector3(sx * perim_x, 0.32, 0.0), timber, 0.68)
+		_add_static_box(Vector3(0.22, 0.64, perim_z * 2.2), Vector3(sx * perim_x, 0.32, 0.0), timber, 0.68)
 		_add_led_strip(Vector3(0.26, 0.07, perim_z * 2.2), Vector3(sx * perim_x, 0.66, 0.0), _led_base_color, 1.35)
 
 	# 3. Wide Grand Vermilion Torii Archway (framed wide at x=±5.8 so the painted Shrine Hall & Pagoda shine straight through!)
 	var torii_z := far_sign * (perim_z + 1.8)
 	for sx: float in [-1.0, 1.0]:
 		_add_cylinder(0.28, 6.2, Vector3(sx * 5.8, 3.1, torii_z), vermilion)
-		_add_box(Vector3(0.84, 0.48, 0.84), Vector3(sx * 5.8, 0.24, torii_z), slate, 0.72)
-	_add_box(Vector3(14.2, 0.42, 0.50), Vector3(0.0, 6.1, torii_z), vermilion, 0.48)
-	_add_box(Vector3(15.0, 0.22, 0.62), Vector3(0.0, 6.42, torii_z), slate, 0.58)
-	_add_box(Vector3(12.2, 0.30, 0.34), Vector3(0.0, 5.05, torii_z), vermilion, 0.48)
+		_add_static_box(Vector3(0.84, 0.48, 0.84), Vector3(sx * 5.8, 0.24, torii_z), slate, 0.72)
+	_add_static_box(Vector3(14.2, 0.42, 0.50), Vector3(0.0, 6.1, torii_z), vermilion, 0.48)
+	_add_static_box(Vector3(15.0, 0.22, 0.62), Vector3(0.0, 6.42, torii_z), slate, 0.58)
+	_add_static_box(Vector3(12.2, 0.30, 0.34), Vector3(0.0, 5.05, torii_z), vermilion, 0.48)
 	_add_emissive_box(Vector3(0.95, 0.92, 0.20), Vector3(0.0, 5.58, torii_z + in_z * 0.16), Color(1.0, 0.84, 0.34), 1.30)
 
 	# 4. Traditional Japanese Stone Lanterns (Tōrō) flanking both sidelines!
 	for sx: float in [-1.0, 1.0]:
 		for pz: float in [far_sign * 8.2, far_sign * 2.0, -far_sign * 4.2]:
 			var lx := sx * (perim_x + 1.15)
-			_add_box(Vector3(0.62, 0.24, 0.62), Vector3(lx, 0.12, pz), stone, 0.85)
+			_add_static_box(Vector3(0.62, 0.24, 0.62), Vector3(lx, 0.12, pz), stone, 0.85)
 			_add_cylinder(0.15, 1.45, Vector3(lx, 0.92, pz), stone)
-			_add_box(Vector3(0.56, 0.14, 0.56), Vector3(lx, 1.70, pz), stone, 0.82)
+			_add_static_box(Vector3(0.56, 0.14, 0.56), Vector3(lx, 1.70, pz), stone, 0.82)
 			_add_emissive_box(Vector3(0.38, 0.46, 0.38), Vector3(lx, 2.00, pz), lantern_col, 1.75)
-			_add_box(Vector3(0.76, 0.16, 0.76), Vector3(lx, 2.30, pz), slate, 0.68)
-			_add_box(Vector3(0.46, 0.14, 0.46), Vector3(lx, 2.44, pz), slate, 0.68)
+			_add_static_box(Vector3(0.76, 0.16, 0.76), Vector3(lx, 2.30, pz), slate, 0.68)
+			_add_static_box(Vector3(0.46, 0.14, 0.46), Vector3(lx, 2.44, pz), slate, 0.68)
 
 	# Warm golden-pink spring light shafts
 	_add_spotlight_beam(Vector3(-6.5, 11.0, far_sign * 7.5), Vector3(-1.4, 0.0, far_sign * 1.0), Color(1.0, 0.86, 0.82, 0.075))
@@ -1131,6 +1133,49 @@ func _apply_mat(node: Node, mat: Material) -> void:
 		(node as MeshInstance3D).material_override = mat
 	for c in node.get_children():
 		_apply_mat(c, mat)
+
+
+func _begin_static_batch() -> void:
+	_static_batches.clear()
+	if _unit_box_mesh == null:
+		_unit_box_mesh = BoxMesh.new()
+		_unit_box_mesh.size = Vector3.ONE
+
+
+func _add_static_box(size: Vector3, pos: Vector3, col: Color, rough: float = 0.8, rot_y: float = 0.0) -> void:
+	var no_shadow := size.y <= 0.45 or absf(pos.x) > 5.0 or absf(pos.z) > 8.0
+	var bkey := "%d_%d_%d" % [col.to_rgba32(), int(round(rough * 100.0)), 0 if no_shadow else 1]
+	var entry: Dictionary
+	if _static_batches.has(bkey):
+		entry = _static_batches[bkey]
+	else:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		entry = {
+			"st": st,
+			"mat": _get_cached_mat(col, rough, 0.0),
+			"no_shadow": no_shadow,
+		}
+		_static_batches[bkey] = entry
+	var basis := (Basis(Vector3.UP, rot_y) if absf(rot_y) > 0.0001 else Basis.IDENTITY) * Basis.from_scale(size)
+	(entry["st"] as SurfaceTool).append_from(_unit_box_mesh, 0, Transform3D(basis, pos))
+
+
+func _commit_static_batches() -> void:
+	var batch_idx := 0
+	for entry_v in _static_batches.values():
+		var entry: Dictionary = entry_v
+		var st := entry["st"] as SurfaceTool
+		var mesh := st.commit()
+		var inst := MeshInstance3D.new()
+		inst.name = "StaticBatch_%d" % batch_idx
+		inst.mesh = mesh
+		inst.material_override = entry["mat"] as Material
+		if bool(entry["no_shadow"]):
+			inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_geometry_root.add_child(inst)
+		batch_idx += 1
+	_static_batches.clear()
 
 
 func _add_box(size: Vector3, pos: Vector3, col: Color, rough: float = 0.8) -> MeshInstance3D:

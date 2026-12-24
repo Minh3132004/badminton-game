@@ -1,42 +1,77 @@
 extends Node
 
-# Autoload: ProfileStore — Account-Authenticated Cloud Profile + Seamless Offline Fallback & Achievements!
+# Autoload: ProfileStore — Account-Authenticated Cloud Profile + Full DB Sync (Achievements, Trophies, Peak Speed, Economy)
 signal profile_updated
 signal status_changed(status_text: String, online: bool)
 signal auth_state_changed(is_logged_in: bool, username: String)
 signal account_banned_notice(reason: String)
 signal achievement_unlocked(ach: Dictionary)
+signal match_report_applied(mmr_delta: int, mmr_after: int, is_ranked: bool)
 
 const GUEST_SAVE_PATH := "user://badminton_guest_profile.json"
 const ACCOUNT_CACHE_PATH := "user://badminton_account_cache.json"
-const GUEST_START_COINS: int = 200
+const SEED_PATH := "res://data/game_bootstrap_seed.json"
 
-const ACHIEVEMENT_DEFS: Array[Dictionary] = [
-	{"id": "first_win", "title": "Chiến Thắng Đầu Tiên", "desc": "Giành chiến thắng trận cầu lông đầu tiên.", "reward_coins": 150, "icon": "🏅"},
-	{"id": "smash_master", "title": "Vua Đập Cầu", "desc": "Thực hiện tổng cộng 10 cú Smash uy lực.", "reward_coins": 200, "icon": "💥"},
-	{"id": "rally_king", "title": "Bền Bỉ Vô Song", "desc": "Đạt chuỗi 10 lần chạm cầu liên tiếp trong 1 pha cầu.", "reward_coins": 200, "icon": "🔥"},
-	{"id": "skill_unleashed", "title": "Khai Phá Tuyệt Kỹ", "desc": "Tung ra 1 Tuyệt Kỹ Siêu Đẳng trong trận đấu.", "reward_coins": 150, "icon": "⚡"},
-	{"id": "clutch_hero", "title": "Phản Đòn Đỉnh Cao", "desc": "Đỡ thành công Tuyệt Kỹ đối thủ trong trận đấu.", "reward_coins": 250, "icon": "🛡️"},
-	{"id": "cup_champion", "title": "Nhà Vô Địch Grand Slam", "desc": "Đoạt Cúp Vô Địch Giải Đấu 8 Cao Thủ.", "reward_coins": 400, "icon": "🏆"},
-	{"id": "online_warrior", "title": "Chiến Binh Online PvP", "desc": "Tham gia một trận đấu PvP trực tuyến 60Hz.", "reward_coins": 250, "icon": "🌐"},
-	{"id": "speed_demon", "title": "Siêu Thanh 400 KM/H", "desc": "Thực hiện cú đập hoặc Tuyệt Kỹ đạt tốc độ từ 400 KM/H trở lên.", "reward_coins": 200, "icon": "🚀"},
-	{"id": "clash_legend", "title": "Phản Tuyệt Kỹ Huyền Thoại", "desc": "Dùng Tuyệt Kỹ đánh phản trực tiếp Tuyệt Kỹ của đối thủ!", "reward_coins": 300, "icon": "⚔️"},
-]
+static var GUEST_START_COINS: int = 200
+static var ACHIEVEMENT_DEFS: Array[Dictionary] = []
+static var RANK_TIERS: Array[Dictionary] = []
+static var _defs_initialized: bool = false
 
 
-const RANK_TIERS: Array[Dictionary] = [
-	{"id": "bronze", "name": "ĐỒNG", "badge": "🥉 ĐỒNG", "icon": "res://assets/textures/ranks/rank_bronze.png", "min_mmr": 0, "max_mmr": 1049, "range_text": "0 – 1049 điểm", "color": Color(0.90, 0.58, 0.34)},
-	{"id": "silver", "name": "BẠC", "badge": "🥈 BẠC", "icon": "res://assets/textures/ranks/rank_silver.png", "min_mmr": 1050, "max_mmr": 1199, "range_text": "1050 – 1199 điểm", "color": Color(0.84, 0.90, 0.96)},
-	{"id": "gold", "name": "VÀNG", "badge": "🥇 VÀNG", "icon": "res://assets/textures/ranks/rank_gold.png", "min_mmr": 1200, "max_mmr": 1399, "range_text": "1200 – 1399 điểm", "color": Color(1.00, 0.84, 0.28)},
-	{"id": "platinum", "name": "BẠCH KIM", "badge": "💎 BẠCH KIM", "icon": "res://assets/textures/ranks/rank_platinum.png", "min_mmr": 1400, "max_mmr": 1599, "range_text": "1400 – 1599 điểm", "color": Color(0.20, 0.94, 0.98)},
-	{"id": "diamond", "name": "KIM CƯƠNG", "badge": "💠 KIM CƯƠNG", "icon": "res://assets/textures/ranks/rank_diamond.png", "min_mmr": 1600, "max_mmr": 1799, "range_text": "1600 – 1799 điểm", "color": Color(0.56, 0.68, 1.00)},
-	{"id": "master", "name": "CAO THỦ", "badge": "🔥 CAO THỦ", "icon": "res://assets/textures/ranks/rank_master.png", "min_mmr": 1800, "max_mmr": 1999, "range_text": "1800 – 1999 điểm", "color": Color(1.00, 0.48, 0.34)},
-	{"id": "grandmaster", "name": "ĐẠI CAO THỦ", "badge": "👑 ĐẠI CAO THỦ", "icon": "res://assets/textures/ranks/rank_grandmaster.png", "min_mmr": 2000, "max_mmr": 2299, "range_text": "2000 – 2299 điểm", "color": Color(1.00, 0.78, 0.16)},
-	{"id": "challenger", "name": "THÁCH ĐẤU", "badge": "⚡ THÁCH ĐẤU", "icon": "res://assets/textures/ranks/rank_challenger.png", "min_mmr": 2300, "max_mmr": -1, "range_text": "Từ 2300 điểm trở lên", "color": Color(0.82, 0.48, 1.00)},
-]
+static func _static_init() -> void:
+	_ensure_static_defs()
+
+
+static func _ensure_static_defs() -> void:
+	if _defs_initialized and not RANK_TIERS.is_empty():
+		return
+	var f := FileAccess.open(SEED_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if parsed is Dictionary:
+		var d := parsed as Dictionary
+		_apply_static_defs(
+			d.get("rank_tiers", []) as Array if d.get("rank_tiers") is Array else [],
+			d.get("achievement_defs", []) as Array if d.get("achievement_defs") is Array else [],
+			d.get("economy", {}) as Dictionary if d.get("economy") is Dictionary else {}
+		)
+
+
+static func _apply_static_defs(rank_tiers_arr: Array, ach_defs_arr: Array, econ: Dictionary) -> void:
+	if econ.has("guest_start_coins"):
+		GUEST_START_COINS = int(econ["guest_start_coins"])
+	if not rank_tiers_arr.is_empty():
+		RANK_TIERS.clear()
+		for rv in rank_tiers_arr:
+			if rv is Dictionary:
+				var r := (rv as Dictionary).duplicate(true)
+				var raw_max: Variant = r.get("max_mmr", -1)
+				r["max_mmr"] = -1 if raw_max == null else int(raw_max)
+				if r.has("color") and r["color"] is Color:
+					pass
+				else:
+					r["color"] = Color.from_string(str(r.get("color_hex", "#ffffff")), Color.WHITE)
+				RANK_TIERS.append(r)
+	if not ach_defs_arr.is_empty():
+		ACHIEVEMENT_DEFS.clear()
+		for av in ach_defs_arr:
+			if av is Dictionary:
+				ACHIEVEMENT_DEFS.append((av as Dictionary).duplicate(true))
+	_defs_initialized = true
+
+
+func apply_bootstrap_defs(rank_tiers_arr: Array, ach_defs_arr: Array, econ: Dictionary) -> void:
+	_apply_static_defs(rank_tiers_arr, ach_defs_arr, econ)
+	_ensure_expanded_defaults()
+	profile_updated.emit()
 
 
 static func get_rank_tier(mmr: int) -> Dictionary:
+	_ensure_static_defs()
+	if RANK_TIERS.is_empty():
+		return {"id": "bronze", "name": "ĐỒNG", "badge": "🥉 ĐỒNG", "min_mmr": 0, "max_mmr": -1, "range_text": "0+", "color": Color(0.90, 0.58, 0.34), "next_mmr": -1, "next_badge": "", "next_name": ""}
 	var idx := 0
 	for i: int in range(RANK_TIERS.size()):
 		if mmr >= int(RANK_TIERS[i]["min_mmr"]):
@@ -64,41 +99,44 @@ var data: Dictionary = {}
 
 var _match_smashes: int = 0
 var _match_drops: int = 0
+var _match_peak_speed: int = 0
 var _match_start_unix: int = 0
 var _match_uid: String = ""
 var _save_dirty: bool = false
 var _save_timer: float = 0.0
 
 
-static func _make_default_guest_data() -> Dictionary:
+func _make_default_guest_data() -> Dictionary:
+	var econ: Dictionary = CatalogDB.economy if CatalogDB != null else {}
+	var du: Dictionary = CatalogDB.default_unlocked if CatalogDB != null else {}
 	return {
 		"player_id": "",
 		"display_name": "Khách",
 		"level": 1,
 		"xp": 0,
-		"coins": GUEST_START_COINS,
+		"coins": int(econ.get("guest_start_coins", GUEST_START_COINS)),
 		"mmr": 1000,
 		"mmr_2v2": 1000,
 		"stats": {"matches_played": 0, "wins": 0, "losses": 0, "smashes": 0, "drops": 0, "trophies": 0, "peak_speed_kmh": 0},
 		"achievements": {},
-		"equipped": {"outfit_id": "blaze_red", "racket_id": "solar_flame", "court_id": "christmas_concert"},
+		"equipped": {
+			"outfit_id": str(econ.get("default_outfit_id", "blaze_red")),
+			"racket_id": str(econ.get("default_racket_id", "solar_flame")),
+			"court_id": str(econ.get("default_court_id", "christmas_concert")),
+		},
 		"unlocked": {
-			"outfits": [
-				"blaze_red", "striker_blue", "phantom_black", "sakura_white",
-				"frost_yuki", "volt_raiden", "sakura_mei", "viper_jin", "nova_sora", "emperor_kuro",
-			],
-			"rackets": [
-				"solar_flame", "aero_swift",
-				"glacier_edge", "plasma_volt", "sakura_bloom", "imperial_phoenix",
-			],
-			"courts": [
-				"christmas_concert", "indoor_maple", "sunset_beach", "tokyo_night", "kyoto_sakura", "cyber_dome",
-			],
+			"outfits": (du.get("outfits", []) as Array).duplicate() if du.get("outfits") is Array else [],
+			"rackets": (du.get("rackets", []) as Array).duplicate() if du.get("rackets") is Array else [],
+			"courts": (du.get("courts", []) as Array).duplicate() if du.get("courts") is Array else [],
 		},
 	}
 
 
 func _ready() -> void:
+	if CatalogDB != null:
+		_apply_static_defs(CatalogDB.rank_tiers, CatalogDB.achievement_defs, CatalogDB.economy)
+		if not CatalogDB.catalog_synced.is_connected(_on_catalog_synced):
+			CatalogDB.catalog_synced.connect(_on_catalog_synced)
 	data = _make_default_guest_data()
 	if UserSettings.is_logged_in and UserSettings.auth_token != "":
 		is_logged_in = true
@@ -111,7 +149,13 @@ func _ready() -> void:
 		_load_offline_profile(GUEST_SAVE_PATH)
 	_ensure_expanded_defaults()
 	BackendClient.account_banned.connect(_on_backend_banned)
-	call_deferred("sync_from_server")
+	if DisplayServer.get_name() != "headless":
+		call_deferred("sync_from_server")
+
+
+func _on_catalog_synced() -> void:
+	if CatalogDB != null:
+		apply_bootstrap_defs(CatalogDB.rank_tiers, CatalogDB.achievement_defs, CatalogDB.economy)
 
 
 func _process(delta: float) -> void:
@@ -157,6 +201,9 @@ func _clear_local_auth() -> void:
 	data = _make_default_guest_data()
 	_load_offline_profile(GUEST_SAVE_PATH)
 	_ensure_expanded_defaults()
+	var tm := get_node_or_null("/root/TournamentManager")
+	if tm != null and tm.has_method("reset_local_cache"):
+		tm.reset_local_cache()
 	auth_state_changed.emit(false, "")
 	profile_updated.emit()
 
@@ -170,28 +217,25 @@ func _ensure_expanded_defaults() -> void:
 	if not stats.has("peak_speed_kmh"):
 		stats["peak_speed_kmh"] = 0
 	data["stats"] = stats
+
+	var du: Dictionary = CatalogDB.default_unlocked if CatalogDB != null else {}
 	var unlocked: Dictionary = data.get("unlocked", {})
-	var o_list: Array = unlocked.get("outfits", [])
-	for oid: String in HeroSkillDB.HERO_ORDER:
-		if not o_list.has(oid):
-			o_list.append(oid)
-	unlocked["outfits"] = o_list
-	var c_list: Array = unlocked.get("courts", [])
-	for cid: String in ["christmas_concert", "indoor_maple", "sunset_beach", "tokyo_night", "kyoto_sakura", "cyber_dome"]:
-		if not c_list.has(cid):
-			c_list.append(cid)
-	unlocked["courts"] = c_list
+	for cat: String in ["outfits", "rackets", "courts"]:
+		var cur_list: Array = unlocked.get(cat, [])
+		var def_list: Array = du.get(cat, []) if du.get(cat) is Array else []
+		for iid_v in def_list:
+			var iid := str(iid_v)
+			if iid != "" and not cur_list.has(iid):
+				cur_list.append(iid)
+		unlocked[cat] = cur_list
+	data["unlocked"] = unlocked
+
 	if not bool(data.get("xmas_concert_featured_v24", false)):
 		data["xmas_concert_featured_v24"] = true
 		var eq_c: Dictionary = data.get("equipped", {})
-		eq_c["court_id"] = "christmas_concert"
+		var def_court := str(CatalogDB.economy.get("default_court_id", "christmas_concert")) if CatalogDB != null else "christmas_concert"
+		eq_c["court_id"] = def_court
 		data["equipped"] = eq_c
-	var r_list: Array = unlocked.get("rackets", [])
-	for rid: String in ["solar_flame", "aero_swift", "glacier_edge", "plasma_volt", "sakura_bloom", "imperial_phoenix"]:
-		if not r_list.has(rid):
-			r_list.append(rid)
-	unlocked["rackets"] = r_list
-	data["unlocked"] = unlocked
 
 
 func _load_offline_profile(save_path: String = GUEST_SAVE_PATH) -> void:
@@ -201,12 +245,13 @@ func _load_offline_profile(save_path: String = GUEST_SAVE_PATH) -> void:
 	if f == null:
 		return
 	var txt := f.get_as_text().strip_edges()
+	f.close()
 	if txt == "":
 		return
 	var parsed: Variant = JSON.parse_string(txt)
 	if parsed is Dictionary:
 		var d := parsed as Dictionary
-		for k: String in ["display_name", "level", "xp", "coins", "mmr", "stats", "achievements", "equipped", "unlocked", "xmas_concert_featured_v24"]:
+		for k: String in ["display_name", "level", "xp", "coins", "mmr", "mmr_2v2", "stats", "achievements", "equipped", "unlocked", "xmas_concert_featured_v24"]:
 			if d.has(k):
 				data[k] = d[k]
 
@@ -221,9 +266,10 @@ func _save_offline_profile() -> void:
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp_path), ProjectSettings.globalize_path(target_path))
 
 
-func _apply_server_profile(srv: Dictionary, authoritative: bool) -> void:
+func _apply_server_profile(srv: Dictionary, authoritative: bool, merge_local_ach: bool = false) -> void:
 	if srv.is_empty():
 		return
+	var missing_ach_ids: Array[String] = []
 	data["player_id"] = str(srv.get("player_id", data.get("player_id", "")))
 	if authoritative:
 		var dn := str(srv.get("display_name", "")).strip_edges()
@@ -238,6 +284,16 @@ func _apply_server_profile(srv: Dictionary, authoritative: bool) -> void:
 			data["equipped"] = (srv["equipped"] as Dictionary).duplicate(true)
 		if srv.has("unlocked") and srv["unlocked"] is Dictionary:
 			data["unlocked"] = (srv["unlocked"] as Dictionary).duplicate(true)
+		if srv.has("achievements") and srv["achievements"] is Dictionary:
+			var merged_ach: Dictionary = (srv["achievements"] as Dictionary).duplicate(true)
+			if merge_local_ach and data.get("achievements") is Dictionary:
+				var prev_ach: Dictionary = data["achievements"] as Dictionary
+				for ak_v in prev_ach.keys():
+					var ak := str(ak_v)
+					if bool(prev_ach[ak]) and not bool(merged_ach.get(ak, false)):
+						merged_ach[ak] = true
+						missing_ach_ids.append(ak)
+			data["achievements"] = merged_ach
 		if srv.has("stats") and srv["stats"] is Dictionary:
 			var local_s: Dictionary = data.get("stats", {})
 			var srv_s: Dictionary = srv["stats"] as Dictionary
@@ -249,14 +305,40 @@ func _apply_server_profile(srv: Dictionary, authoritative: bool) -> void:
 	else:
 		if int(srv.get("mmr", 1000)) > int(data.get("mmr", 1000)):
 			data["mmr"] = int(srv["mmr"])
+		if srv.has("achievements") and srv["achievements"] is Dictionary:
+			var cur_a: Dictionary = data.get("achievements", {})
+			for ak in (srv["achievements"] as Dictionary).keys():
+				if bool((srv["achievements"] as Dictionary)[ak]):
+					cur_a[str(ak)] = true
+			data["achievements"] = cur_a
 	_ensure_expanded_defaults()
 	_save_offline_profile()
+	for mid: String in missing_ach_ids:
+		_sync_achievement_to_backend(mid)
+
+
+func apply_tournament_reward_profile(srv: Dictionary) -> void:
+	if srv.is_empty():
+		return
+	data["level"] = int(srv.get("level", data.get("level", 1)))
+	data["xp"] = int(srv.get("xp", data.get("xp", 0)))
+	data["coins"] = int(srv.get("coins", data.get("coins", 0)))
+	if srv.has("stats") and srv["stats"] is Dictionary:
+		var srv_s := srv["stats"] as Dictionary
+		var loc_s: Dictionary = data.get("stats", {})
+		loc_s["trophies"] = maxi(int(loc_s.get("trophies", 0)), int(srv_s.get("trophies", 0)))
+		data["stats"] = loc_s
+	_save_offline_profile()
+	profile_updated.emit()
 
 
 func _notify_online_auth_refresh() -> void:
 	var om := get_node_or_null("/root/OnlineManager")
 	if om != null and om.has_method("refresh_cloud_identity"):
 		om.refresh_cloud_identity()
+	var tm := get_node_or_null("/root/TournamentManager")
+	if tm != null and tm.has_method("sync_from_server"):
+		tm.sync_from_server()
 
 
 func sync_from_server() -> void:
@@ -273,7 +355,7 @@ func sync_from_server() -> void:
 				account_id = str(ad.get("id", UserSettings.account_id))
 				account_role = str(ad.get("role", "player"))
 				UserSettings.set_auth_session(BackendClient.access_token, username, account_id, account_role)
-			_apply_server_profile(me_res["data"].get("profile", {}) as Dictionary, true)
+			_apply_server_profile(me_res["data"].get("profile", {}) as Dictionary, true, true)
 			_set_status("ONLINE · @" + username, true)
 			auth_state_changed.emit(is_logged_in, username)
 			profile_updated.emit()
@@ -282,7 +364,6 @@ func sync_from_server() -> void:
 		elif int(me_res.get("code", 0)) in [401, 403]:
 			_clear_local_auth()
 		else:
-			# Network unreachable: keep cached logged-in info offline!
 			_set_status("OFFLINE (Chế độ lưu máy)", false)
 			profile_updated.emit()
 			return
@@ -310,7 +391,7 @@ func register_account(uname: String, password: String, display_name: String) -> 
 	account_id = str(acc.get("id", ""))
 	account_role = str(acc.get("role", "player"))
 	UserSettings.set_auth_session(tok, username, account_id, account_role)
-	_apply_server_profile(d.get("profile", {}) as Dictionary, true)
+	_apply_server_profile(d.get("profile", {}) as Dictionary, true, true)
 	_set_status("ONLINE · @" + username, true)
 	auth_state_changed.emit(true, username)
 	profile_updated.emit()
@@ -330,7 +411,7 @@ func login_account(uname: String, password: String) -> Dictionary:
 	account_id = str(acc.get("id", ""))
 	account_role = str(acc.get("role", "player"))
 	UserSettings.set_auth_session(tok, username, account_id, account_role)
-	_apply_server_profile(d.get("profile", {}) as Dictionary, true)
+	_apply_server_profile(d.get("profile", {}) as Dictionary, true, false)
 	_set_status("ONLINE · @" + username, true)
 	auth_state_changed.emit(true, username)
 	profile_updated.emit()
@@ -363,15 +444,18 @@ func _set_status(text: String, online: bool) -> void:
 
 
 func get_equipped_outfit_id() -> String:
-	return str(data.get("equipped", {}).get("outfit_id", "blaze_red"))
+	var def_id := str(CatalogDB.economy.get("default_outfit_id", "blaze_red")) if CatalogDB != null else "blaze_red"
+	return str(data.get("equipped", {}).get("outfit_id", def_id))
 
 
 func get_equipped_racket_id() -> String:
-	return str(data.get("equipped", {}).get("racket_id", "solar_flame"))
+	var def_id := str(CatalogDB.economy.get("default_racket_id", "solar_flame")) if CatalogDB != null else "solar_flame"
+	return str(data.get("equipped", {}).get("racket_id", def_id))
 
 
 func get_equipped_court_id() -> String:
-	return str(data.get("equipped", {}).get("court_id", "indoor_maple"))
+	var def_id := str(CatalogDB.economy.get("default_court_id", "christmas_concert")) if CatalogDB != null else "christmas_concert"
+	return str(data.get("equipped", {}).get("court_id", def_id))
 
 
 func owns_item(category: String, item_id: String) -> bool:
@@ -442,8 +526,28 @@ func unlock_achievement(ach_id: String) -> bool:
 			_save_offline_profile()
 			achievement_unlocked.emit(def)
 			profile_updated.emit()
+			if is_online:
+				_sync_achievement_to_backend(ach_id)
 			return true
 	return false
+
+
+func _sync_achievement_to_backend(ach_id: String) -> void:
+	var res := await BackendClient.unlock_achievement(ach_id)
+	if res["ok"] and res["data"] is Dictionary:
+		var srv_prof: Variant = (res["data"] as Dictionary).get("profile", null)
+		if srv_prof is Dictionary:
+			var sp := srv_prof as Dictionary
+			if sp.has("coins"):
+				data["coins"] = int(sp["coins"])
+			if sp.has("achievements") and sp["achievements"] is Dictionary:
+				var cur_a: Dictionary = data.get("achievements", {})
+				for k in (sp["achievements"] as Dictionary).keys():
+					if bool((sp["achievements"] as Dictionary)[k]):
+						cur_a[str(k)] = true
+				data["achievements"] = cur_a
+			_save_offline_profile()
+			profile_updated.emit()
 
 
 func get_achievements_status() -> Array[Dictionary]:
@@ -474,6 +578,8 @@ func set_display_name(new_name: String) -> void:
 
 
 func record_peak_speed(kmh: int) -> void:
+	if kmh > _match_peak_speed:
+		_match_peak_speed = kmh
 	var stats: Dictionary = data.get("stats", {})
 	if kmh > int(stats.get("peak_speed_kmh", 0)):
 		stats["peak_speed_kmh"] = kmh
@@ -484,9 +590,11 @@ func record_peak_speed(kmh: int) -> void:
 
 
 func grant_bonus_rewards(coins_gain: int, xp_gain: int, won_trophy: bool = false) -> void:
+	var econ: Dictionary = CatalogDB.economy if CatalogDB != null else {}
+	var xp_per_lvl := maxi(50, int(econ.get("xp_per_level", 200)))
 	data["coins"] = int(data.get("coins", 0)) + coins_gain
 	data["xp"] = int(data.get("xp", 0)) + xp_gain
-	data["level"] = 1 + int(data["xp"]) / 200
+	data["level"] = 1 + int(data["xp"]) / xp_per_lvl
 	if won_trophy:
 		var stats: Dictionary = data.get("stats", {})
 		stats["trophies"] = int(stats.get("trophies", 0)) + 1
@@ -498,6 +606,7 @@ func grant_bonus_rewards(coins_gain: int, xp_gain: int, won_trophy: bool = false
 func reset_match_telemetry() -> void:
 	_match_smashes = 0
 	_match_drops = 0
+	_match_peak_speed = 0
 	_match_start_unix = int(Time.get_unix_time_from_system())
 	_match_uid = "m-%d-%06x" % [_match_start_unix, randi() & 0xFFFFFF]
 
@@ -517,16 +626,17 @@ func record_shot(kind: StringName) -> void:
 		data["stats"] = stats
 
 
-func record_match_result(mode_id: String, court_id: String, score_a: int, score_b: int, won: bool, is_ranked: bool = false) -> void:
+func record_match_result(mode_id: String, court_id: String, score_a: int, score_b: int, won: bool, is_ranked: bool = false, match_token: String = "") -> void:
 	var eff_ranked := is_logged_in and is_ranked and (mode_id == "1v1" or mode_id == "2v2")
+	var mmr_key := "mmr_2v2" if mode_id == "2v2" else "mmr"
+	var prev_mmr := int(data.get(mmr_key, 1000))
 	if won:
 		unlock_achievement("first_win")
 	if is_online:
 		var dur := maxi(1, int(Time.get_unix_time_from_system()) - _match_start_unix)
-		var res := await BackendClient.report_match(mode_id, court_id, score_a, score_b, won, _match_smashes, _match_drops, dur, _match_uid, eff_ranked)
+		var res := await BackendClient.report_match(mode_id, court_id, score_a, score_b, won, _match_smashes, _match_drops, dur, _match_uid, eff_ranked, match_token, _match_peak_speed)
 		if res["ok"] and res["data"] is Dictionary:
 			var srv := res["data"] as Dictionary
-			# Server is authoritative for coins/xp/level/mmr when online (fixes coin rollback after purchases!)
 			data["level"] = int(srv.get("level", data.get("level", 1)))
 			data["xp"] = int(srv.get("xp", data.get("xp", 0)))
 			data["coins"] = int(srv.get("coins", data.get("coins", 0)))
@@ -539,10 +649,15 @@ func record_match_result(mode_id: String, court_id: String, score_a: int, score_
 			local_stats["losses"] = int(srv_stats.get("losses", int(local_stats.get("losses", 0)) + (0 if won else 1)))
 			local_stats["smashes"] = maxi(int(local_stats.get("smashes", 0)), int(srv_stats.get("smashes", 0)))
 			local_stats["drops"] = maxi(int(local_stats.get("drops", 0)), int(srv_stats.get("drops", 0)))
+			local_stats["peak_speed_kmh"] = maxi(int(local_stats.get("peak_speed_kmh", 0)), int(srv_stats.get("peak_speed_kmh", 0)))
+			local_stats["trophies"] = maxi(int(local_stats.get("trophies", 0)), int(srv_stats.get("trophies", 0)))
 			data["stats"] = local_stats
 			_ensure_expanded_defaults()
 			_save_offline_profile()
 			profile_updated.emit()
+			var new_mmr := int(data.get(mmr_key, prev_mmr))
+			var srv_delta := int(srv.get("mmr_delta", new_mmr - prev_mmr))
+			match_report_applied.emit(srv_delta, new_mmr, eff_ranked)
 			return
 
 	var stats: Dictionary = data.get("stats", {})
@@ -553,11 +668,19 @@ func record_match_result(mode_id: String, court_id: String, score_a: int, score_
 		stats["losses"] = int(stats.get("losses", 0)) + 1
 	data["stats"] = stats
 
-	var coins_gain := (100 if won else 35) if eff_ranked else (75 if won else 25)
-	var xp_gain := (120 if won else 45) if eff_ranked else (95 if won else 35)
+	var econ: Dictionary = CatalogDB.economy if CatalogDB != null else {}
+	var xp_per_lvl := maxi(50, int(econ.get("xp_per_level", 200)))
+	var coins_gain: int
+	var xp_gain: int
+	if eff_ranked:
+		coins_gain = int(econ.get("ranked_win_coins", 100) if won else econ.get("ranked_loss_coins", 35))
+		xp_gain = int(econ.get("ranked_win_xp", 120) if won else econ.get("ranked_loss_xp", 45))
+	else:
+		coins_gain = int(econ.get("casual_win_coins", 75) if won else econ.get("casual_loss_coins", 25))
+		xp_gain = int(econ.get("casual_win_xp", 95) if won else econ.get("casual_loss_xp", 35))
 	data["coins"] = int(data.get("coins", 0)) + coins_gain
 	data["xp"] = int(data.get("xp", 0)) + xp_gain
-	data["level"] = 1 + int(data["xp"]) / 200
+	data["level"] = 1 + int(data["xp"]) / xp_per_lvl
 	if eff_ranked:
 		var delta := 25 if won else -15
 		if mode_id == "2v2":

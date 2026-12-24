@@ -7,6 +7,7 @@ extends Control
 # - Delicate twinkling top-edge holiday fairy-light garland framing the lobby cleanly!
 
 var _time: float = 0.0
+var _redraw_accum: float = 0.0
 var _flakes: Array[Vector4] = [] # x_norm, y_norm, radius, speed
 var _kinds: PackedByteArray = PackedByteArray() # 0=snow, 1=warm gold bokeh, 2=ice sparkle
 var _active: bool = true
@@ -35,7 +36,13 @@ func set_festive_enabled(enabled: bool) -> void:
 func _process(delta: float) -> void:
 	if not _active or not visible:
 		return
-	_time += minf(delta, 0.05)
+	var dt := minf(delta, 0.05)
+	_time += dt
+	if PlatformProfile.is_mobile() and UserSettings != null and UserSettings.is_smooth_graphics():
+		_redraw_accum += dt
+		if _redraw_accum < (1.0 / 24.0):
+			return
+		_redraw_accum = 0.0
 	queue_redraw()
 
 

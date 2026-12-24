@@ -112,7 +112,9 @@ func is_cinematic_active() -> bool:
 
 
 func add_shake(amount: float, zoom_punch: float = 0.0) -> void:
-	_shake = minf(0.44, _shake + amount)
+	var us := get_node_or_null("/root/UserSettings")
+	if us == null or bool(us.get("screen_shake_enabled")):
+		_shake = minf(0.44, _shake + amount)
 	_punch_zoom = minf(1.20, _punch_zoom + zoom_punch)
 
 
@@ -199,6 +201,15 @@ func set_doubles_mode(enabled: bool) -> void:
 	is_doubles_camera = enabled
 
 
+func _mobile_cam_offsets() -> Dictionary:
+	# Desktop PC returns zero offsets — 100% unchanged!
+	# Mobile adds gentle vertical clearance & slight pull-back so the near baseline sits cleanly
+	# ABOVE the bottom touch joystick and right-thumb action arc!
+	if not PlatformProfile.is_mobile():
+		return {"dy": 0.0, "dz": 0.0, "dfov": 0.0, "look_z": 0.0}
+	return {"dy": 0.90, "dz": 1.45, "dfov": 2.4, "look_z": 0.65}
+
+
 func set_camera_preset(preset: String, snap: bool = false) -> void:
 	var mapped := "balanced" if (preset == "behind" or preset == "action") else preset
 	var key := mapped if PRESET_CONFIGS.has(mapped) else "balanced"
@@ -216,11 +227,12 @@ func set_camera_preset(preset: String, snap: bool = false) -> void:
 	if snap:
 		_orbit_yaw = 0.0
 		var zs := 1.0 if viewer_team == 0 else -1.0
-		var dy_off := 1.15 if (is_doubles_camera and not _preset_is_dynamic) else (0.90 if is_doubles_camera else 0.0)
-		var dz_off := 1.45 if (is_doubles_camera and not _preset_is_dynamic) else (1.35 if is_doubles_camera else 0.0)
-		var dfov := 1.6 if is_doubles_camera else 0.0
+		var mob := _mobile_cam_offsets()
+		var dy_off := (1.15 if (is_doubles_camera and not _preset_is_dynamic) else (0.90 if is_doubles_camera else 0.0)) + float(mob["dy"])
+		var dz_off := (1.45 if (is_doubles_camera and not _preset_is_dynamic) else (1.35 if is_doubles_camera else 0.0)) + float(mob["dz"])
+		var dfov := (1.6 if is_doubles_camera else 0.0) + float(mob["dfov"])
 		var np := Vector3(0.0, _preset_pos.y + dy_off, (_preset_pos.z + dz_off) * zs)
-		var nl := Vector3(0.0, _preset_look.y, _preset_look.z * zs)
+		var nl := Vector3(0.0, _preset_look.y, (_preset_look.z + float(mob["look_z"])) * zs)
 		global_position = np
 		_current_look = nl
 		_smooth_pos = np
@@ -243,11 +255,12 @@ func set_viewer_team(team_idx: int) -> void:
 	viewer_team = 1 if team_idx == 1 else 0
 	_orbit_yaw = 0.0
 	var zs := 1.0 if viewer_team == 0 else -1.0
-	var dy_off := 1.15 if (is_doubles_camera and not _preset_is_dynamic) else (0.90 if is_doubles_camera else 0.0)
-	var dz_off := 1.45 if (is_doubles_camera and not _preset_is_dynamic) else (1.35 if is_doubles_camera else 0.0)
-	var dfov := 1.6 if is_doubles_camera else 0.0
+	var mob := _mobile_cam_offsets()
+	var dy_off := (1.15 if (is_doubles_camera and not _preset_is_dynamic) else (0.90 if is_doubles_camera else 0.0)) + float(mob["dy"])
+	var dz_off := (1.45 if (is_doubles_camera and not _preset_is_dynamic) else (1.35 if is_doubles_camera else 0.0)) + float(mob["dz"])
+	var dfov := (1.6 if is_doubles_camera else 0.0) + float(mob["dfov"])
 	var np := Vector3(0.0, _preset_pos.y + dy_off, (_preset_pos.z + dz_off) * zs)
-	var nl := Vector3(0.0, _preset_look.y, _preset_look.z * zs)
+	var nl := Vector3(0.0, _preset_look.y, (_preset_look.z + float(mob["look_z"])) * zs)
 	global_position = np
 	_current_look = nl
 	_smooth_pos = np
@@ -290,6 +303,7 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3, is_se
 
 	# 1. Stabilized Auto-Framed Broadcast & Comfort-First Dynamic Camera (ZERO horizon roll, ZERO wobble!)
 	var zs := 1.0 if viewer_team == 0 else -1.0
+	var mob := _mobile_cam_offsets()
 	var base_pos: Vector3
 	var base_look: Vector3
 	var eff_base_fov: float = _preset_fov
@@ -308,20 +322,20 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3, is_se
 		var target_yaw_deg: float
 		var orbit_r: float
 		var orbit_h: float
-		var dbl_r := 1.35 if is_doubles_camera else 0.0
-		var dbl_h := 0.90 if is_doubles_camera else 0.0
-		var dbl_f := 1.5 if is_doubles_camera else 0.0
+		var dbl_r := (1.35 if is_doubles_camera else 0.0) + float(mob["dz"]) * 0.85
+		var dbl_h := (0.90 if is_doubles_camera else 0.0) + float(mob["dy"]) * 0.85
+		var dbl_f := (1.5 if is_doubles_camera else 0.0) + float(mob["dfov"]) * 0.75
 		if is_serving:
 			target_yaw_deg = 0.0
 			orbit_r = 16.40 + dbl_r
 			orbit_h = 9.75 + dbl_h
-			base_look = Vector3(0.0, 0.15, 0.90 * zs)
+			base_look = Vector3(0.0, 0.15, (0.90 + float(mob["look_z"])) * zs)
 			eff_base_fov = 52.5 + dbl_f
 		else:
 			target_yaw_deg = clampf(wing_signed * (5.0 + 3.5 * net_prox), -8.5, 8.5)
 			var pivot_x := clampf(player_pos.x * 0.18, -1.05, 1.05)
 			var pivot_y := clampf(0.22 + clampf(shuttle_pos.y * 0.035, 0.0, 0.22), 0.18, 0.48)
-			var pivot_z_mag := clampf((p_depth - 4.2) * 0.22 + 0.75, -0.25, 1.85)
+			var pivot_z_mag := clampf((p_depth - 4.2) * 0.22 + 0.75 + float(mob["look_z"]), -0.25, 2.35)
 			base_look = Vector3(pivot_x, pivot_y, pivot_z_mag * zs)
 			orbit_r = lerpf(15.65, 13.45, net_prox) + dbl_r
 			orbit_h = lerpf(9.25, 7.85, net_prox) + dbl_h
@@ -333,13 +347,13 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3, is_se
 		base_pos.y = maxf(base_pos.y, 6.20)
 	else:
 		_orbit_yaw = lerpf(_orbit_yaw, 0.0, 1.0 - exp(-5.0 * dt))
-		var dbl_y := 1.15 if is_doubles_camera else 0.0
-		var dbl_z := 1.45 if is_doubles_camera else 0.0
-		eff_base_fov = _preset_fov + (1.6 if is_doubles_camera else 0.0)
+		var dbl_y := (1.15 if is_doubles_camera else 0.0) + float(mob["dy"])
+		var dbl_z := (1.45 if is_doubles_camera else 0.0) + float(mob["dz"])
+		eff_base_fov = _preset_fov + (1.6 if is_doubles_camera else 0.0) + float(mob["dfov"])
 		var track_x := clampf(player_pos.x * 0.09 + shuttle_pos.x * 0.07, -_preset_track_x, _preset_track_x)
 		var track_z_back := clampf((player_pos.z * zs - 4.4) * 0.11, -0.15, _preset_track_z)
 		base_pos = Vector3(track_x, _preset_pos.y + dbl_y, (_preset_pos.z + dbl_z + track_z_back) * zs)
-		base_look = Vector3(track_x * 0.22, _preset_look.y, (_preset_look.z + track_z_back * 0.22) * zs)
+		base_look = Vector3(track_x * 0.22, _preset_look.y, (_preset_look.z + float(mob["look_z"]) + track_z_back * 0.22) * zs)
 
 	var desired_pos := base_pos
 	var desired_look := base_look if _preset_is_dynamic else Vector3(base_look.x, base_look.y + clampf(shuttle_pos.y * 0.04, 0.0, 0.26), base_look.z)
@@ -355,9 +369,9 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3, is_se
 		CamMode.JUMP_FOCUS:
 			# Subtle steady aerial focus — preserves full court readability without jarring zoom or tilt!
 			var fx := clampf(_smash_focus_pos.x * 0.18, -0.9, 0.9)
-			var j_dy := 1.05 if is_doubles_camera else 0.0
-			var j_dz := 1.35 if is_doubles_camera else 0.0
-			var j_df := 1.5 if is_doubles_camera else 0.0
+			var j_dy := (1.05 if is_doubles_camera else 0.0) + float(mob["dy"])
+			var j_dz := (1.35 if is_doubles_camera else 0.0) + float(mob["dz"])
+			var j_df := (1.5 if is_doubles_camera else 0.0) + float(mob["dfov"])
 			desired_pos = Vector3(fx, _preset_jump_y + j_dy, (_preset_jump_z + j_dz) * zs)
 			desired_look = Vector3(_smash_focus_pos.x * 0.22, clampf(_smash_focus_pos.y * 0.28 + 0.20, 0.35, 1.15), base_look.z)
 			desired_fov = _preset_jump_fov + j_df

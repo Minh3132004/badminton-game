@@ -1,44 +1,68 @@
 class_name MobileInputProvider
 extends InputProvider
 
-# Pure Mobile 2-thumb input provider (completely isolated from PC mouse/keyboard):
-#   Left Thumb  -> TouchJoystick for 100% dedicated movement
-#   Right Thumb -> 3 TouchActionPads (CLEAR / DROP / SMASH):
-#                  Quick tap = smart open-court cross aim
-#                  Swipe left/right on pad = precise cross-court left/right aim
+# Pure Mobile input provider (100% isolated from PC mouse/keyboard, produces identical standard InputFrame!):
+#   Left Hand  -> Fixed (or Floating) TouchJoystick for movement + dedicated NHẢY pad above Joystick (just like PC WASD+SPACE!)
+#   Right Hand -> Streamlined Strike Pads (ĐÁNH/ĐẬP!, BỎ NHỎ/GIẢ ĐẬP!, compact LƯỚT, and auto-show TUYỆT KỸ at 100%):
+#                 * 2D Aim-Stick Mode (default):
+#                     - Quick Tap -> Smart Open-Court Aim away from opponent!
+#                     - Hold & Drag 2D on ĐÁNH / BỎ NHỎ / TUYỆT KỸ -> moves live 3D Aim Reticle directly across opponent's court
+#                       (Left/Right + Deep/Short), 100% independent of Left Movement Joystick, exactly like PC mouse cursor!
+#                 * Optional 0ms Joystick-Steer Mode:
+#                     - Fire-on-Press with Left Joystick lateral steering + live reticle preview
+#                 * During SERVE: automatically constrains aim strictly inside official BWF diagonal service box!
+
+const STICK_AIM_DEADZONE: float = 0.22
 
 var viewer_team: int = 0
 var _frame: InputFrame = InputFrame.new()
 var _pending_manual_aim: bool = false
-var _pending_aim_x: float = 0.0
-var _pending_aim_z: float = -3.8
+var _pending_aim_2d: Vector2 = Vector2.ZERO
+var _pending_shot_bit: int = 0
 var _jump_held: bool = false
+var _pad_preview_active: bool = false
+var _pad_preview_shot_bit: int = 0
+var _pad_preview_2d: Vector2 = Vector2.ZERO
+var _preview_aim_world: Vector2 = Vector2(0.0, -4.0)
+var _preview_aim_active: bool = false
 
 
 func set_viewer_team(team_idx: int) -> void:
 	viewer_team = clampi(team_idx, 0, 1)
+	_preview_aim_world = Vector2(0.0, -4.0 if viewer_team == 0 else 4.0)
 
 
 func clear_pending_inputs() -> void:
 	_frame.clear_edges()
 	_pending_manual_aim = false
+	_pending_aim_2d = Vector2.ZERO
+	_pending_shot_bit = 0
 	_jump_held = false
+	_pad_preview_active = false
+	_pad_preview_shot_bit = 0
+	_pad_preview_2d = Vector2.ZERO
 
 
-func trigger_clear(aim_x: float = 0.0, manual_aim: bool = false) -> void:
-	_queue_shot(InputFrame.ACTION_CLEAR, aim_x, -5.6, manual_aim)
+func set_pad_aim_preview(shot_bit: int, aim_2d: Vector2, active: bool) -> void:
+	_pad_preview_active = active
+	_pad_preview_shot_bit = shot_bit if active else 0
+	_pad_preview_2d = Vector2(clampf(aim_2d.x, -1.0, 1.0), clampf(aim_2d.y, -1.0, 1.0)) if active else Vector2.ZERO
 
 
-func trigger_drop(aim_x: float = 0.0, manual_aim: bool = false) -> void:
-	_queue_shot(InputFrame.ACTION_DROP, aim_x, -1.65, manual_aim)
+func trigger_clear(aim_x: float = 0.0, manual_aim: bool = false, aim_y: float = 0.0) -> void:
+	_queue_shot(InputFrame.ACTION_CLEAR, aim_x, aim_y, manual_aim)
 
 
-func trigger_smash(aim_x: float = 0.0, manual_aim: bool = false) -> void:
-	_queue_shot(InputFrame.ACTION_SMASH, aim_x, -3.55, manual_aim)
+func trigger_drop(aim_x: float = 0.0, manual_aim: bool = false, aim_y: float = 0.0) -> void:
+	_queue_shot(InputFrame.ACTION_DROP, aim_x, aim_y, manual_aim)
 
 
-func trigger_skill(aim_x: float = 0.0, manual_aim: bool = false) -> void:
-	_queue_shot(InputFrame.ACTION_SKILL, aim_x, -4.2, manual_aim)
+func trigger_smash(aim_x: float = 0.0, manual_aim: bool = false, aim_y: float = 0.0) -> void:
+	_queue_shot(InputFrame.ACTION_SMASH, aim_x, aim_y, manual_aim)
+
+
+func trigger_skill(aim_x: float = 0.0, manual_aim: bool = false, aim_y: float = 0.0) -> void:
+	_queue_shot(InputFrame.ACTION_SKILL, aim_x, aim_y, manual_aim)
 
 
 func trigger_dash() -> void:
@@ -51,27 +75,154 @@ func set_jump_pressed(pressed: bool) -> void:
 	_jump_held = pressed
 
 
-func _queue_shot(bit: int, aim_x: float, default_z: float, manual_aim: bool) -> void:
+func _queue_shot(bit: int, aim_x: float, aim_y: float, manual_aim: bool) -> void:
 	_frame.action_bits |= bit
+	_pending_shot_bit = bit
 	_pending_manual_aim = manual_aim
-	var s := 1.0 if viewer_team == 0 else -1.0
-	_pending_aim_x = clampf(aim_x, -1.0, 1.0) * s
-	_pending_aim_z = default_z * s
+	_pending_aim_2d = Vector2(clampf(aim_x, -1.0, 1.0), clampf(aim_y, -1.0, 1.0))
+
+
+func _get_shot_depth_z(shot_bit: int, depth_axis: float, mode: MatchModeData, s: float) -> float:
+	# depth_axis: -1 = drag UP toward opponent backline (DEEP), +1 = drag DOWN toward net (SHORT)
+	var t_deep := (clampf(-depth_axis, -1.0, 1.0) + 1.0) * 0.5
+	if shot_bit == InputFrame.ACTION_DROP:
+		return lerpf(-1.18, -2.85, t_deep) * s
+	if shot_bit == InputFrame.ACTION_SMASH:
+		return lerpf(-2.45, -5.80, t_deep) * s
+	if shot_bit == InputFrame.ACTION_SKILL:
+		return lerpf(-2.80, -5.85, t_deep) * s
+	var max_len := mode.court_half_length * 0.93 if mode != null else 6.20
+	return lerpf(-4.65, -max_len, t_deep) * s
+
+
+func _resolve_2d_aim_world(shot_bit: int, aim_2d: Vector2, mode: MatchModeData, rules: MatchRules, is_airborne: bool, s: float) -> Vector2:
+	var is_serving := rules != null and rules.phase == MatchRules.Phase.SERVE
+	if is_serving and rules != null:
+		var box := rules.get_valid_serve_box()
+		var x_lo := float(box["x_min"]) + 0.28
+		var x_hi := float(box["x_max"]) - 0.28
+		var z_lo := float(box["z_min"]) + 0.32
+		var z_hi := float(box["z_max"]) - 0.32
+		var t_x := clampf((aim_2d.x * s + 1.0) * 0.5, 0.0, 1.0)
+		var t_deep := clampf((-aim_2d.y + 1.0) * 0.5, 0.0, 1.0)
+		var aim_x := lerpf(x_lo, x_hi, t_x)
+		var aim_z := lerpf(z_hi - 0.22, z_lo + 0.28, t_deep) if viewer_team == 0 else lerpf(z_lo + 0.22, z_hi - 0.28, t_deep)
+		return Vector2(aim_x, aim_z)
+
+	var rally_w := mode.get_rally_half_width() if mode != null else 2.65
+	var eff_bit := InputFrame.ACTION_SMASH if (shot_bit == InputFrame.ACTION_CLEAR and is_airborne) else shot_bit
+	var ax := clampf(aim_2d.x, -1.0, 1.0) * s * rally_w * 0.92
+	var az := _get_shot_depth_z(eff_bit, aim_2d.y, mode, s)
+	return Vector2(ax, az)
+
+
+func _compute_smart_open_x(opponents: Array, rally_w: float, player: Node3D) -> float:
+	# Pick the widest open lateral lane away from opponent(s) on the far court!
+	if not opponents.is_empty():
+		var avg_opp_x := 0.0
+		var count := 0
+		for op in opponents:
+			if op is Node3D and is_instance_valid(op):
+				avg_opp_x += (op as Node3D).global_position.x
+				count += 1
+		if count > 0:
+			avg_opp_x /= float(count)
+			if absf(avg_opp_x) > 0.35:
+				return -signf(avg_opp_x) * rally_w * 0.78
+			if player != null and absf(player.global_position.x) > 0.35:
+				return -signf(player.global_position.x) * rally_w * 0.76
+			return (1.0 if (Time.get_ticks_msec() % 2) == 0 else -1.0) * rally_w * 0.74
+	if player != null and absf(player.global_position.x) > 0.35:
+		return -signf(player.global_position.x) * rally_w * 0.72
+	return 0.0
 
 
 func sample(_dt: float, ctx: Dictionary) -> InputFrame:
-	var hud: MatchHUD = ctx["hud"]
-	var mode: MatchModeData = ctx["mode"]
+	var hud: MatchHUD = ctx.get("hud", null) as MatchHUD
+	var mode: MatchModeData = ctx.get("mode", null) as MatchModeData
+	var rules: MatchRules = ctx.get("rules", null) as MatchRules
+	var opponents: Array = ctx.get("opponents", [])
+	var player: Node3D = ctx.get("player", null) as Node3D
 
-	var mv := hud.move_stick.value if (hud != null and hud.move_stick != null) else Vector2.ZERO
-	if viewer_team == 1:
-		mv = -mv
+	var raw_stick := hud.move_stick.value if (hud != null and hud.move_stick != null) else Vector2.ZERO
+	var mv := -raw_stick if viewer_team == 1 else raw_stick
+	var s := 1.0 if viewer_team == 0 else -1.0
 
-	_frame.tick = int(ctx["tick"])
+	_frame.tick = int(ctx.get("tick", 0))
 	_frame.move_xz = mv
+	_preview_aim_active = false
+
+	var is_serving := rules != null and rules.phase == MatchRules.Phase.SERVE
+	var is_airborne := player != null and ("is_grounded" in player) and (not bool(player.get("is_grounded")))
+	var jump_serve := is_serving and ((_frame.action_bits & InputFrame.ACTION_JUMP) != 0)
+	var has_shot := (_pending_shot_bit != 0) or jump_serve
+
 	if _pending_manual_aim and mode != null:
-		_frame.aim_world = Vector2(_pending_aim_x * mode.court_half_width * 0.88, _pending_aim_z)
+		# Exact 2D Aim-Stick shot release (left/right + deep/short, independent of left-hand movement!)
+		_frame.aim_world = _resolve_2d_aim_world(_pending_shot_bit, _pending_aim_2d, mode, rules, is_airborne, s)
 		_frame.has_aim = true
+	elif _pad_preview_active and mode != null:
+		# Live 3D Court Reticle preview while holding/dragging ĐÁNH / BỎ NHỎ / TUYỆT KỸ!
+		if _pad_preview_2d.length() >= 0.05:
+			_preview_aim_world = _resolve_2d_aim_world(_pad_preview_shot_bit, _pad_preview_2d, mode, rules, is_airborne, s)
+		elif is_serving and rules != null:
+			var box := rules.get_valid_serve_box()
+			var cx := (float(box["x_min"]) + float(box["x_max"])) * 0.5
+			var cz := (float(box["z_max"]) - 0.55 if viewer_team == 0 else float(box["z_min"]) + 0.55) if _pad_preview_shot_bit == InputFrame.ACTION_DROP else (float(box["z_min"]) + 0.70 if viewer_team == 0 else float(box["z_max"]) - 0.70)
+			_preview_aim_world = Vector2(cx, cz)
+		else:
+			var rally_w := mode.get_rally_half_width()
+			var eff_bit := InputFrame.ACTION_SMASH if (_pad_preview_shot_bit == InputFrame.ACTION_CLEAR and is_airborne) else _pad_preview_shot_bit
+			var ox := _compute_smart_open_x(opponents, rally_w, player)
+			var oz := _get_shot_depth_z(eff_bit, 0.0, mode, s)
+			_preview_aim_world = Vector2(ox, oz)
+		_preview_aim_active = true
+		_frame.aim_world = _preview_aim_world
+		_frame.has_aim = true
+	elif mode != null and (has_shot or absf(raw_stick.x) >= STICK_AIM_DEADZONE):
+		var rally_w := mode.get_rally_half_width()
+		if is_serving and rules != null:
+			if has_shot and absf(raw_stick.x) >= STICK_AIM_DEADZONE:
+				var box := rules.get_valid_serve_box()
+				var x_lo := float(box["x_min"]) + 0.28
+				var x_hi := float(box["x_max"]) - 0.28
+				var z_lo := float(box["z_min"]) + 0.32
+				var z_hi := float(box["z_max"]) - 0.32
+				var t_x := clampf((raw_stick.x * s + 1.0) * 0.5, 0.0, 1.0)
+				var aim_x := lerpf(x_lo, x_hi, t_x)
+				var aim_z := (z_hi - 0.25 if viewer_team == 0 else z_lo + 0.25) if _pending_shot_bit == InputFrame.ACTION_DROP else (z_lo + 0.35 if viewer_team == 0 else z_hi - 0.35)
+				_frame.aim_world = Vector2(aim_x, aim_z)
+				_frame.has_aim = true
+			else:
+				_frame.has_aim = false
+		else:
+			var aim_x: float
+			if absf(raw_stick.x) >= STICK_AIM_DEADZONE:
+				var steer := clampf(raw_stick.x * 1.12, -1.0, 1.0) * s
+				aim_x = steer * rally_w * 0.90
+				_preview_aim_active = true
+			elif has_shot and (not opponents.is_empty() or player != null):
+				aim_x = _compute_smart_open_x(opponents, rally_w, player)
+			else:
+				aim_x = 0.0
+
+			var shot_for_z := _pending_shot_bit if _pending_shot_bit != 0 else InputFrame.ACTION_SMASH
+			if shot_for_z == InputFrame.ACTION_CLEAR and is_airborne:
+				shot_for_z = InputFrame.ACTION_SMASH
+			var aim_z := _get_shot_depth_z(shot_for_z, raw_stick.y, mode, s)
+			_preview_aim_world = Vector2(aim_x, aim_z)
+
+			if has_shot:
+				if absf(raw_stick.x) >= STICK_AIM_DEADZONE or not opponents.is_empty() or player != null:
+					_frame.aim_world = _preview_aim_world
+					_frame.has_aim = true
+				else:
+					_frame.has_aim = false
+			elif _preview_aim_active:
+				_frame.aim_world = _preview_aim_world
+				_frame.has_aim = true
+			else:
+				_frame.has_aim = false
 	else:
 		_frame.has_aim = false
 
@@ -85,4 +236,6 @@ func sample(_dt: float, ctx: Dictionary) -> InputFrame:
 		snap.action_bits |= InputFrame.ACTION_JUMP_HELD
 	_frame.clear_edges()
 	_pending_manual_aim = false
+	_pending_aim_2d = Vector2.ZERO
+	_pending_shot_bit = 0
 	return snap

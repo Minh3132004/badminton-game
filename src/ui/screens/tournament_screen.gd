@@ -6,6 +6,8 @@ extends Control
 # live match scores, Boss spotlight, Trophy celebration, and Jackpot Coin/XP payouts!
 
 var _backdrop: MenuBackdrop3D
+var _sub_vp: SubViewport
+var _root_margin: MarginContainer
 var _bracket_cols: HBoxContainer
 var _spotlight_panel: PanelContainer
 var _spotlight_portrait: TextureRect
@@ -22,52 +24,84 @@ func _ready() -> void:
 	_build_layout()
 	_refresh_bracket()
 	TournamentManager.tournament_updated.connect(_refresh_bracket)
+	CatalogDB.catalog_synced.connect(_refresh_bracket)
+	if PlatformProfile.is_mobile():
+		var vp := get_viewport()
+		if vp != null and not vp.size_changed.is_connected(_apply_mobile_safe_area):
+			vp.size_changed.connect(_apply_mobile_safe_area)
+		_apply_mobile_safe_area()
+
+
+func _apply_mobile_safe_area() -> void:
+	if not PlatformProfile.is_mobile() or _root_margin == null:
+		return
+	var ins := PlatformProfile.get_safe_insets(get_viewport())
+	_root_margin.add_theme_constant_override("margin_left", int(18.0 + float(ins.get("left", 0.0))))
+	_root_margin.add_theme_constant_override("margin_right", int(18.0 + float(ins.get("right", 0.0))))
+	_root_margin.add_theme_constant_override("margin_top", int(14.0 + float(ins.get("top", 0.0))))
+	_root_margin.add_theme_constant_override("margin_bottom", int(14.0 + float(ins.get("bottom", 0.0))))
 
 
 func _exit_tree() -> void:
 	if TournamentManager.tournament_updated.is_connected(_refresh_bracket):
 		TournamentManager.tournament_updated.disconnect(_refresh_bracket)
+	if CatalogDB.catalog_synced.is_connected(_refresh_bracket):
+		CatalogDB.catalog_synced.disconnect(_refresh_bracket)
+	var vp := get_viewport()
+	if vp != null and vp.size_changed.is_connected(_apply_mobile_safe_area):
+		vp.size_changed.disconnect(_apply_mobile_safe_area)
 
 
 func _build_layout() -> void:
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	add_child(svc)
+	var is_mob := PlatformProfile.is_mobile()
+	var shared: Dictionary = {}
+	var par := get_parent()
+	if par != null and par.has_method("acquire_shared_backdrop"):
+		shared = par.call("acquire_shared_backdrop", &"arena")
+	if not shared.is_empty():
+		_backdrop = shared["backdrop"] as MenuBackdrop3D
+		_sub_vp = shared["sub_vp"] as SubViewport
+	else:
+		var svc := SubViewportContainer.new()
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		svc.stretch = true
+		add_child(svc)
 
-	var sv := SubViewport.new()
-	sv.handle_input_locally = false
-	sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
-	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	svc.add_child(sv)
+		var sv := SubViewport.new()
+		sv.handle_input_locally = false
+		sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
+		sv.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(sv)
+		_sub_vp = sv
 
-	_backdrop = MenuBackdrop3D.new()
-	_backdrop.set_framing(&"arena")
-	sv.add_child(_backdrop)
+		_backdrop = MenuBackdrop3D.new()
+		_backdrop.set_framing(&"arena")
+		sv.add_child(_backdrop)
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0.03, 0.05, 0.11, 0.64)
 	add_child(dim)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 30)
-	margin.add_theme_constant_override("margin_right", 30)
-	margin.add_theme_constant_override("margin_top", 20)
-	margin.add_theme_constant_override("margin_bottom", 20)
-	add_child(margin)
+	_root_margin = MarginContainer.new()
+	_root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root_margin.add_theme_constant_override("margin_left", 18 if is_mob else 30)
+	_root_margin.add_theme_constant_override("margin_right", 18 if is_mob else 30)
+	_root_margin.add_theme_constant_override("margin_top", 14 if is_mob else 20)
+	_root_margin.add_theme_constant_override("margin_bottom", 14 if is_mob else 20)
+	add_child(_root_margin)
 
 	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 14)
-	margin.add_child(root_v)
+	root_v.add_theme_constant_override("separation", 10 if is_mob else 14)
+	_root_margin.add_child(root_v)
 
 	# --- Top Bar ---
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 12)
 	root_v.add_child(top)
 
-	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(104.0, 40.0), 13)
+	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(110.0, 46.0) if is_mob else Vector2(104.0, 40.0), 13)
 	back_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_return_to_title.emit()
@@ -89,7 +123,7 @@ func _build_layout() -> void:
 	cup_stat.add_child(_trophy_lbl)
 	top.add_child(cup_stat)
 
-	_reset_btn = UIPalette.make_button("↻ GIẢI MỚI", &"glass", Vector2(118.0, 40.0), 12)
+	_reset_btn = UIPalette.make_button("↻ GIẢI MỚI", &"glass", Vector2(124.0, 46.0) if is_mob else Vector2(118.0, 40.0), 12)
 	_reset_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		TournamentManager.start_new_cup()
@@ -99,8 +133,17 @@ func _build_layout() -> void:
 	# --- Middle 3-Column Knockout Bracket Tree ---
 	_bracket_cols = HBoxContainer.new()
 	_bracket_cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_bracket_cols.add_theme_constant_override("separation", 18)
-	root_v.add_child(_bracket_cols)
+	_bracket_cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bracket_cols.add_theme_constant_override("separation", 14 if is_mob else 18)
+	if is_mob:
+		var br_scroll := ScrollContainer.new()
+		br_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		br_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UIPalette.configure_touch_scroll(br_scroll, true)
+		root_v.add_child(br_scroll)
+		br_scroll.add_child(_bracket_cols)
+	else:
+		root_v.add_child(_bracket_cols)
 
 	# --- Bottom Next-Match Spotlight Action Bar ---
 	_spotlight_panel = PanelContainer.new()
@@ -234,6 +277,7 @@ func _make_match_card(md: Dictionary, highlight_round: bool) -> PanelContainer:
 	st.set_border_width_all(2 if (has_player and highlight_round) else 1)
 	st.border_color = UIPalette.ACCENT_AMBER if (has_player and highlight_round) else (Color(0.24, 0.90, 0.72, 0.45) if has_player else Color(1.0, 1.0, 1.0, 0.14))
 	card.add_theme_stylebox_override("panel", st)
+	UIPalette.make_scroll_card_pass(card)
 
 	var p := MarginContainer.new()
 	p.add_theme_constant_override("margin_left", 10)

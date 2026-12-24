@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="vi">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+		<meta name="theme-color" content="#060d1a">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+		<meta name="apple-mobile-web-app-title" content="Badminton Pro">
+		<link rel="manifest" href="/manifest.webmanifest">
+		<title>$GODOT_PROJECT_NAME</title>
+		<style>
+:root {
+	--safe-top: env(safe-area-inset-top, 0px);
+	--safe-right: env(safe-area-inset-right, 0px);
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--safe-left: env(safe-area-inset-left, 0px);
+}
+
+*, *::before, *::after {
+	box-sizing: border-box;
+	-webkit-tap-highlight-color: transparent;
+}
+
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	width: 100%;
+	height: 100%;
+}
+
+html, body {
+	height: 100dvh;
+	color: #f4f8ff;
+	background: #060d1a;
+	overflow: hidden;
+	overscroll-behavior: none;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+	-webkit-touch-callout: none;
+	font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+#canvas {
+	display: block;
+	touch-action: none;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+/* Invisible CSS Safe-Area probe bridged into Godot PlatformProfile.get_safe_insets() */
+#safe-area-probe {
+	position: fixed;
+	top: 0;
+	left: 0;
+	width: 0;
+	height: 0;
+	padding-top: env(safe-area-inset-top, 0px);
+	padding-right: env(safe-area-inset-right, 0px);
+	padding-bottom: env(safe-area-inset-bottom, 0px);
+	padding-left: env(safe-area-inset-left, 0px);
+	pointer-events: none;
+	visibility: hidden;
+}
+
+/* Sports-Arcade Loading Overlay */
+#status {
+	position: fixed;
+	inset: 0;
+	z-index: 30;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	padding: max(20px, var(--safe-top)) max(20px, var(--safe-right)) max(20px, var(--safe-bottom)) max(20px, var(--safe-left));
+	background:
+		radial-gradient(65% 55% at 50% 25%, rgba(36, 240, 168, 0.16), transparent 70%),
+		radial-gradient(50% 45% at 80% 80%, rgba(34, 211, 238, 0.14), transparent 70%),
+		linear-gradient(160deg, #071122 0%, #050b16 60%, #071426 100%);
+	visibility: hidden;
+}
+
+#status-splash {
+	display: none;
+}
+
+.loader-card {
+	width: min(440px, 90vw);
+	padding: 26px 24px 22px;
+	border-radius: 22px;
+	background: rgba(10, 18, 34, 0.88);
+	border: 1px solid rgba(56, 224, 255, 0.28);
+	box-shadow: 0 20px 54px rgba(0, 0, 0, 0.55);
+	text-align: center;
+}
+
+.loader-badge {
+	display: inline-block;
+	padding: 4px 12px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 800;
+	letter-spacing: 0.1em;
+	color: #24f0a8;
+	background: rgba(36, 240, 168, 0.12);
+	border: 1px solid rgba(36, 240, 168, 0.35);
+	margin-bottom: 10px;
+}
+
+.loader-title {
+	margin: 0 0 6px;
+	font-size: clamp(24px, 5vw, 32px);
+	font-weight: 900;
+	letter-spacing: 0.04em;
+	color: #ffffff;
+	text-shadow: 0 4px 18px rgba(34, 211, 238, 0.35);
+}
+
+.loader-sub {
+	margin: 0 0 18px;
+	font-size: 13px;
+	color: #9cb4d0;
+}
+
+.progress-track {
+	width: 100%;
+	height: 11px;
+	border-radius: 999px;
+	background: rgba(255, 255, 255, 0.09);
+	overflow: hidden;
+	border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.progress-fill {
+	height: 100%;
+	width: 6%;
+	border-radius: 999px;
+	background: linear-gradient(90deg, #18aefc 0%, #24f0a8 55%, #ffd65c 100%);
+	box-shadow: 0 0 14px rgba(36, 240, 168, 0.55);
+	transition: width 0.16s ease-out;
+}
+
+#status-progress {
+	display: none !important;
+}
+
+#progress-meta {
+	margin-top: 10px;
+	font-size: 12px;
+	font-weight: 700;
+	color: #d6e8ff;
+}
+
+.loader-tip {
+	margin-top: 14px;
+	font-size: 11.5px;
+	color: #8ca4c4;
+}
+
+#status-notice {
+	display: none;
+	margin-top: 14px;
+	padding: 12px 14px;
+	border-radius: 12px;
+	background: rgba(155, 42, 62, 0.32);
+	border: 1px solid rgba(255, 92, 114, 0.55);
+	color: #ffdce2;
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+/* Portrait Rotate-to-Landscape Overlay (Mobile Touch Only) */
+#rotate-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 60;
+	display: none;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 14px;
+	padding: 28px;
+	text-align: center;
+	background: rgba(5, 10, 20, 0.94);
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+}
+
+#rotate-overlay.visible {
+	display: flex;
+}
+
+.phone-icon {
+	width: 72px;
+	height: 72px;
+	color: #24f0a8;
+	animation: rotateHint 2.2s ease-in-out infinite;
+}
+
+@keyframes rotateHint {
+	0%, 15% { transform: rotate(0deg); }
+	50%, 75% { transform: rotate(-90deg); }
+	100% { transform: rotate(0deg); }
+}
+
+.rotate-title {
+	margin: 0;
+	font-size: 20px;
+	font-weight: 800;
+	color: #ffffff;
+}
+
+.rotate-desc {
+	margin: 0;
+	max-width: 300px;
+	font-size: 13.5px;
+	line-height: 1.45;
+	color: #9cb4d0;
+}
+
+.rotate-skip {
+	margin-top: 6px;
+	padding: 9px 16px;
+	border-radius: 999px;
+	border: 1px solid rgba(255, 255, 255, 0.22);
+	background: rgba(255, 255, 255, 0.08);
+	color: #c8d8ee;
+	font-size: 12px;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+/* One-Tap Mobile Fullscreen & Landscape Prompt */
+#fs-pill {
+	position: fixed;
+	top: max(8px, var(--safe-top));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 45;
+	display: none;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 12px 7px 14px;
+	border-radius: 999px;
+	background: rgba(8, 16, 32, 0.88);
+	border: 1px solid rgba(36, 240, 168, 0.55);
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+	color: #eff7ff;
+	font-size: 12px;
+	font-weight: 800;
+}
+
+#fs-pill.visible {
+	display: flex;
+}
+
+#fs-action {
+	border: 0;
+	background: linear-gradient(135deg, #24f0a8, #18c2e8);
+	color: #06141a;
+	font-weight: 900;
+	font-size: 12px;
+	padding: 6px 12px;
+	border-radius: 999px;
+	cursor: pointer;
+}
+
+#fs-close {
+	border: 0;
+	background: rgba(255, 255, 255, 0.12);
+	color: #d6e4f5;
+	width: 26px;
+	height: 26px;
+	border-radius: 999px;
+	font-weight: 800;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+/* WebGL Context Lost Recovery Overlay */
+#webgl-lost-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 80;
+	display: none;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 14px;
+	padding: 28px;
+	text-align: center;
+	background: rgba(5, 10, 20, 0.94);
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+}
+
+#webgl-lost-overlay.visible {
+	display: flex;
+}
+
+.webgl-reload-btn {
+	margin-top: 6px;
+	padding: 11px 22px;
+	border-radius: 999px;
+	border: 0;
+	background: linear-gradient(135deg, #24f0a8, #18c2e8);
+	color: #06141a;
+	font-size: 14px;
+	font-weight: 900;
+	cursor: pointer;
+}
+
+/* Hide Windows .exe splash button injected by server.py when opened on touch mobile phones */
+@media (pointer: coarse) {
+	#bp-dl-pill {
+		display: none !important;
+	}
+}
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<div id="safe-area-probe" aria-hidden="true"></div>
+
+		<canvas id="canvas">
+			Trình duyệt của bạn không hỗ trợ HTML5 Canvas.
+		</canvas>
+
+		<noscript>
+			Vui lòng bật JavaScript để chơi Badminton Pro.
+		</noscript>
+
+		<div id="status">
+			<img id="status-splash" class="$GODOT_SPLASH_CLASSES" src="$GODOT_SPLASH" alt="">
+			<div class="loader-card">
+				<div class="loader-badge">3D BADMINTON ARENA</div>
+				<h1 class="loader-title">BADMINTON PRO</h1>
+				<p class="loader-sub">Đang tải sân đấu, nhân vật &amp; âm thanh...</p>
+				<div class="progress-track">
+					<div id="progress-fill" class="progress-fill"></div>
+				</div>
+				<progress id="status-progress"></progress>
+				<div id="progress-meta">Đang khởi tạo...</div>
+				<div class="loader-tip">Mẹo Mobile: Xoay ngang điện thoại &amp; bật Toàn màn hình để chơi mượt nhất!</div>
+				<div id="status-notice"></div>
+			</div>
+		</div>
+
+		<div id="rotate-overlay" role="dialog" aria-modal="true">
+			<svg class="phone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+				<rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect>
+				<line x1="10.5" y1="18.5" x2="13.5" y2="18.5"></line>
+			</svg>
+			<h2 class="rotate-title">Xoay ngang điện thoại để chơi</h2>
+			<p class="rotate-desc">Badminton Pro được tối ưu cho màn hình ngang giúp bạn nhìn trọn sân cầu và thao tác 2 ngón cái dễ dàng nhất.</p>
+			<button id="rotate-skip-btn" class="rotate-skip" type="button">Vẫn tiếp tục màn hình dọc</button>
+		</div>
+
+		<div id="fs-pill">
+			<span id="fs-text">Chơi toàn màn hình</span>
+			<button id="fs-action" type="button">⛶ Mở rộng</button>
+			<button id="fs-close" type="button" aria-label="Đóng">✕</button>
+		</div>
+
+		<div id="webgl-lost-overlay" role="alertdialog" aria-modal="true">
+			<h2 class="rotate-title">Đồ họa 3D tạm bị gián đoạn</h2>
+			<p class="rotate-desc">Trình duyệt vừa giải phóng bộ nhớ đồ họa WebGL khi chuyển tab hoặc khóa màn hình. Chạm nút bên dưới để khôi phục trận đấu ngay.</p>
+			<button id="webgl-reload-btn" class="webgl-reload-btn" type="button">↻ Khôi phục ngay</button>
+		</div>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+(function () {
+	'use strict';
+
+	// 1. Safe-Area Inset Bridge for Godot PlatformProfile.get_safe_insets()
+	window.__getBadmintonSafeInsets = function () {
+		var el = document.getElementById('safe-area-probe');
+		if (!el || !window.getComputedStyle) {
+			return { left: 0, right: 0, top: 0, bottom: 0 };
+		}
+		var cs = window.getComputedStyle(el);
+		return {
+			left: parseFloat(cs.paddingLeft) || 0,
+			right: parseFloat(cs.paddingRight) || 0,
+			top: parseFloat(cs.paddingTop) || 0,
+			bottom: parseFloat(cs.paddingBottom) || 0,
+		};
+	};
+
+	function isTouchMobile() {
+		var ua = navigator.userAgent || '';
+		if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua)) {
+			return true;
+		}
+		if (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) {
+			return true;
+		}
+		var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+		var fine = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+		return Boolean(coarse && !fine);
+	}
+
+	function isStandalonePWA() {
+		return Boolean(
+			(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+			|| (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches)
+			|| window.navigator.standalone === true
+		);
+	}
+
+	// 2. Portrait Rotate-to-Landscape Overlay Controller (Mobile Only)
+	var rotateOverlay = document.getElementById('rotate-overlay');
+	var rotateSkipBtn = document.getElementById('rotate-skip-btn');
+	var rotateDismissed = false;
+
+	function updateRotateOverlay() {
+		if (!rotateOverlay) return;
+		if (!isTouchMobile() || rotateDismissed) {
+			rotateOverlay.classList.remove('visible');
+			return;
+		}
+		var isPortrait = window.innerHeight > window.innerWidth * 1.05;
+		if (isPortrait) {
+			rotateOverlay.classList.add('visible');
+		} else {
+			rotateOverlay.classList.remove('visible');
+		}
+	}
+
+	if (rotateSkipBtn) {
+		rotateSkipBtn.addEventListener('click', function () {
+			rotateDismissed = true;
+			updateRotateOverlay();
+		});
+	}
+	window.addEventListener('resize', updateRotateOverlay, { passive: true });
+	window.addEventListener('orientationchange', function () {
+		setTimeout(updateRotateOverlay, 120);
+	}, { passive: true });
+	updateRotateOverlay();
+
+	// 3. One-Tap Mobile Fullscreen + Landscape Lock Pill
+	var fsPill = document.getElementById('fs-pill');
+	var fsText = document.getElementById('fs-text');
+	var fsAction = document.getElementById('fs-action');
+	var fsClose = document.getElementById('fs-close');
+	var fsDismissed = false;
+	try { fsDismissed = sessionStorage.getItem('bp_fs_dismissed') === '1'; } catch (e) {}
+
+	function isInFullscreen() {
+		return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+	}
+
+	function updateFsPill(gameLoaded) {
+		if (!fsPill) return;
+		if (!gameLoaded || !isTouchMobile() || fsDismissed || isStandalonePWA() || isInFullscreen()) {
+			fsPill.classList.remove('visible');
+			return;
+		}
+		var docEl = document.documentElement;
+		var canFs = Boolean(docEl.requestFullscreen || docEl.webkitRequestFullscreen);
+		if (canFs) {
+			fsText.textContent = 'Toàn màn hình mượt hơn';
+			fsAction.style.display = 'inline-block';
+		} else {
+			fsText.textContent = 'Mẹo iOS: Chia sẻ → Thêm vào Màn hình chính';
+			fsAction.style.display = 'none';
+		}
+		fsPill.classList.add('visible');
+	}
+
+	if (fsAction) {
+		fsAction.addEventListener('click', function () {
+			var docEl = document.documentElement;
+			var req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+			if (req) {
+				Promise.resolve(req.call(docEl)).then(function () {
+					if (screen.orientation && screen.orientation.lock) {
+						screen.orientation.lock('landscape').catch(function () {});
+					}
+					updateFsPill(true);
+				}).catch(function () {});
+			}
+		});
+	}
+	if (fsClose) {
+		fsClose.addEventListener('click', function () {
+			fsDismissed = true;
+			try { sessionStorage.setItem('bp_fs_dismissed', '1'); } catch (e) {}
+			fsPill.classList.remove('visible');
+		});
+	}
+	document.addEventListener('fullscreenchange', function () { updateFsPill(true); });
+	document.addEventListener('webkitfullscreenchange', function () { updateFsPill(true); });
+
+	// 4. WebAudio Auto-Unlock on First Touch/Interaction (iOS Safari / Chrome Mobile)
+	var audioUnlocked = false;
+	function unlockAudioOnce() {
+		if (audioUnlocked) return;
+		audioUnlocked = true;
+		try {
+			var AC = window.AudioContext || window.webkitAudioContext;
+			if (AC) {
+				var ctx = new AC();
+				if (ctx.state === 'suspended') {
+					ctx.resume().catch(function () {});
+				}
+				setTimeout(function () {
+					try { ctx.close(); } catch (e) {}
+				}, 250);
+			}
+		} catch (e) {}
+	}
+	window.addEventListener('touchstart', unlockAudioOnce, { once: true, passive: true });
+	window.addEventListener('pointerdown', unlockAudioOnce, { once: true, passive: true });
+
+	// 4b. Screen Wake Lock API (prevents mobile screen from dimming/locking mid-rally!)
+	var wakeLockSentinel = null;
+	function requestWakeLock() {
+		if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+		navigator.wakeLock.request('screen').then(function (sentinel) {
+			wakeLockSentinel = sentinel;
+			sentinel.addEventListener('release', function () { wakeLockSentinel = null; });
+		}).catch(function () {});
+	}
+	window.addEventListener('touchstart', requestWakeLock, { once: true, passive: true });
+	window.addEventListener('pointerdown', requestWakeLock, { once: true, passive: true });
+	document.addEventListener('visibilitychange', function () {
+		if (document.visibilityState === 'visible' && !wakeLockSentinel) {
+			requestWakeLock();
+		}
+	});
+
+	// 4c. WebGL Context Lost / Restored Recovery Guard (prevents silent black screen!)
+	var canvasEl = document.getElementById('canvas');
+	var webglLostOverlay = document.getElementById('webgl-lost-overlay');
+	var webglReloadBtn = document.getElementById('webgl-reload-btn');
+	if (webglReloadBtn) {
+		webglReloadBtn.addEventListener('click', function () { window.location.reload(); });
+	}
+	if (canvasEl) {
+		canvasEl.addEventListener('webglcontextlost', function (ev) {
+			ev.preventDefault();
+			if (webglLostOverlay) webglLostOverlay.classList.add('visible');
+		}, false);
+		canvasEl.addEventListener('webglcontextrestored', function () {
+			if (webglLostOverlay) webglLostOverlay.classList.remove('visible');
+		}, false);
+	}
+
+	// 4d. Deep-Link Room Invite (?room=XXXXXX), Clipboard & Tab Match-Found Helpers
+	var initialTitle = document.title || 'Badminton Pro';
+	var matchNotifyTimer = null;
+	window.__bpGetRoomQuery = function () {
+		try {
+			var p = new URLSearchParams(window.location.search || '');
+			return (p.get('room') || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+		} catch (e) { return ''; }
+	};
+	window.__bpConsumeRoomQuery = function () {
+		try {
+			var u = new URL(window.location.href);
+			if (u.searchParams.has('room')) {
+				u.searchParams.delete('room');
+				window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+			}
+		} catch (e) {}
+	};
+	window.__bpCopyText = function (txt) {
+		try {
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(String(txt)).catch(function () {});
+			}
+		} catch (e) {}
+	};
+	window.__bpNotifyMatchFound = function () {
+		if (!document.hidden) return;
+		var ticks = 0;
+		if (matchNotifyTimer) clearInterval(matchNotifyTimer);
+		matchNotifyTimer = setInterval(function () {
+			ticks++;
+			document.title = (ticks % 2 === 1) ? '⚡ ĐÃ TÌM THẤY TRẬN! — Badminton Pro' : initialTitle;
+			if (!document.hidden || ticks >= 14) {
+				clearInterval(matchNotifyTimer);
+				matchNotifyTimer = null;
+				document.title = initialTitle;
+			}
+		}, 700);
+	};
+	document.addEventListener('visibilitychange', function () {
+		if (!document.hidden && matchNotifyTimer) {
+			clearInterval(matchNotifyTimer);
+			matchNotifyTimer = null;
+			document.title = initialTitle;
+		}
+	});
+
+	// 5. Mobile WebGL2 High-DPI Guard (caps 3x/4x phone screens to 1.4x BEFORE Godot boots -> ~4.5x less GPU fillrate!)
+	// Desktop browsers are 100% untouched. Godot computes touch coordinates directly from canvas.width/rect.width so touch stays pixel-exact!
+	if (isTouchMobile()) {
+		try {
+			var rawDpr = Number(window.devicePixelRatio) || 1;
+			if (rawDpr > 1.4) {
+				Object.defineProperty(window, 'devicePixelRatio', {
+					get: function () { return 1.4; },
+					configurable: true,
+				});
+			}
+		} catch (e) {}
+	}
+
+	// 6. Godot 4.8 Engine Bootstrap with Rich MB / % Progress
+	const GODOT_CONFIG = $GODOT_CONFIG;
+	const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+	const engine = new Engine(GODOT_CONFIG);
+
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const progressFill = document.getElementById('progress-fill');
+	const progressMeta = document.getElementById('progress-meta');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			updateFsPill(true);
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('Đã xảy ra lỗi không xác định khi tải game.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			const missingMsg = 'Trình duyệt thiếu tính năng WebGL2/WASM cần thiết:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					var pct = Math.min(100, Math.round((current / total) * 100));
+					var curMb = (current / (1024 * 1024)).toFixed(1);
+					var totMb = (total / (1024 * 1024)).toFixed(1);
+					if (progressFill) progressFill.style.width = Math.max(6, pct) + '%';
+					if (progressMeta) progressMeta.textContent = pct + '%  •  ' + curMb + ' / ' + totMb + ' MB';
+					if (statusProgress) {
+						statusProgress.value = current;
+						statusProgress.max = total;
+					}
+				} else {
+					if (progressMeta) progressMeta.textContent = 'Đang giải nén tài nguyên...';
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>

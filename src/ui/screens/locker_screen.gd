@@ -3,6 +3,8 @@ extends Control
 
 # Full Locker: Heroes (with signature Ultimate Skills!), Rackets, and Arenas — works both Online & Offline!
 var _backdrop: MenuBackdrop3D
+var _sub_vp: SubViewport
+var _root_margin: MarginContainer
 var _snow_overlay: FestiveSnowOverlay
 var _active_tab: String = "outfits"
 var _coins_lbl: Label
@@ -16,54 +18,94 @@ var _rendered_tab: String = ""
 var _rendered_count: int = -1
 var _card_widgets: Dictionary = {}
 var _tex_cache: Dictionary = {}
+var _orbit_dragging: bool = false
+var _orbit_last_x: float = 0.0
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_build_layout()
 	ProfileStore.profile_updated.connect(_on_store_changed)
-	CatalogDB.catalog_synced.connect(_on_store_changed)
+	CatalogDB.catalog_synced.connect(_on_catalog_synced)
+	if PlatformProfile.is_mobile():
+		var vp := get_viewport()
+		if vp != null and not vp.size_changed.is_connected(_apply_mobile_safe_area):
+			vp.size_changed.connect(_apply_mobile_safe_area)
+		_apply_mobile_safe_area()
 	_refresh()
 
 
+func _exit_tree() -> void:
+	if ProfileStore.profile_updated.is_connected(_on_store_changed):
+		ProfileStore.profile_updated.disconnect(_on_store_changed)
+	if CatalogDB.catalog_synced.is_connected(_on_catalog_synced):
+		CatalogDB.catalog_synced.disconnect(_on_catalog_synced)
+	var vp := get_viewport()
+	if vp != null and vp.size_changed.is_connected(_apply_mobile_safe_area):
+		vp.size_changed.disconnect(_apply_mobile_safe_area)
+
+
+func _apply_mobile_safe_area() -> void:
+	if not PlatformProfile.is_mobile() or _root_margin == null:
+		return
+	var ins := PlatformProfile.get_safe_insets(get_viewport())
+	_root_margin.add_theme_constant_override("margin_left", int(18.0 + float(ins.get("left", 0.0))))
+	_root_margin.add_theme_constant_override("margin_right", int(18.0 + float(ins.get("right", 0.0))))
+	_root_margin.add_theme_constant_override("margin_top", int(14.0 + float(ins.get("top", 0.0))))
+	_root_margin.add_theme_constant_override("margin_bottom", int(14.0 + float(ins.get("bottom", 0.0))))
+
+
 func _build_layout() -> void:
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	add_child(svc)
+	var is_mob := PlatformProfile.is_mobile()
+	var shared: Dictionary = {}
+	var par := get_parent()
+	if par != null and par.has_method("acquire_shared_backdrop"):
+		shared = par.call("acquire_shared_backdrop", &"locker")
+	if not shared.is_empty():
+		_backdrop = shared["backdrop"] as MenuBackdrop3D
+		_sub_vp = shared["sub_vp"] as SubViewport
+	else:
+		var svc := SubViewportContainer.new()
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		svc.stretch = true
+		add_child(svc)
 
-	var sv := SubViewport.new()
-	sv.handle_input_locally = false
-	sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
-	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	svc.add_child(sv)
+		var sv := SubViewport.new()
+		sv.handle_input_locally = false
+		sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
+		sv.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(sv)
+		_sub_vp = sv
 
-	_backdrop = MenuBackdrop3D.new()
-	_backdrop.set_framing(&"locker")
-	sv.add_child(_backdrop)
+		_backdrop = MenuBackdrop3D.new()
+		_backdrop.set_framing(&"locker")
+		sv.add_child(_backdrop)
 
 	_snow_overlay = FestiveSnowOverlay.new()
 	add_child(_snow_overlay)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 22)
-	margin.add_theme_constant_override("margin_bottom", 22)
-	add_child(margin)
+	_root_margin = MarginContainer.new()
+	_root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root_margin.add_theme_constant_override("margin_left", 18 if is_mob else 28)
+	_root_margin.add_theme_constant_override("margin_right", 18 if is_mob else 28)
+	_root_margin.add_theme_constant_override("margin_top", 14 if is_mob else 22)
+	_root_margin.add_theme_constant_override("margin_bottom", 14 if is_mob else 22)
+	add_child(_root_margin)
 
 	var split := HBoxContainer.new()
-	split.add_theme_constant_override("separation", 24)
-	margin.add_child(split)
+	split.add_theme_constant_override("separation", 16 if is_mob else 24)
+	_root_margin.add_child(split)
 
 	var left_col := VBoxContainer.new()
 	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if is_mob:
+		left_col.size_flags_stretch_ratio = 0.78
 	split.add_child(left_col)
 
 	var back_row := HBoxContainer.new()
 	left_col.add_child(back_row)
-	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(104.0, 40.0), 13)
+	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(114.0, 46.0) if is_mob else Vector2(104.0, 40.0), 14 if is_mob else 13)
 	back_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_return_to_title.emit()
@@ -72,12 +114,28 @@ func _build_layout() -> void:
 
 	var left_sp := Control.new()
 	left_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_sp.mouse_filter = Control.MOUSE_FILTER_STOP
+	left_sp.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	left_sp.gui_input.connect(_on_showcase_orbit_input)
 	left_col.add_child(left_sp)
+
+	var orbit_hint := UIPalette.make_label("↻ Kéo để xoay 360°", 11, Color(0.84, 0.92, 1.0, 0.62), &"bold")
+	orbit_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	orbit_hint.offset_left = -90.0
+	orbit_hint.offset_right = 90.0
+	orbit_hint.offset_top = -24.0
+	orbit_hint.offset_bottom = -4.0
+	orbit_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	orbit_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_sp.add_child(orbit_hint)
 
 	# Clean Floating Skill Info Card at bottom-left under the 3D Hero (keeps right grid cards super airy!)
 	_hero_info_panel = PanelContainer.new()
-	_hero_info_panel.custom_minimum_size = Vector2(360.0, 0.0)
-	_hero_info_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	if is_mob:
+		_hero_info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		_hero_info_panel.custom_minimum_size = Vector2(360.0, 0.0)
+		_hero_info_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_hero_info_panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.22, 0.88, 1.0, 0.34), 16))
 	left_col.add_child(_hero_info_panel)
 	var hp_pad := MarginContainer.new()
@@ -105,20 +163,33 @@ func _build_layout() -> void:
 	hp_v.add_child(_hero_info_title)
 	hp_v.add_child(_hero_info_desc)
 
+	var try_btn := UIPalette.make_button("⚡ THỬ", &"mint", Vector2(78.0, 38.0), 12)
+	try_btn.tooltip_text = "Vào Phòng Tập thử ngay nhân vật này"
+	try_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	try_btn.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		GameBus.request_start_practice.emit()
+	)
+	hp_row.add_child(try_btn)
+
 	var drawer := PanelContainer.new()
-	drawer.custom_minimum_size = Vector2(590.0, 0.0)
+	if is_mob:
+		drawer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		drawer.size_flags_stretch_ratio = 1.24
+	else:
+		drawer.custom_minimum_size = Vector2(590.0, 0.0)
 	drawer.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.16), 22))
 	split.add_child(drawer)
 
 	var dpad := MarginContainer.new()
-	dpad.add_theme_constant_override("margin_left", 20)
-	dpad.add_theme_constant_override("margin_right", 20)
-	dpad.add_theme_constant_override("margin_top", 18)
-	dpad.add_theme_constant_override("margin_bottom", 18)
+	dpad.add_theme_constant_override("margin_left", 14 if is_mob else 20)
+	dpad.add_theme_constant_override("margin_right", 14 if is_mob else 20)
+	dpad.add_theme_constant_override("margin_top", 14 if is_mob else 18)
+	dpad.add_theme_constant_override("margin_bottom", 14 if is_mob else 18)
 	drawer.add_child(dpad)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
+	vbox.add_theme_constant_override("separation", 12 if is_mob else 14)
 	dpad.add_child(vbox)
 
 	var header := HBoxContainer.new()
@@ -138,7 +209,7 @@ func _build_layout() -> void:
 	vbox.add_child(tab_row)
 	for t in [["outfits", "NHÂN VẬT", &"jersey"], ["rackets", "VỢT", &"racket"], ["courts", "SÂN ĐẤU", &"stadium"]]:
 		var cat: String = t[0]
-		var b := UIPalette.make_button(str(t[1]), &"glass", Vector2(120.0, 42.0), 13)
+		var b := UIPalette.make_button(str(t[1]), &"glass", Vector2(0.0, 46.0) if is_mob else Vector2(120.0, 42.0), 13)
 		UIPalette.set_button_icon(b, t[2] as StringName, 24)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.pressed.connect(func() -> void:
@@ -151,6 +222,7 @@ func _build_layout() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UIPalette.configure_touch_scroll(scroll)
 	vbox.add_child(scroll)
 
 	_grid = GridContainer.new()
@@ -159,6 +231,31 @@ func _build_layout() -> void:
 	_grid.add_theme_constant_override("v_separation", 14)
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_grid)
+
+
+func _on_showcase_orbit_input(event: InputEvent) -> void:
+	if _backdrop == null:
+		return
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_orbit_dragging = mb.pressed
+			_orbit_last_x = mb.position.x
+	elif event is InputEventMouseMotion and _orbit_dragging:
+		var mm := event as InputEventMouseMotion
+		_backdrop.add_showcase_orbit_delta(mm.relative.x * 0.012)
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		_orbit_dragging = st.pressed
+		_orbit_last_x = st.position.x
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		_backdrop.add_showcase_orbit_delta(sd.relative.x * 0.014)
+
+
+func _on_catalog_synced() -> void:
+	_rendered_count = -1
+	_on_store_changed()
 
 
 func _on_store_changed() -> void:
@@ -256,10 +353,12 @@ func _update_card_state(w: Dictionary, item_id: String, item: Dictionary, is_equ
 
 
 func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Control:
+	var is_mob := PlatformProfile.is_mobile()
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.custom_minimum_size = Vector2(256.0, 224.0)
+	panel.custom_minimum_size = Vector2(0.0, 224.0) if is_mob else Vector2(256.0, 224.0)
 	panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(UIPalette.ACCENT_MINT if is_equipped else Color(1.0, 1.0, 1.0, 0.14), 16))
+	UIPalette.make_scroll_card_pass(panel)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 12)
@@ -308,12 +407,12 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 		r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		vbox.add_child(r_lbl)
 
-	var price := int(item.get("price_coins", 0))
-	var btn := UIPalette.make_button("CHỌN", &"primary", Vector2(0.0, 36.0), 13)
+	var btn := UIPalette.make_button("CHỌN", &"primary", Vector2(0.0, 42.0 if is_mob else 36.0), 13)
 	var cat_copy := _active_tab
 	btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
-		ProfileStore.unlock_and_equip(cat_copy, item_id, price)
+		var live_item: Dictionary = CatalogDB.get_outfit(item_id) if cat_copy == "outfits" else (CatalogDB.get_racket(item_id) if cat_copy == "rackets" else CatalogDB.get_court(item_id))
+		ProfileStore.unlock_and_equip(cat_copy, item_id, int(live_item.get("price_coins", 0)))
 	)
 	vbox.add_child(btn)
 	var w := {"panel": panel, "btn": btn}

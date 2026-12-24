@@ -7,6 +7,8 @@
 !backend/online_server/server.py
 !backend/online_server/static/
 !backend/online_server/static/**
+!data/
+!data/game_bootstrap_seed.json
 !dist/
 !dist/web/
 !dist/web/**

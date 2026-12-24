@@ -42,6 +42,9 @@ signal match_launch_received(config: Dictionary)
 signal return_to_lobby_received
 signal ping_updated(ping_ms: int)
 signal peer_disconnected_notice(peer_name: String)
+signal peer_reconnecting_notice(peer_name: String, grace_sec: int)
+signal peer_reconnected_notice(peer_name: String)
+signal local_reconnecting_changed(active: bool, secs_left: int)
 signal spectator_count_updated(count: int)
 signal spectate_ended(message: String)
 
@@ -71,6 +74,12 @@ var _ws_failover_queue: Array[String] = []
 var _ws_connect_elapsed: float = 0.0
 var _ws_reconnect_timer: float = 0.0
 var _ws_want_reconnect: bool = false
+var _ws_reconnect_token: String = ""
+var _ws_match_reconnecting: bool = false
+var _ws_match_grace_left: float = 0.0
+var _ws_match_last_grace_sec: int = -1
+var _ws_match_retry_cd: float = 0.0
+var _ws_match_saved_room: String = ""
 var _ws_input_accum: float = 0.0
 var _ws_last_sent_move: Vector2 = Vector2.ZERO
 var _ws_last_sent_pos: Vector2 = Vector2.ZERO
@@ -465,7 +474,7 @@ func _ws_send_json(payload: Dictionary) -> void:
 func _ws_send_binary(route_mode: int, pkt_kind: int, data: Variant) -> void:
 	if _ws == null or _ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
-	var payload_bytes: PackedByteArray = data if (pkt_kind == NetPkt.WORLD_SNAPSHOT and data is PackedByteArray) else var_to_bytes(data)
+	var payload_bytes: PackedByteArray = data if ((pkt_kind == NetPkt.WORLD_SNAPSHOT or pkt_kind == NetPkt.EVENT_STRUCK) and data is PackedByteArray) else var_to_bytes(data)
 	var buf := StreamPeerBuffer.new()
 	buf.put_u8(route_mode)
 	buf.put_u32(local_peer_id)
@@ -604,6 +613,96 @@ static func unpack_world_snapshot(raw: PackedByteArray) -> Dictionary:
 	return res
 
 
+static func pack_event_struck(data: Dictionary) -> PackedByteArray:
+	# Compact ~68B binary packet (vs ~280B var_to_bytes Dictionary):
+	# [u8 magic=0xE4][u8 pid][vec3 cpos][vec3 vel][f32 drag][u8 flags][u16 s_seq]
+	# [f32 cax][f32 pbt][f32 pbd][f32 zft][f32 gbt][f32 gbm]
+	# [u8 kind_len][kind utf8][u8 sk_len][sk utf8][u8 tag_len][tag utf8]
+	var b := StreamPeerBuffer.new()
+	b.put_u8(0xE4)
+	b.put_u8(clampi(int(data.get("pid", 0)), 0, 255))
+	var cp: Vector3 = data["cpos"]
+	var vl: Vector3 = data["vel"]
+	b.put_float(cp.x); b.put_float(cp.y); b.put_float(cp.z)
+	b.put_float(vl.x); b.put_float(vl.y); b.put_float(vl.z)
+	b.put_float(float(data.get("drag", 1.0)))
+	var fl: int = (
+		(1 if bool(data.get("js", false)) else 0)
+		| (2 if bool(data.get("bh", false)) else 0)
+		| (4 if bool(data.get("perf", false)) else 0)
+		| (8 if bool(data.get("ctr", false)) else 0)
+		| (16 if bool(data.get("is_srv", false)) else 0)
+	)
+	b.put_u8(fl)
+	b.put_u16(clampi(int(data.get("s_seq", 0)), 0, 65535))
+	b.put_float(float(data.get("cax", 0.0)))
+	b.put_float(float(data.get("pbt", -1.0)))
+	b.put_float(float(data.get("pbd", 1.0)))
+	b.put_float(float(data.get("zft", -1.0)))
+	b.put_float(float(data.get("gbt", -1.0)))
+	b.put_float(float(data.get("gbm", 1.0)))
+	for s_key: String in ["kind", "sk", "tag"]:
+		var utf := str(data.get(s_key, "")).to_utf8_buffer()
+		var n := mini(utf.size(), 255)
+		b.put_u8(n)
+		if n > 0:
+			b.put_data(utf.slice(0, n))
+	return b.data_array
+
+
+static func unpack_event_struck(raw: PackedByteArray) -> Dictionary:
+	if raw.size() < 60 or raw[0] != 0xE4:
+		var legacy: Variant = bytes_to_var(raw)
+		return legacy as Dictionary if legacy is Dictionary else {}
+	var b := StreamPeerBuffer.new()
+	b.data_array = raw
+	b.get_u8() # magic
+	var pid := int(b.get_u8())
+	var cp := Vector3(b.get_float(), b.get_float(), b.get_float())
+	var vl := Vector3(b.get_float(), b.get_float(), b.get_float())
+	var drag := b.get_float()
+	var fl := int(b.get_u8())
+	var s_seq := int(b.get_u16())
+	var cax := b.get_float()
+	var pbt := b.get_float()
+	var pbd := b.get_float()
+	var zft := b.get_float()
+	var gbt := b.get_float()
+	var gbm := b.get_float()
+	var strs: Array[String] = ["clear", "", ""]
+	for i: int in range(3):
+		if b.get_available_bytes() < 1:
+			break
+		var n := int(b.get_u8())
+		if n > 0 and b.get_available_bytes() >= n:
+			var res := b.get_data(n)
+			if res[0] == OK:
+				strs[i] = (res[1] as PackedByteArray).get_string_from_utf8()
+		elif n == 0:
+			strs[i] = ""
+	return {
+		"pid": pid,
+		"cpos": cp,
+		"vel": vl,
+		"kind": strs[0],
+		"drag": drag,
+		"js": (fl & 1) != 0,
+		"bh": (fl & 2) != 0,
+		"sk": strs[1],
+		"cax": cax,
+		"pbt": pbt,
+		"pbd": pbd,
+		"perf": (fl & 4) != 0,
+		"tag": strs[2],
+		"zft": zft,
+		"gbt": gbt,
+		"gbm": gbm,
+		"ctr": (fl & 8) != 0,
+		"is_srv": (fl & 16) != 0,
+		"s_seq": s_seq,
+	}
+
+
 func refresh_cloud_identity() -> void:
 	if is_cloud_connected():
 		_send_ws_hello()
@@ -611,7 +710,7 @@ func refresh_cloud_identity() -> void:
 
 func _send_ws_hello() -> void:
 	var tok := BackendClient.access_token if BackendClient != null else ""
-	_ws_send_json({
+	var msg := {
 		"t": "hello",
 		"token": tok,
 		"name": str(ProfileStore.data.get("display_name", "YunaPlayer")),
@@ -619,10 +718,54 @@ func _send_ws_hello() -> void:
 		"racket_id": ProfileStore.get_equipped_racket_id(),
 		"mmr": int(ProfileStore.data.get("mmr", 1000)),
 		"platform": PlatformProfile.profile_name(),
-	})
+	}
+	if _ws_match_reconnecting and _ws_match_saved_room != "" and _ws_reconnect_token != "":
+		msg["reconnect_room"] = _ws_match_saved_room
+		msg["reconnect_token"] = _ws_reconnect_token
+	_ws_send_json(msg)
 
 
 func _poll_cloud_ws(delta: float) -> void:
+	if _ws_match_reconnecting:
+		_ws_match_grace_left = maxf(0.0, _ws_match_grace_left - delta)
+		if _ws_match_grace_left <= 0.0:
+			_ws_match_reconnecting = false
+			_ws_match_last_grace_sec = -1
+			_ws_match_saved_room = ""
+			_ws_connect_elapsed = 0.0
+			if _ws != null:
+				_ws.close()
+				_ws = null
+			_ws_connected = false
+			is_online_active = false
+			is_in_online_match = false
+			cloud_room_code = ""
+			cloud_host_peer_id = 0
+			roster.clear()
+			room_spectators.clear()
+			local_reconnecting_changed.emit(false, 0)
+			peer_disconnected_notice.emit("Máy chủ Online")
+			transport = Transport.NONE
+			return
+		var cur_sec := int(ceil(_ws_match_grace_left))
+		if cur_sec != _ws_match_last_grace_sec:
+			_ws_match_last_grace_sec = cur_sec
+			local_reconnecting_changed.emit(true, cur_sec)
+		if _ws == null:
+			_ws_match_retry_cd -= delta
+			if _ws_match_retry_cd <= 0.0:
+				_ws_match_retry_cd = 1.25
+				_ws_connect_elapsed = 0.0
+				_ws = WebSocketPeer.new()
+				_ws.outbound_buffer_size = 524288
+				_ws.inbound_buffer_size = 524288
+				if _ws.connect_to_url(_ws_url) != OK:
+					_ws = null
+				else:
+					_ws_connected = false
+					_ws_hello_sent = false
+			return
+
 	if _ws == null:
 		if _ws_want_reconnect and _ws_reconnect_timer > 0.0:
 			_ws_reconnect_timer -= delta
@@ -634,9 +777,12 @@ func _poll_cloud_ws(delta: float) -> void:
 
 	if st == WebSocketPeer.STATE_CONNECTING:
 		_ws_connect_elapsed += delta
-		if _ws_connect_elapsed >= 15.0:
+		if _ws_connect_elapsed >= (4.0 if _ws_match_reconnecting else 15.0):
 			_ws.close()
 			_ws = null
+			if _ws_match_reconnecting:
+				_ws_match_retry_cd = 0.6
+				return
 			if not _ws_failover_queue.is_empty():
 				_start_ws_attempt(_ws_failover_queue.pop_front())
 				return
@@ -651,15 +797,17 @@ func _poll_cloud_ws(delta: float) -> void:
 		if not _ws_connected:
 			_ws_connected = true
 			_ws_hello_sent = true
+			_ws_connect_elapsed = 0.0
 			_ws_failover_queue.clear()
-			if _ws_save_pref and _ws_url != "":
+			if _ws_save_pref and _ws_url != "" and not _ws_match_reconnecting:
 				UserSettings.online_relay_url = _ws_url
 				UserSettings.api_base_url = derive_http_base(_ws_url)
 				UserSettings.save_settings()
 			connected_url_changed.emit(_ws_url)
 			_send_ws_hello()
-			cloud_status_changed.emit(true, cloud_online_count, "Đã kết nối Cloud Online!")
-			connection_state_changed.emit("connected", "Đã kết nối máy chủ Toàn Cầu — Sẵn sàng ghép trận!")
+			if not _ws_match_reconnecting:
+				cloud_status_changed.emit(true, cloud_online_count, "Đã kết nối Cloud Online!")
+				connection_state_changed.emit("connected", "Đã kết nối máy chủ Toàn Cầu — Sẵn sàng ghép trận!")
 
 		# Drain all packets in this frame, coalescing multiple queued WORLD_SNAPSHOT frames into ONLY the newest one!
 		_ws_pending_snapshot = {}
@@ -685,6 +833,19 @@ func _poll_cloud_ws(delta: float) -> void:
 		var was_in_match := is_in_online_match
 		_ws = null
 		_ws_connected = false
+		if _ws_match_reconnecting:
+			_ws_match_retry_cd = 1.0
+			return
+		# Mid-match drop with valid reconnect token -> enter 15s seamless Reconnect Grace instead of instant forfeit!
+		if was_connected and was_in_match and not is_spectator and cloud_room_code != "" and _ws_reconnect_token != "":
+			_ws_match_reconnecting = true
+			_ws_match_saved_room = cloud_room_code
+			_ws_match_grace_left = 15.0
+			_ws_match_last_grace_sec = 15
+			_ws_match_retry_cd = 0.8
+			_ws_connect_elapsed = 0.0
+			local_reconnecting_changed.emit(true, 15)
+			return
 		if not was_connected and not _ws_failover_queue.is_empty():
 			_start_ws_attempt(_ws_failover_queue.pop_front())
 			return
@@ -740,11 +901,53 @@ func _handle_ws_text(text: String) -> void:
 
 	match t:
 		"welcome":
-			local_peer_id = int(d.get("peer_id", 100))
+			if not _ws_match_reconnecting:
+				local_peer_id = int(d.get("peer_id", 100))
+				if str(d.get("reconnect_token", "")) != "":
+					_ws_reconnect_token = str(d.get("reconnect_token", ""))
 			cloud_online_count = int(d.get("online_count", 1))
 			cloud_public_rooms = d.get("rooms", []) as Array
-			cloud_status_changed.emit(true, cloud_online_count, "ONLINE · %d đấu thủ trực tuyến" % cloud_online_count)
-			cloud_rooms_updated.emit(cloud_public_rooms, cloud_online_count)
+			if not _ws_match_reconnecting:
+				cloud_status_changed.emit(true, cloud_online_count, "ONLINE · %d đấu thủ trực tuyến" % cloud_online_count)
+				cloud_rooms_updated.emit(cloud_public_rooms, cloud_online_count)
+
+		"reconnected":
+			local_peer_id = int(d.get("peer_id", local_peer_id))
+			if str(d.get("reconnect_token", "")) != "":
+				_ws_reconnect_token = str(d.get("reconnect_token", ""))
+			cloud_room_code = str(d.get("room_code", _ws_match_saved_room))
+			cloud_host_peer_id = int(d.get("host_peer_id", cloud_host_peer_id))
+			if d.has("roster") and d["roster"] is Dictionary:
+				roster = _parse_cloud_roster(d["roster"] as Dictionary)
+			if roster.has(local_peer_id):
+				var me_r := roster[local_peer_id] as Dictionary
+				local_team = int(me_r.get("team", local_team))
+				local_role = int(me_r.get("role", local_role))
+			_ws_match_reconnecting = false
+			_ws_match_last_grace_sec = -1
+			_ws_match_saved_room = ""
+			_ws_connect_elapsed = 0.0
+			_last_rx_snap_tick = -1
+			local_reconnecting_changed.emit(false, 0)
+			peer_reconnected_notice.emit("Bạn")
+
+		"reconnect_failed":
+			if _ws_match_reconnecting:
+				_ws_match_reconnecting = false
+				_ws_match_last_grace_sec = -1
+				_ws_match_saved_room = ""
+				_ws_connect_elapsed = 0.0
+				is_in_online_match = false
+				cloud_room_code = ""
+				roster.clear()
+				local_reconnecting_changed.emit(false, 0)
+				peer_disconnected_notice.emit("Máy chủ Online")
+
+		"peer_reconnecting":
+			peer_reconnecting_notice.emit(str(d.get("name", "Đối thủ")), int(d.get("grace_sec", 15)))
+
+		"peer_reconnected":
+			peer_reconnected_notice.emit(str(d.get("name", "Đối thủ")))
 
 		"rooms_list":
 			cloud_online_count = int(d.get("online_count", 1))
@@ -902,6 +1105,13 @@ func _handle_ws_binary(raw: PackedByteArray) -> void:
 					_last_rx_snap_tick = st_tick
 					_ws_pending_snapshot = snap
 		return
+	if pkt_kind == NetPkt.EVENT_STRUCK:
+		if is_client():
+			var struck := unpack_event_struck(payload_bytes)
+			if not struck.is_empty():
+				_ws_pending_snapshot = {}
+				net_event_struck.emit(struck)
+		return
 	var data: Variant = bytes_to_var(payload_bytes)
 
 	match pkt_kind:
@@ -1057,6 +1267,11 @@ func disconnect_all(for_shutdown: bool = false) -> void:
 	_ws_hello_sent = false
 	_ws_want_reconnect = false
 	_ws_reconnect_timer = 0.0
+	_ws_connect_elapsed = 0.0
+	_ws_match_reconnecting = false
+	_ws_match_grace_left = 0.0
+	_ws_match_last_grace_sec = -1
+	_ws_match_saved_room = ""
 	_ws_failover_queue.clear()
 	cloud_room_code = ""
 	cloud_host_peer_id = 0
@@ -1537,10 +1752,11 @@ func broadcast_world_snapshot(snap: Dictionary) -> void:
 func broadcast_event_struck(data: Dictionary) -> void:
 	if not is_host() or not is_in_online_match:
 		return
+	var packed := pack_event_struck(data)
 	if transport == Transport.CLOUD_WS:
-		_ws_send_binary(1, NetPkt.EVENT_STRUCK, data)
+		_ws_send_binary(1, NetPkt.EVENT_STRUCK, packed)
 		return
-	rpc("_rpc_event_struck", data)
+	rpc("_rpc_event_struck_bin", packed)
 
 
 func broadcast_event_skill_triggered(player_id: int, skill_id: StringName, aim_world: Vector2, has_aim: bool) -> void:
@@ -1838,6 +2054,13 @@ func _rpc_world_snapshot_bin(raw: PackedByteArray) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_event_struck(data: Dictionary) -> void:
 	net_event_struck.emit(data)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_event_struck_bin(raw: PackedByteArray) -> void:
+	var data := unpack_event_struck(raw)
+	if not data.is_empty():
+		net_event_struck.emit(data)
 
 
 @rpc("authority", "call_remote", "reliable")

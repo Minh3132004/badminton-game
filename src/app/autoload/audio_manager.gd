@@ -162,6 +162,7 @@ const LAZY_SFX_PATHS: Dictionary = {
 var _streams: Dictionary = {}
 var _voices: Dictionary = {}
 var _voice_paths: Dictionary = {}
+var _threaded_audio_req: Dictionary = {}
 var _pool: Array[AudioStreamPlayer] = []
 var _skill_player_a: AudioStreamPlayer
 var _skill_player_b: AudioStreamPlayer
@@ -345,10 +346,33 @@ func apply_volumes() -> void:
 
 	var vc_idx := AudioServer.get_bus_index(BUS_VOICE)
 	if vc_idx >= 0:
-		var v_mute := (not UserSettings.commentary_enabled) or UserSettings.voice_volume <= 0.005
+		var any_voice := UserSettings.commentary_enabled or UserSettings.umpire_voice_enabled
+		var v_mute := (not any_voice) or UserSettings.voice_volume <= 0.005
 		AudioServer.set_bus_mute(vc_idx, v_mute)
 		if not v_mute:
 			AudioServer.set_bus_volume_db(vc_idx, linear_to_db(UserSettings.voice_volume))
+
+
+func _req_threaded_audio(path: String) -> void:
+	if path == "" or _threaded_audio_req.has(path) or DisplayServer.get_name() == "headless":
+		return
+	if ResourceLoader.exists(path):
+		_threaded_audio_req[path] = true
+		ResourceLoader.load_threaded_request(path)
+
+
+func prewarm_hero_skills(skill_ids: Array[StringName]) -> void:
+	# Non-blocking background preload of active match Hero Ultimates + key Umpire lines (0ms gameplay hitch!)
+	for sid: StringName in skill_ids:
+		var key := StringName("skill_" + String(sid))
+		if LAZY_SFX_PATHS.has(key):
+			_req_threaded_audio(str(LAZY_SFX_PATHS[key]))
+	for common_k: StringName in [&"skill_charge", &"clutch_counter", &"crowd_win_set", &"crowd_win_match"]:
+		if LAZY_SFX_PATHS.has(common_k):
+			_req_threaded_audio(str(LAZY_SFX_PATHS[common_k]))
+	for uk: String in ["ump_love_all", "ump_service_over", "ump_out", "ump_fault_net", "ump_set_point", "ump_match_point"]:
+		if _voice_paths.has(StringName(uk)):
+			_req_threaded_audio(str(_voice_paths[StringName(uk)]))
 
 
 func _load_sfx(id: StringName, path: String) -> void:
@@ -362,7 +386,8 @@ func _get_sfx(id: StringName) -> AudioStream:
 	if LAZY_SFX_PATHS.has(id):
 		var path := str(LAZY_SFX_PATHS[id])
 		if ResourceLoader.exists(path):
-			var st := load(path) as AudioStream
+			var status := ResourceLoader.load_threaded_get_status(path)
+			var st: AudioStream = (ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else load(path)) as AudioStream
 			_streams[id] = st
 			return st
 		_streams[id] = null
@@ -375,7 +400,8 @@ func _get_voice(id: StringName) -> AudioStream:
 	if _voice_paths.has(id):
 		var path := str(_voice_paths[id])
 		if ResourceLoader.exists(path):
-			var st := load(path) as AudioStream
+			var status := ResourceLoader.load_threaded_get_status(path)
+			var st: AudioStream = (ResourceLoader.load_threaded_get(path) if status == ResourceLoader.THREAD_LOAD_LOADED else load(path)) as AudioStream
 			_voices[id] = st
 			return st
 		_voices[id] = null
@@ -383,7 +409,7 @@ func _get_voice(id: StringName) -> AudioStream:
 
 
 func play_umpire_voice(id: StringName) -> bool:
-	if not UserSettings.sfx_enabled or not UserSettings.commentary_enabled or _umpire_player == null:
+	if not UserSettings.sfx_enabled or not UserSettings.umpire_voice_enabled or _umpire_player == null:
 		return false
 	var st := _get_voice(id)
 	if st == null:

@@ -33,6 +33,8 @@ var _acc_msg_lbl: Label
 var _mode: String = "login" # "login" | "register"
 var _custom_hint: String = ""
 var _busy: bool = false
+var _kb_margin: MarginContainer
+var _last_kb_h: int = -1
 
 
 func _ready() -> void:
@@ -41,6 +43,21 @@ func _ready() -> void:
 	visible = false
 	_build_ui()
 	_refresh_view()
+
+
+func _process(_delta: float) -> void:
+	# Push Auth modal cleanly above Mobile Virtual Keyboard (zero Desktop PC impact since kb_h == 0!)
+	if not visible or not PlatformProfile.is_mobile() or _kb_margin == null or DisplayServer.get_name() == "headless":
+		return
+	var kb_px := DisplayServer.virtual_keyboard_get_height()
+	if kb_px == _last_kb_h:
+		return
+	_last_kb_h = kb_px
+	var vp := get_viewport()
+	var win_h := maxf(1.0, float(DisplayServer.window_get_size().y))
+	var vp_h := vp.get_visible_rect().size.y if vp != null else 720.0
+	var kb_logical := int(clampf(float(kb_px) * (vp_h / win_h), 0.0, vp_h * 0.62))
+	_kb_margin.add_theme_constant_override("margin_bottom", kb_logical + 12)
 
 
 func open_modal(initial_tab: String = "login", custom_hint: String = "") -> void:
@@ -71,13 +88,14 @@ func _ps() -> Node:
 
 
 func _make_input(placeholder: String, is_secret: bool = false, max_len: int = 32) -> LineEdit:
+	var is_mob := PlatformProfile.is_mobile()
 	var le := LineEdit.new()
 	le.placeholder_text = placeholder
 	le.secret = is_secret
 	le.max_length = max_len
-	le.custom_minimum_size = Vector2(0.0, 40.0)
+	le.custom_minimum_size = Vector2(0.0, 46.0 if is_mob else 40.0)
 	le.add_theme_font_override("font", UIPalette.FONT_BOLD)
-	le.add_theme_font_size_override("font_size", 14)
+	le.add_theme_font_size_override("font_size", 15 if is_mob else 14)
 	le.add_theme_color_override("font_color", UIPalette.TEXT_PRIMARY)
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.05, 0.09, 0.16, 0.92)
@@ -100,14 +118,39 @@ func _build_ui() -> void:
 	dim.color = Color(0.02, 0.05, 0.11, 0.72)
 	add_child(dim)
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
+	var is_mob := PlatformProfile.is_mobile()
+	_kb_margin = MarginContainer.new()
+	_kb_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_kb_margin.add_theme_constant_override("margin_left", 16 if is_mob else 0)
+	_kb_margin.add_theme_constant_override("margin_right", 16 if is_mob else 0)
+	_kb_margin.add_theme_constant_override("margin_top", 12 if is_mob else 0)
+	_kb_margin.add_theme_constant_override("margin_bottom", 12 if is_mob else 0)
+	add_child(_kb_margin)
+
+	var scroll_host: Control = _kb_margin
+	if is_mob:
+		var sc := ScrollContainer.new()
+		sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		UIPalette.configure_touch_scroll(sc)
+		_kb_margin.add_child(sc)
+		var sc_wrap := CenterContainer.new()
+		sc_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sc.add_child(sc_wrap)
+		scroll_host = sc_wrap
+	else:
+		var center := CenterContainer.new()
+		center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_kb_margin.add_child(center)
+		scroll_host = center
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(430.0, 0.0)
+	card.custom_minimum_size = Vector2(450.0 if is_mob else 430.0, 0.0)
 	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.22, 0.88, 1.0, 0.62), 22))
-	center.add_child(card)
+	UIPalette.make_scroll_card_pass(card)
+	scroll_host.add_child(card)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 24)

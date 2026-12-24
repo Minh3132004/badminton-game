@@ -1,408 +1,112 @@
 class_name HeroSkillDB
 extends RefCounted
 
-# Complete 10-Hero Roster & 10 DISTINCT Playable Ultimate Archetypes!
-# NOT just 10 reskinned smashes — includes Transformation Buff, Global Teleport Save,
-# Triple Shadow Decoy Shuttles, Spatial Black-Hole Portal Warp, Frozen Court Terrain,
-# Time-Slow Petal Domain, Spinning 3D Wind Tornado, Energy Vampire Acid Pool,
-# Miracle Ground-Rescue Phoenix Wings, and Molten Lava Crater!
+# Dynamic 10-Hero Roster & Quick Emotes — Hydrated from Database via /v1/bootstrap
+# Initial seed loaded from res://data/game_bootstrap_seed.json (single source of truth for offline/headless bootstrap).
 
-const HERO_ORDER: Array[String] = [
-	"blaze_red",
-	"striker_blue",
-	"phantom_black",
-	"sakura_white",
-	"frost_yuki",
-	"volt_raiden",
-	"sakura_mei",
-	"viper_jin",
-	"nova_sora",
-	"emperor_kuro",
-]
+const SEED_PATH := "res://data/game_bootstrap_seed.json"
 
-const QUICK_EMOTES: Array[String] = [
-	"GG!",
-	"ĐỈNH CAO!",
-	"HỤT HƠI RỒI!",
-	"DỄ THÔI!",
-	"KHÔNG THỂ TIN!",
-	"HAY LẮM!",
-]
+static var HERO_ORDER: Array[String] = []
+static var QUICK_EMOTES: Array[String] = []
+static var QUICK_EMOTE_ICONS: Array[String] = []
+static var QUICK_EMOTE_DEFS: Array[Dictionary] = []
+static var SKILLS: Dictionary = {}
+static var _initialized: bool = false
 
-const QUICK_EMOTE_ICONS: Array[String] = [
-	"res://assets/textures/emotes/emote_gg.png",
-	"res://assets/textures/emotes/emote_fire.png",
-	"res://assets/textures/emotes/emote_sweat.png",
-	"res://assets/textures/emotes/emote_smug.png",
-	"res://assets/textures/emotes/emote_wow.png",
-	"res://assets/textures/emotes/emote_clap.png",
-]
 
-const SKILLS: Dictionary = {
-	"blaze_red": {
-		"hero_key": "yuna",
-		"skill_id": &"solar_meteor",
-		"archetype": &"lava_crater",
-		"archetype_tag": "HỐ NHAM THẠCH",
-		"hero_name": "Sunny Yuna",
-		"number": "#11",
-		"role_tag": "TIỀN ĐẠO LỬA",
-		"title": "SOLAR METEOR",
-		"subtitle": "Thiên Thạch Dung Nham",
-		"short_desc": "[HỐ NHAM THẠCH] Giáng thiên thạch rực lửa để lại Hố Dung Nham 5.5s đốt chậm đối thủ!",
-		"badge": "🔥 SOLAR METEOR",
-		"icon": "res://assets/textures/skills/skill_solar_meteor.png",
-		"celebration_style": &"fist_pump",
-		"portrait": "res://assets/textures/portrait_sunny_yuna.jpg",
-		"model_path": "res://assets/models/characters/athlete_yuna.glb",
-		"accessory": &"none",
-		"primary_color": Color(1.00, 0.42, 0.08, 1.0),
-		"accent_color": Color(1.00, 0.90, 0.24, 1.0),
-		"rim_color": Color(1.00, 0.62, 0.16, 1.0),
-		"cam_preset": &"meteor_soar",
-		"flight_time": 0.56,
-		"drag_scale": 0.66,
-		"curve_accel_x": 0.0,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": -1.0,
-		"gravity_boost_mult": 1.0,
-		"net_margin": 0.14,
-		"target_z_min": -6.1,
-		"target_z_max": -2.8,
-	},
-	"striker_blue": {
-		"hero_key": "kai",
-		"skill_id": &"aero_cyclone",
-		"archetype": &"tornado_vortex",
-		"archetype_tag": "TRIỆU HỒI LỐC XOÁY",
-		"hero_name": "Striker Kai",
-		"number": "#09",
-		"role_tag": "XOÁY PHONG THẦN",
-		"title": "AERO CYCLONE",
-		"subtitle": "Lốc Xoáy Bão Tố",
-		"short_desc": "[LỐC XOÁY 3D] Triệu hồi cột Lốc Xoáy 6s trên sân địch thổi lệch hướng di chuyển + cầu xoáy boomerang!",
-		"badge": "🌀 AERO CYCLONE",
-		"icon": "res://assets/textures/skills/skill_aero_cyclone.png",
-		"celebration_style": &"fist_pump",
-		"portrait": "res://assets/textures/portrait_striker_kai.jpg",
-		"model_path": "res://assets/models/characters/athlete_kai.glb",
-		"accessory": &"none",
-		"primary_color": Color(0.10, 0.78, 1.00, 1.0),
-		"accent_color": Color(0.74, 0.98, 1.00, 1.0),
-		"rim_color": Color(0.24, 0.90, 1.00, 1.0),
-		"cam_preset": &"cyclone_whip",
-		"flight_time": 0.72,
-		"drag_scale": 0.76,
-		"curve_accel_x": 14.5,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": -1.0,
-		"gravity_boost_mult": 1.0,
-		"net_margin": 0.16,
-		"target_z_min": -6.3,
-		"target_z_max": -2.6,
-	},
-	"phantom_black": {
-		"hero_key": "hana",
-		"skill_id": &"phantom_mirage",
-		"archetype": &"triple_clone",
-		"archetype_tag": "PHÂN THÂN 3 CẦU",
-		"hero_name": "Phantom Hana",
-		"number": "#04",
-		"role_tag": "SÁT THỦ ẢO ẢNH",
-		"title": "PHANTOM MIRAGE",
-		"subtitle": "Phân Thân Ảo Ảnh",
-		"short_desc": "[PHÂN THÂN 3 CẦU] Tạo 2 bóng ma + tung 3 quả cầu bay về 3 góc sân đánh lừa thị giác đối thủ!",
-		"badge": "👥 PHANTOM MIRAGE",
-		"icon": "res://assets/textures/skills/skill_phantom_mirage.png",
-		"celebration_style": &"racket_spin",
-		"portrait": "res://assets/textures/portrait_phantom_hana.jpg",
-		"model_path": "res://assets/models/characters/athlete_hana.glb",
-		"accessory": &"none",
-		"primary_color": Color(0.68, 0.24, 1.00, 1.0),
-		"accent_color": Color(0.18, 0.98, 0.78, 1.0),
-		"rim_color": Color(0.76, 0.40, 1.00, 1.0),
-		"cam_preset": &"mirage_slice",
-		"flight_time": 0.74,
-		"drag_scale": 0.78,
-		"curve_accel_x": 0.0,
-		"phantom_brake_time": 0.28,
-		"phantom_brake_drag": 3.8,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": -1.0,
-		"gravity_boost_mult": 1.0,
-		"net_margin": 0.14,
-		"target_z_min": -2.4,
-		"target_z_max": -1.15,
-	},
-	"sakura_white": {
-		"hero_key": "ren",
-		"skill_id": &"dragon_thunder",
-		"archetype": &"dragon_overdrive",
-		"archetype_tag": "BIẾN HÌNH SIÊU CẤP",
-		"hero_name": "Iron Ren",
-		"number": "#05",
-		"role_tag": "CHIẾN THẦN BIẾN HÌNH",
-		"title": "DRAGON OVERDRIVE",
-		"subtitle": "Long Thần Giác Tỉnh",
-		"short_desc": "[BIẾN HÌNH BẤT KỲ LÚC NÀO] Hóa Long Thần 8.5s: +30% tốc độ, +22% sức bật, Dash hồi 2x, mọi cú đánh sấm sét!",
-		"badge": "⚡ DRAGON OVERDRIVE",
-		"icon": "res://assets/textures/skills/skill_dragon_thunder.png",
-		"celebration_style": &"twin_cheer",
-		"portrait": "res://assets/textures/portrait_iron_ren.jpg",
-		"model_path": "res://assets/models/characters/athlete_ren.glb",
-		"accessory": &"none",
-		"primary_color": Color(1.00, 0.78, 0.16, 1.0),
-		"accent_color": Color(1.00, 0.98, 0.84, 1.0),
-		"rim_color": Color(1.00, 0.86, 0.34, 1.0),
-		"cam_preset": &"thunder_drive",
-		"flight_time": 0.54,
-		"drag_scale": 0.62,
-		"curve_accel_x": 0.0,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": -1.0,
-		"gravity_boost_mult": 1.0,
-		"net_margin": 0.14,
-		"target_z_min": -6.7,
-		"target_z_max": -4.0,
-	},
-	"frost_yuki": {
-		"hero_key": "yuki",
-		"skill_id": &"glacier_freeze",
-		"archetype": &"glacier_domain",
-		"archetype_tag": "ĐÓNG BĂNG TOÀN SÂN",
-		"hero_name": "Frost Yuki",
-		"number": "#07",
-		"role_tag": "BĂNG NỮ KIỂM SOÁT",
-		"title": "GLACIER DOMAIN",
-		"subtitle": "Lãnh Địa Băng Phong",
-		"short_desc": "[ĐÓNG BĂNG SÂN] Phủ băng pha lê toàn sân địch 6s, làm chậm -30% & KHÓA cứng nút Lướt (Dash) của địch!",
-		"badge": "❄ GLACIER DOMAIN",
-		"icon": "res://assets/textures/skills/skill_glacier_freeze.png",
-		"celebration_style": &"cool_bow",
-		"portrait": "res://assets/textures/portrait_frost_yuki.jpg",
-		"model_path": "res://assets/models/characters/athlete_yuna.glb",
-		"hair_color": Color(0.56, 0.88, 1.00),
-		"hair_accent_color": Color(0.92, 0.99, 1.00),
-		"shorts_color": Color(0.14, 0.42, 0.68),
-		"shoe_color": Color(0.84, 0.96, 1.00),
-		"accessory": &"ice_tiara",
-		"primary_color": Color(0.32, 0.88, 1.00, 1.0),
-		"accent_color": Color(0.92, 0.99, 1.00, 1.0),
-		"rim_color": Color(0.52, 0.94, 1.00, 1.0),
-		"cam_preset": &"glacier_spiral",
-		"flight_time": 0.64,
-		"drag_scale": 0.72,
-		"curve_accel_x": 8.5,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": -1.0,
-		"gravity_boost_mult": 1.0,
-		"net_margin": 0.14,
-		"target_z_min": -4.6,
-		"target_z_max": -1.9,
-	},
-	"volt_raiden": {
-		"hero_key": "raiden",
-		"skill_id": &"plasma_zigzag",
-		"archetype": &"thunder_blink",
-		"archetype_tag": "DỊCH CHUYỂN TỨC THỜI",
-		"hero_name": "Volt Raiden",
-		"number": "#19",
-		"role_tag": "THUẤN THÂN LÔI ẢNH",
-		"title": "THUNDER BLINK",
-		"subtitle": "Thuấn Thân Lôi Ảnh",
-		"short_desc": "[DỊCH CHUYỂN TOÀN SÂN] Biến hình thành tia sét TỐC BIẾN tới thẳng quả cầu từ xa tới 9.5m để cứu cầu không tưởng & phản đòn Zigzag!",
-		"badge": "⚡ THUNDER BLINK",
-		"icon": "res://assets/textures/skills/skill_plasma_zigzag.png",
-		"celebration_style": &"fist_pump",
-		"portrait": "res://assets/textures/portrait_volt_raiden.jpg",
-		"model_path": "res://assets/models/characters/athlete_kai.glb",
-		"hair_color": Color(0.16, 0.24, 0.56),
-		"hair_accent_color": Color(1.00, 0.88, 0.18),
-		"shorts_color": Color(0.10, 0.16, 0.36),
-		"shoe_color": Color(1.00, 0.86, 0.18),
-		"accessory": &"cyber_visor",
-		"primary_color": Color(1.00, 0.86, 0.14, 1.0),
-		"accent_color": Color(0.24, 0.94, 1.00, 1.0),
-		"rim_color": Color(1.00, 0.92, 0.32, 1.0),
-		"cam_preset": &"plasma_snap",
-		"flight_time": 0.78,
-		"drag_scale": 0.76,
-		"curve_accel_x": 15.0,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": 0.30,
-		"gravity_boost_time": -1.0,
-		"gravity_boost_mult": 1.0,
-		"net_margin": 0.18,
-		"target_z_min": -6.1,
-		"target_z_max": -2.8,
-	},
-	"sakura_mei": {
-		"hero_key": "mei",
-		"skill_id": &"sakura_tempest",
-		"archetype": &"chrono_blossom",
-		"archetype_tag": "MIỀN CHẬM THỜI GIAN",
-		"hero_name": "Sakura Mei",
-		"number": "#23",
-		"role_tag": "THỜI KHÔNG ANH ĐÀO",
-		"title": "CHRONO BLOSSOM",
-		"subtitle": "Anh Đào Ngưng Đọng",
-		"short_desc": "[LÀM CHẬM THỜI GIAN] Mở vòm cánh hoa 4.5s khiến đối thủ rơi vào trạng thái chậm -40% còn Mei tăng tốc +12%!",
-		"badge": "🌸 CHRONO BLOSSOM",
-		"icon": "res://assets/textures/skills/skill_sakura_tempest.png",
-		"celebration_style": &"racket_spin",
-		"portrait": "res://assets/textures/portrait_sakura_mei.jpg",
-		"model_path": "res://assets/models/characters/athlete_hana.glb",
-		"hair_color": Color(1.00, 0.64, 0.80),
-		"hair_accent_color": Color(1.00, 0.92, 0.96),
-		"shorts_color": Color(0.84, 0.32, 0.56),
-		"shoe_color": Color(1.00, 0.84, 0.90),
-		"accessory": &"sakura_ribbon",
-		"primary_color": Color(1.00, 0.42, 0.70, 1.0),
-		"accent_color": Color(1.00, 0.90, 0.96, 1.0),
-		"rim_color": Color(1.00, 0.62, 0.82, 1.0),
-		"cam_preset": &"sakura_crane",
-		"flight_time": 0.96,
-		"drag_scale": 0.84,
-		"curve_accel_x": 7.5,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": 0.50,
-		"gravity_boost_mult": 1.80,
-		"net_margin": 0.65,
-		"target_z_min": -6.7,
-		"target_z_max": -4.9,
-	},
-	"viper_jin": {
-		"hero_key": "jin",
-		"skill_id": &"venom_cobra",
-		"archetype": &"venom_vampire",
-		"archetype_tag": "HÚT NỘI NĂNG + VŨNG ĐỘC",
-		"hero_name": "Viper Jin",
-		"number": "#08",
-		"role_tag": "ĐỘC XÀ HÚT NĂNG LƯỢNG",
-		"title": "VENOM COBRA",
-		"subtitle": "Độc Xà Phệ Năng",
-		"short_desc": "[HÚT NỘI NĂNG] Đánh lướt lưới siêu thấp, HÚT thẳng 25% thanh Tuyệt Kỹ địch về mình + tạo Vũng Độc 6.5s!",
-		"badge": "🐍 VENOM COBRA",
-		"icon": "res://assets/textures/skills/skill_venom_cobra.png",
-		"celebration_style": &"racket_spin",
-		"portrait": "res://assets/textures/portrait_viper_jin.jpg",
-		"model_path": "res://assets/models/characters/athlete_ren.glb",
-		"hair_color": Color(0.10, 0.24, 0.18),
-		"hair_accent_color": Color(0.18, 0.98, 0.52),
-		"shorts_color": Color(0.08, 0.14, 0.12),
-		"shoe_color": Color(0.18, 0.96, 0.54),
-		"accessory": &"viper_headband",
-		"primary_color": Color(0.14, 0.96, 0.48, 1.0),
-		"accent_color": Color(0.84, 1.00, 0.32, 1.0),
-		"rim_color": Color(0.24, 1.00, 0.62, 1.0),
-		"cam_preset": &"viper_tunnel",
-		"flight_time": 0.54,
-		"drag_scale": 0.64,
-		"curve_accel_x": 0.0,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": -1.0,
-		"gravity_boost_mult": 1.0,
-		"net_margin": 0.09,
-		"target_z_min": -6.5,
-		"target_z_max": -3.4,
-	},
-	"nova_sora": {
-		"hero_key": "sora",
-		"skill_id": &"gravity_nova",
-		"archetype": &"gravity_portal",
-		"archetype_tag": "CỔNG HỐ ĐEN DỊCH CHUYỂN",
-		"hero_name": "Nova Sora",
-		"number": "#99",
-		"role_tag": "PHÁP SƯ KHÔNG GIAN",
-		"title": "GRAVITY PORTAL",
-		"subtitle": "Hố Đen Xuyên Không",
-		"short_desc": "[CỔNG KHÔNG GIAN] Cầu chui vào Hố Đen trên lưới, BIẾN MẤT rồi dịch chuyển sang cổng thứ 2 rơi thẳng đứng bất ngờ!",
-		"badge": "🌌 GRAVITY PORTAL",
-		"icon": "res://assets/textures/skills/skill_gravity_nova.png",
-		"celebration_style": &"cool_bow",
-		"portrait": "res://assets/textures/portrait_nova_sora.jpg",
-		"model_path": "res://assets/models/characters/athlete_yuna.glb",
-		"hair_color": Color(0.68, 0.56, 0.98),
-		"hair_accent_color": Color(1.00, 0.84, 0.34),
-		"shorts_color": Color(0.22, 0.14, 0.46),
-		"shoe_color": Color(0.84, 0.72, 1.00),
-		"accessory": &"cosmic_halo",
-		"primary_color": Color(0.56, 0.32, 1.00, 1.0),
-		"accent_color": Color(1.00, 0.84, 0.34, 1.0),
-		"rim_color": Color(0.72, 0.50, 1.00, 1.0),
-		"cam_preset": &"nova_orbit",
-		"flight_time": 0.84,
-		"drag_scale": 0.74,
-		"curve_accel_x": 0.0,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": 0.38,
-		"gravity_boost_mult": 1.95,
-		"net_margin": 0.38,
-		"target_z_min": -5.9,
-		"target_z_max": -2.7,
-	},
-	"emperor_kuro": {
-		"hero_key": "kuro",
-		"skill_id": &"imperial_phoenix",
-		"archetype": &"phoenix_rebirth",
-		"archetype_tag": "CỨU CẦU PHƯỢNG HOÀNG",
-		"hero_name": "Emperor Kuro",
-		"number": "#01",
-		"role_tag": "HOÀNG ĐẾ NIẾT BÀN",
-		"title": "PHOENIX REBIRTH",
-		"subtitle": "Phượng Hoàng Niết Bàn",
-		"short_desc": "[CỨU CẦU THẦN KỲ] Bung cánh Phượng Hoàng 3D CỨU cầu ngay sát mặt đất (chỉ 12cm!), hồi Dash & phản công cầu lửa!",
-		"badge": "👑 PHOENIX REBIRTH",
-		"icon": "res://assets/textures/skills/skill_imperial_phoenix.png",
-		"celebration_style": &"cool_bow",
-		"portrait": "res://assets/textures/portrait_emperor_kuro.jpg",
-		"model_path": "res://assets/models/characters/athlete_ren.glb",
-		"hair_color": Color(0.24, 0.08, 0.12),
-		"hair_accent_color": Color(1.00, 0.80, 0.18),
-		"shorts_color": Color(0.14, 0.10, 0.16),
-		"shoe_color": Color(1.00, 0.76, 0.16),
-		"accessory": &"phoenix_crown",
-		"primary_color": Color(1.00, 0.24, 0.16, 1.0),
-		"accent_color": Color(1.00, 0.86, 0.22, 1.0),
-		"rim_color": Color(1.00, 0.74, 0.20, 1.0),
-		"cam_preset": &"phoenix_crown",
-		"flight_time": 0.56,
-		"drag_scale": 0.66,
-		"curve_accel_x": 9.0,
-		"phantom_brake_time": -1.0,
-		"phantom_brake_drag": 1.0,
-		"zigzag_flip_time": -1.0,
-		"gravity_boost_time": -1.0,
-		"gravity_boost_mult": 1.0,
-		"net_margin": 0.15,
-		"target_z_min": -6.6,
-		"target_z_max": -3.0,
-	},
-}
+static func _static_init() -> void:
+	_ensure_initialized()
+
+
+static func _ensure_initialized() -> void:
+	if _initialized and not SKILLS.is_empty():
+		return
+	var f := FileAccess.open(SEED_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if parsed is Dictionary:
+		var d := parsed as Dictionary
+		apply_bootstrap(
+			d.get("hero_skills", []) as Array if d.get("hero_skills") is Array else [],
+			d.get("quick_emotes", []) as Array if d.get("quick_emotes") is Array else []
+		)
+
+
+static func _parse_color(v: Variant, fallback: Color = Color.WHITE) -> Color:
+	if v is Color:
+		return v as Color
+	var s := str(v).strip_edges()
+	if s != "":
+		return Color.from_string(s, fallback)
+	return fallback
+
+
+static func _normalize_skill(raw: Dictionary) -> Dictionary:
+	var out := raw.duplicate(true)
+	for sn_key: String in ["skill_id", "archetype", "celebration_style", "accessory", "cam_preset"]:
+		if out.has(sn_key):
+			out[sn_key] = StringName(str(out[sn_key]))
+	for col_key: String in ["primary_color", "accent_color", "rim_color", "hair_color", "hair_accent_color", "shorts_color", "shoe_color"]:
+		if out.has(col_key):
+			out[col_key] = _parse_color(out[col_key], Color.WHITE)
+	for flt_key: String in [
+		"flight_time", "drag_scale", "curve_accel_x", "phantom_brake_time",
+		"phantom_brake_drag", "zigzag_flip_time", "gravity_boost_time",
+		"gravity_boost_mult", "net_margin", "target_z_min", "target_z_max",
+	]:
+		if out.has(flt_key):
+			out[flt_key] = float(out[flt_key])
+	return out
+
+
+static func apply_bootstrap(hero_skills_arr: Array, quick_emotes_arr: Array) -> void:
+	if not hero_skills_arr.is_empty():
+		HERO_ORDER.clear()
+		SKILLS.clear()
+		for entry_v in hero_skills_arr:
+			if entry_v is Dictionary:
+				var raw := entry_v as Dictionary
+				var oid := str(raw.get("outfit_id", "")).strip_edges()
+				if oid == "":
+					continue
+				HERO_ORDER.append(oid)
+				SKILLS[oid] = _normalize_skill(raw)
+
+	if not quick_emotes_arr.is_empty():
+		QUICK_EMOTES.clear()
+		QUICK_EMOTE_ICONS.clear()
+		QUICK_EMOTE_DEFS.clear()
+		for idx: int in range(quick_emotes_arr.size()):
+			var ev: Variant = quick_emotes_arr[idx]
+			if ev is Dictionary:
+				var ed := ev as Dictionary
+				var txt := str(ed.get("text", ""))
+				var ic := str(ed.get("icon", ""))
+				var tip := str(ed.get("tip", "%s [F%d]" % [txt, idx + 1]))
+				QUICK_EMOTES.append(txt)
+				QUICK_EMOTE_ICONS.append(ic)
+				QUICK_EMOTE_DEFS.append({"id": int(ed.get("id", idx)), "text": txt, "icon": ic, "tip": tip})
+
+	_initialized = true
 
 
 static func get_skill_for_outfit(outfit_id: String) -> Dictionary:
-	return SKILLS.get(outfit_id, SKILLS["blaze_red"])
+	_ensure_initialized()
+	if SKILLS.has(outfit_id):
+		return SKILLS[outfit_id]
+	if SKILLS.has("blaze_red"):
+		return SKILLS["blaze_red"]
+	if not SKILLS.is_empty():
+		return SKILLS.values()[0]
+	return {}
 
 
 static func get_skill_by_id(skill_id: StringName) -> Dictionary:
+	_ensure_initialized()
 	for k: String in SKILLS.keys():
 		var s: Dictionary = SKILLS[k]
-		if s["skill_id"] == skill_id:
+		if s.get("skill_id", &"") == skill_id:
 			return s
-	return SKILLS["blaze_red"]
+	return get_skill_for_outfit("blaze_red")

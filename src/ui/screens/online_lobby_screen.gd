@@ -9,6 +9,8 @@ extends Control
 # - Tab 2: DIRECT LAN / IP (ENet UDP 60Hz + LAN Auto-Discovery for local Wi-Fi without Internet)
 
 var _backdrop: MenuBackdrop3D
+var _sub_vp: SubViewport
+var _root_margin: MarginContainer
 var _status_lbl: Label
 var _ping_lbl: Label
 var _auth_btn: Button
@@ -18,6 +20,22 @@ var _nav_bar: HBoxContainer
 var _tab_cloud_btn: Button
 var _tab_lan_btn: Button
 var _active_tab: String = "cloud"
+
+# Mobile-only spacious sub-tabs (so Casual & Room panels get 100% width instead of cramped 2-column split!)
+var _mob_casual_tabs: HBoxContainer
+var _mob_casual_play_btn: Button
+var _mob_casual_rooms_btn: Button
+var _mob_casual_tab: String = "play"
+var _casual_left_card: PanelContainer
+var _casual_right_card: PanelContainer
+var _mob_room_tabs: HBoxContainer
+var _mob_room_roster_btn: Button
+var _mob_room_chat_btn: Button
+var _mob_room_tab: String = "roster"
+var _mob_chat_unread: int = 0
+var _room_left_card: PanelContainer
+var _room_chat_card: PanelContainer
+var _last_kb_h: int = -1
 
 var _cloud_view: VBoxContainer
 var _lan_view: HBoxContainer
@@ -77,6 +95,8 @@ var _lan_list_box: VBoxContainer
 var _room_title_lbl: Label
 var _room_code_lbl: Label
 var _copy_code_btn: Button
+var _copy_link_btn: Button
+var _pending_invite_code: String = ""
 var _room_mode_btn: Button
 var _room_court_btn: Button
 var _room_pts_btn: Button
@@ -120,6 +140,8 @@ func _ready() -> void:
 	_connect_signals()
 	if not PlatformProfile.is_web():
 		OnlineManager.start_lan_scan()
+	else:
+		_pending_invite_code = str(JavaScriptBridge.eval("window.__bpGetRoomQuery ? window.__bpGetRoomQuery() : ''")).strip_edges().to_upper()
 
 	# If returning from an online match, keep existing room open; otherwise auto-connect to Global Cloud Server!
 	if OnlineManager.is_in_room():
@@ -129,15 +151,40 @@ func _ready() -> void:
 	else:
 		OnlineManager.cloud_refresh_rooms()
 		_refresh_view_mode()
+		_try_consume_invite_code()
 
 	_refresh_hero_preview()
 	_refresh_lan_list(OnlineManager.discovered_lan_rooms.values())
 	_refresh_cloud_rooms(OnlineManager.cloud_public_rooms, OnlineManager.cloud_online_count)
+	if PlatformProfile.is_mobile():
+		var vp := get_viewport()
+		if vp != null and not vp.size_changed.is_connected(_apply_mobile_safe_area):
+			vp.size_changed.connect(_apply_mobile_safe_area)
+		_apply_mobile_safe_area()
+
+
+func _apply_mobile_safe_area() -> void:
+	if not PlatformProfile.is_mobile() or _root_margin == null:
+		return
+	var ins := PlatformProfile.get_safe_insets(get_viewport())
+	var kb_extra := 0
+	if _last_kb_h > 0:
+		var vp := get_viewport()
+		var win_h := maxf(1.0, float(DisplayServer.window_get_size().y))
+		var vp_h := vp.get_visible_rect().size.y if vp != null else 720.0
+		kb_extra = int(clampf(float(_last_kb_h) * (vp_h / win_h), 0.0, vp_h * 0.55))
+	_root_margin.add_theme_constant_override("margin_left", int(16.0 + float(ins.get("left", 0.0))))
+	_root_margin.add_theme_constant_override("margin_right", int(16.0 + float(ins.get("right", 0.0))))
+	_root_margin.add_theme_constant_override("margin_top", int(12.0 + float(ins.get("top", 0.0))))
+	_root_margin.add_theme_constant_override("margin_bottom", int(12.0 + float(ins.get("bottom", 0.0))) + kb_extra)
 
 
 func _exit_tree() -> void:
 	OnlineManager.stop_lan_scan()
 	_disconnect_signals()
+	var vp := get_viewport()
+	if vp != null and vp.size_changed.is_connected(_apply_mobile_safe_area):
+		vp.size_changed.disconnect(_apply_mobile_safe_area)
 
 
 func _process(delta: float) -> void:
@@ -146,6 +193,11 @@ func _process(delta: float) -> void:
 		var secs := int(_qm_elapsed)
 		var q_tag := "Xếp Hạng" if _qm_is_ranked else "Đấu Thường"
 		_qm_lbl.text = "🔍 Đang tìm đối thủ %s... (%02d:%02d)" % [q_tag, secs / 60, secs % 60]
+	if PlatformProfile.is_mobile() and DisplayServer.get_name() != "headless":
+		var kb_h := DisplayServer.virtual_keyboard_get_height()
+		if kb_h != _last_kb_h:
+			_last_kb_h = kb_h
+			_apply_mobile_safe_area()
 
 
 func _connect_signals() -> void:
@@ -188,20 +240,31 @@ func _disconnect_signals() -> void:
 
 
 func _build_layout() -> void:
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	add_child(svc)
+	var is_mob := PlatformProfile.is_mobile()
+	var shared: Dictionary = {}
+	var par := get_parent()
+	if par != null and par.has_method("acquire_shared_backdrop"):
+		shared = par.call("acquire_shared_backdrop", &"arena")
+	if not shared.is_empty():
+		_backdrop = shared["backdrop"] as MenuBackdrop3D
+		_sub_vp = shared["sub_vp"] as SubViewport
+	else:
+		var svc := SubViewportContainer.new()
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		svc.stretch = true
+		add_child(svc)
 
-	var sv := SubViewport.new()
-	sv.handle_input_locally = false
-	sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
-	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	svc.add_child(sv)
+		var sv := SubViewport.new()
+		sv.handle_input_locally = false
+		sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
+		sv.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(sv)
+		_sub_vp = sv
 
-	_backdrop = MenuBackdrop3D.new()
-	_backdrop.set_framing(&"arena")
-	sv.add_child(_backdrop)
+		_backdrop = MenuBackdrop3D.new()
+		_backdrop.set_framing(&"arena")
+		sv.add_child(_backdrop)
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -212,24 +275,24 @@ func _build_layout() -> void:
 	snow.set_festive_enabled(ProfileStore.get_equipped_court_id() == "christmas_concert")
 	add_child(snow)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 28)
-	margin.add_theme_constant_override("margin_right", 28)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
-	add_child(margin)
+	_root_margin = MarginContainer.new()
+	_root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root_margin.add_theme_constant_override("margin_left", 16 if is_mob else 28)
+	_root_margin.add_theme_constant_override("margin_right", 16 if is_mob else 28)
+	_root_margin.add_theme_constant_override("margin_top", 12 if is_mob else 18)
+	_root_margin.add_theme_constant_override("margin_bottom", 12 if is_mob else 18)
+	add_child(_root_margin)
 
 	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 12)
-	margin.add_child(root_v)
+	root_v.add_theme_constant_override("separation", 10 if is_mob else 12)
+	_root_margin.add_child(root_v)
 
 	# --- Clean Top Header Bar ---
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 12)
+	top.add_theme_constant_override("separation", 10 if is_mob else 12)
 	root_v.add_child(top)
 
-	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(104.0, 40.0), 13)
+	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(108.0, 44.0) if is_mob else Vector2(104.0, 40.0), 13)
 	back_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		OnlineManager.disconnect_all()
@@ -312,6 +375,20 @@ func _build_layout() -> void:
 	_build_lan_join_card()
 
 	# --- 3. Active Room View (Cloud & LAN Unified!) ---
+	if is_mob:
+		_mob_room_tabs = HBoxContainer.new()
+		_mob_room_tabs.add_theme_constant_override("separation", 8)
+		_mob_room_tabs.visible = false
+		root_v.add_child(_mob_room_tabs)
+		_mob_room_roster_btn = UIPalette.make_button("👥 ĐỘI HÌNH & CÀI ĐẶT", &"glass", Vector2(0.0, 42.0), 13)
+		_mob_room_roster_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mob_room_roster_btn.pressed.connect(func() -> void: _switch_mobile_room_tab("roster"))
+		_mob_room_tabs.add_child(_mob_room_roster_btn)
+		_mob_room_chat_btn = UIPalette.make_button("💬 TRÒ CHUYỆN", &"glass", Vector2(0.0, 42.0), 13)
+		_mob_room_chat_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mob_room_chat_btn.pressed.connect(func() -> void: _switch_mobile_room_tab("chat"))
+		_mob_room_tabs.add_child(_mob_room_chat_btn)
+
 	_room_view = HBoxContainer.new()
 	_room_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_room_view.add_theme_constant_override("separation", 16)
@@ -319,6 +396,8 @@ func _build_layout() -> void:
 	root_v.add_child(_room_view)
 	_build_room_left_panel()
 	_build_room_chat_panel()
+	if is_mob:
+		_apply_mobile_room_tab()
 
 	_auth_modal = AuthModal.new()
 	_auth_modal.auth_succeeded.connect(_refresh_auth_btn)
@@ -464,7 +543,21 @@ func _build_cloud_view() -> void:
 	)
 	rk_btns.add_child(_rk_2v2_btn)
 
-	# --- B. Casual View: Split 2 Columns (Quick Match + Create Custom Room | Join by Code + Public Rooms) ---
+	# --- B. Casual View: Split 2 Columns on PC | Spacious Full-Width Sub-Tabs on Mobile! ---
+	var is_mob := PlatformProfile.is_mobile()
+	if is_mob:
+		_mob_casual_tabs = HBoxContainer.new()
+		_mob_casual_tabs.add_theme_constant_override("separation", 8)
+		_cloud_view.add_child(_mob_casual_tabs)
+		_mob_casual_play_btn = UIPalette.make_button("⚡ GHÉP NHANH & TẠO PHÒNG", &"glass", Vector2(0.0, 42.0), 12)
+		_mob_casual_play_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mob_casual_play_btn.pressed.connect(func() -> void: _switch_mobile_casual_tab("play"))
+		_mob_casual_tabs.add_child(_mob_casual_play_btn)
+		_mob_casual_rooms_btn = UIPalette.make_button("📋 PHÒNG CÔNG KHAI & MÃ", &"glass", Vector2(0.0, 42.0), 12)
+		_mob_casual_rooms_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_mob_casual_rooms_btn.pressed.connect(func() -> void: _switch_mobile_casual_tab("rooms"))
+		_mob_casual_tabs.add_child(_mob_casual_rooms_btn)
+
 	_casual_cols = HBoxContainer.new()
 	_casual_cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_casual_cols.add_theme_constant_override("separation", 16)
@@ -472,18 +565,28 @@ func _build_cloud_view() -> void:
 
 	# --- Left Column ---
 	var left_card := PanelContainer.new()
+	_casual_left_card = left_card
 	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.20, 0.88, 1.0, 0.45), 18))
 	_casual_cols.add_child(left_card)
 	var lp := MarginContainer.new()
-	lp.add_theme_constant_override("margin_left", 20)
-	lp.add_theme_constant_override("margin_right", 20)
-	lp.add_theme_constant_override("margin_top", 16)
-	lp.add_theme_constant_override("margin_bottom", 16)
+	lp.add_theme_constant_override("margin_left", 16 if is_mob else 20)
+	lp.add_theme_constant_override("margin_right", 16 if is_mob else 20)
+	lp.add_theme_constant_override("margin_top", 12 if is_mob else 16)
+	lp.add_theme_constant_override("margin_bottom", 12 if is_mob else 16)
 	left_card.add_child(lp)
 	var lv := VBoxContainer.new()
 	lv.add_theme_constant_override("separation", 10)
-	lp.add_child(lv)
+	if is_mob:
+		var lv_sc := ScrollContainer.new()
+		lv_sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lv_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		UIPalette.configure_touch_scroll(lv_sc)
+		lp.add_child(lv_sc)
+		lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lv_sc.add_child(lv)
+	else:
+		lp.add_child(lv)
 
 	lv.add_child(UIPalette.make_label("⚡ GHÉP TRẬN NHANH", 15, UIPalette.ACCENT_GOLD, &"extrabold"))
 	var qm_row := HBoxContainer.new()
@@ -600,14 +703,15 @@ func _build_cloud_view() -> void:
 
 	# --- Right Column ---
 	var right_card := PanelContainer.new()
+	_casual_right_card = right_card
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.16), 18))
 	_casual_cols.add_child(right_card)
 	var rp := MarginContainer.new()
-	rp.add_theme_constant_override("margin_left", 20)
-	rp.add_theme_constant_override("margin_right", 20)
-	rp.add_theme_constant_override("margin_top", 16)
-	rp.add_theme_constant_override("margin_bottom", 16)
+	rp.add_theme_constant_override("margin_left", 16 if is_mob else 20)
+	rp.add_theme_constant_override("margin_right", 16 if is_mob else 20)
+	rp.add_theme_constant_override("margin_top", 12 if is_mob else 16)
+	rp.add_theme_constant_override("margin_bottom", 12 if is_mob else 16)
 	right_card.add_child(rp)
 	var rv := VBoxContainer.new()
 	rv.add_theme_constant_override("separation", 10)
@@ -625,7 +729,7 @@ func _build_cloud_view() -> void:
 	_c_code_edit.text_submitted.connect(func(_t: String) -> void: _on_cloud_join_code_pressed())
 	code_row.add_child(_c_code_edit)
 
-	var jcode_btn := UIPalette.make_button("VÀO", &"mint", Vector2(104.0, 38.0), 14)
+	var jcode_btn := UIPalette.make_button("VÀO", &"mint", Vector2(104.0, 44.0 if is_mob else 38.0), 14)
 	jcode_btn.tooltip_text = "Vào chơi (tự động vào xem nếu phòng đã đầy hoặc đang thi đấu)"
 	jcode_btn.pressed.connect(_on_cloud_join_code_pressed)
 	code_row.add_child(jcode_btn)
@@ -636,7 +740,7 @@ func _build_cloud_view() -> void:
 	ph_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pub_head.add_child(ph_lbl)
 
-	var ref_btn := UIPalette.make_button("↻ LÀM MỚI", &"glass", Vector2(100.0, 32.0), 11)
+	var ref_btn := UIPalette.make_button("↻ LÀM MỚI", &"glass", Vector2(106.0, 38.0 if is_mob else 32.0), 12 if is_mob else 11)
 	ref_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		OnlineManager.cloud_refresh_rooms()
@@ -645,12 +749,15 @@ func _build_cloud_view() -> void:
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UIPalette.configure_touch_scroll(scroll)
 	rv.add_child(scroll)
 
 	_cloud_rooms_box = VBoxContainer.new()
 	_cloud_rooms_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_cloud_rooms_box.add_theme_constant_override("separation", 8)
 	scroll.add_child(_cloud_rooms_box)
+	if is_mob:
+		_apply_mobile_casual_tab()
 
 
 func _build_lan_host_card() -> void:
@@ -780,6 +887,7 @@ func _build_lan_join_card() -> void:
 
 func _build_room_left_panel() -> void:
 	var card := PanelContainer.new()
+	_room_left_card = card
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.size_flags_stretch_ratio = 1.45
 	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.24, 0.88, 1.0, 0.45), 20))
@@ -821,12 +929,14 @@ func _build_room_left_panel() -> void:
 	_room_code_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	code_bar.add_child(_room_code_lbl)
 
-	_copy_code_btn = UIPalette.make_button("📋 COPY MÃ", &"amber", Vector2(124.0, 34.0), 12)
+	_copy_code_btn = UIPalette.make_button("📋 COPY MÃ", &"amber", Vector2(114.0, 34.0), 12)
 	_copy_code_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		var code := OnlineManager.cloud_room_code
 		if code != "":
 			DisplayServer.clipboard_set(code)
+			if PlatformProfile.is_web():
+				JavaScriptBridge.eval("window.__bpCopyText && window.__bpCopyText('%s')" % code)
 			_status_lbl.text = "Đã sao chép mã phòng '%s' — Gửi cho bạn bè ngay!" % code
 		else:
 			var ips := OnlineManager.get_local_lan_ips()
@@ -835,6 +945,19 @@ func _build_room_left_panel() -> void:
 			_status_lbl.text = "Đã sao chép địa chỉ LAN %s!" % addr
 	)
 	code_bar.add_child(_copy_code_btn)
+
+	if PlatformProfile.is_web():
+		_copy_link_btn = UIPalette.make_button("🔗 COPY LINK", &"mint", Vector2(118.0, 34.0), 12)
+		_copy_link_btn.pressed.connect(func() -> void:
+			GameBus.ui_clicked.emit()
+			var code := OnlineManager.cloud_room_code
+			if code != "":
+				var share_url := str(JavaScriptBridge.eval("window.location.origin")) + "/?room=" + code
+				DisplayServer.clipboard_set(share_url)
+				JavaScriptBridge.eval("window.__bpCopyText && window.__bpCopyText('%s')" % share_url)
+				_status_lbl.text = "Đã sao chép link mời phòng [%s]!" % code
+		)
+		code_bar.add_child(_copy_link_btn)
 
 	var s_bar := HBoxContainer.new()
 	s_bar.add_theme_constant_override("separation", 8)
@@ -913,6 +1036,7 @@ func _build_room_left_panel() -> void:
 	var roster_scroll := ScrollContainer.new()
 	roster_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	roster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UIPalette.configure_touch_scroll(roster_scroll)
 	v.add_child(roster_scroll)
 
 	_roster_box = VBoxContainer.new()
@@ -954,6 +1078,7 @@ func _build_room_left_panel() -> void:
 
 func _build_room_chat_panel() -> void:
 	var card := PanelContainer.new()
+	_room_chat_card = card
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.20), 20))
 	_room_view.add_child(card)
@@ -970,6 +1095,7 @@ func _build_room_chat_panel() -> void:
 	v.add_child(UIPalette.make_label("TRÒ CHUYỆN PHÒNG", 15, UIPalette.ACCENT_CYAN, &"extrabold"))
 	_chat_scroll = ScrollContainer.new()
 	_chat_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	UIPalette.configure_touch_scroll(_chat_scroll)
 	v.add_child(_chat_scroll)
 	_chat_log = VBoxContainer.new()
 	_chat_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1054,11 +1180,12 @@ func _make_hero_switcher_box() -> PanelContainer:
 
 
 func _make_input(initial: String) -> LineEdit:
+	var is_mob := PlatformProfile.is_mobile()
 	var le := LineEdit.new()
 	le.text = initial
-	le.custom_minimum_size = Vector2(0.0, 36.0)
+	le.custom_minimum_size = Vector2(0.0, 44.0 if is_mob else 36.0)
 	le.add_theme_font_override("font", UIPalette.FONT_BOLD)
-	le.add_theme_font_size_override("font_size", 13)
+	le.add_theme_font_size_override("font_size", 14 if is_mob else 13)
 	le.add_theme_color_override("font_color", UIPalette.TEXT_PRIMARY)
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.05, 0.09, 0.16, 0.90)
@@ -1136,6 +1263,8 @@ func _refresh_match_type_ui() -> void:
 		UIPalette.apply_toggle_style(_btn_type_ranked, _cloud_ranked, UIPalette.ACCENT_GOLD)
 	if _casual_cols != null:
 		_casual_cols.visible = not _cloud_ranked
+	if _mob_casual_tabs != null:
+		_mob_casual_tabs.visible = not _cloud_ranked
 	if _ranked_view != null:
 		_ranked_view.visible = _cloud_ranked
 	if _cloud_ranked:
@@ -1203,12 +1332,57 @@ func _submit_chat() -> void:
 	OnlineManager.send_chat(txt)
 
 
+func _switch_mobile_casual_tab(tab: String) -> void:
+	GameBus.ui_clicked.emit()
+	_mob_casual_tab = tab
+	_apply_mobile_casual_tab()
+
+
+func _apply_mobile_casual_tab() -> void:
+	if not PlatformProfile.is_mobile():
+		return
+	if _casual_left_card != null:
+		_casual_left_card.visible = _mob_casual_tab == "play"
+	if _casual_right_card != null:
+		_casual_right_card.visible = _mob_casual_tab == "rooms"
+	if _mob_casual_play_btn != null:
+		UIPalette.apply_toggle_style(_mob_casual_play_btn, _mob_casual_tab == "play", UIPalette.ACCENT_CYAN)
+	if _mob_casual_rooms_btn != null:
+		UIPalette.apply_toggle_style(_mob_casual_rooms_btn, _mob_casual_tab == "rooms", UIPalette.ACCENT_MINT)
+
+
+func _switch_mobile_room_tab(tab: String) -> void:
+	GameBus.ui_clicked.emit()
+	_mob_room_tab = tab
+	if tab == "chat":
+		_mob_chat_unread = 0
+	_apply_mobile_room_tab()
+
+
+func _apply_mobile_room_tab() -> void:
+	if not PlatformProfile.is_mobile():
+		return
+	if _room_left_card != null:
+		_room_left_card.visible = _mob_room_tab == "roster"
+	if _room_chat_card != null:
+		_room_chat_card.visible = _mob_room_tab == "chat"
+	if _mob_room_roster_btn != null:
+		UIPalette.apply_toggle_style(_mob_room_roster_btn, _mob_room_tab == "roster", UIPalette.ACCENT_CYAN)
+	if _mob_room_chat_btn != null:
+		_mob_room_chat_btn.text = ("💬 TRÒ CHUYỆN (%d)" % _mob_chat_unread) if _mob_chat_unread > 0 else "💬 TRÒ CHUYỆN"
+		UIPalette.apply_toggle_style(_mob_room_chat_btn, _mob_room_tab == "chat", UIPalette.ACCENT_AMBER if _mob_chat_unread > 0 else UIPalette.ACCENT_MINT)
+
+
 func _refresh_view_mode() -> void:
 	var in_room := OnlineManager.is_in_room()
 	_nav_bar.visible = not in_room
 	_cloud_view.visible = (not in_room) and _active_tab == "cloud"
 	_lan_view.visible = (not in_room) and _active_tab == "lan"
 	_room_view.visible = in_room
+	if _mob_room_tabs != null:
+		_mob_room_tabs.visible = in_room
+		if in_room:
+			_apply_mobile_room_tab()
 	_ping_lbl.visible = OnlineManager.is_cloud_connected() or (in_room and OnlineManager.is_client())
 	if in_room:
 		_on_room_settings_updated(OnlineManager.room_settings)
@@ -1232,6 +1406,19 @@ func _on_cloud_status(connected: bool, online_count: int, msg: String) -> void:
 	if _rk_2v2_btn != null:
 		_rk_2v2_btn.disabled = not connected
 	_ping_lbl.visible = connected
+	if connected:
+		_try_consume_invite_code()
+
+
+func _try_consume_invite_code() -> void:
+	if _pending_invite_code == "" or OnlineManager.is_in_room() or not OnlineManager.is_cloud_connected():
+		return
+	var code := _pending_invite_code
+	_pending_invite_code = ""
+	if PlatformProfile.is_web():
+		JavaScriptBridge.eval("window.__bpConsumeRoomQuery && window.__bpConsumeRoomQuery()")
+	if _require_online_login():
+		OnlineManager.cloud_join_room(code)
 
 
 func _on_quickmatch_status(queued: bool, mode_id: String, in_q: int, needed: int, is_ranked: bool = false) -> void:
@@ -1263,6 +1450,7 @@ func _refresh_cloud_rooms(rooms: Array, _online_count: int) -> void:
 		st.set_border_width_all(1)
 		st.border_color = Color(1.0, 0.72, 0.22, 0.68) if is_live else Color(0.24, 0.90, 0.62, 0.55)
 		row.add_theme_stylebox_override("panel", st)
+		UIPalette.make_scroll_card_pass(row)
 		var p := MarginContainer.new()
 		p.add_theme_constant_override("margin_left", 14)
 		p.add_theme_constant_override("margin_right", 14)
@@ -1432,6 +1620,10 @@ func _on_roster_updated(_roster: Dictionary) -> void:
 	_cloud_view.visible = (not in_room) and _active_tab == "cloud"
 	_lan_view.visible = (not in_room) and _active_tab == "lan"
 	_room_view.visible = in_room
+	if _mob_room_tabs != null:
+		_mob_room_tabs.visible = in_room
+		if in_room:
+			_apply_mobile_room_tab()
 	if not in_room:
 		return
 
@@ -1662,6 +1854,7 @@ func _make_roster_slot(pinfo: Dictionary, team_col: Color, team: int, role_idx: 
 	st.set_border_width_all(1)
 	st.border_color = Color(team_col.r, team_col.g, team_col.b, 0.60 if not pinfo.is_empty() else 0.20)
 	card.add_theme_stylebox_override("panel", st)
+	UIPalette.make_scroll_card_pass(card)
 	var p := MarginContainer.new()
 	p.add_theme_constant_override("margin_left", 12)
 	p.add_theme_constant_override("margin_right", 12)
@@ -1717,6 +1910,9 @@ func _on_chat_received(sender_name: String, text: String, team: int) -> void:
 	var lbl := UIPalette.make_label("[%s%s]: %s" % [prefix, sender_name, text], 12, col.lerp(Color.WHITE, 0.40), &"medium")
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_chat_log.add_child(lbl)
+	if PlatformProfile.is_mobile() and _mob_room_tab != "chat":
+		_mob_chat_unread += 1
+		_apply_mobile_room_tab()
 	await get_tree().process_frame
 	if is_instance_valid(_chat_scroll):
 		_chat_scroll.scroll_vertical = int(_chat_scroll.get_v_scroll_bar().max_value)
@@ -1729,4 +1925,7 @@ func _on_ping_updated(ms: int) -> void:
 
 
 func _on_match_launch(cfg: Dictionary) -> void:
+	AudioManager.play_skill_ready()
+	if PlatformProfile.is_web():
+		JavaScriptBridge.eval("window.__bpNotifyMatchFound && window.__bpNotifyMatchFound()")
 	GameBus.request_start_online_match.emit(cfg)

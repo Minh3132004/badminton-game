@@ -9,11 +9,22 @@ const MATCH_SCENE: PackedScene = preload("res://src/gameplay/match/match_scene.t
 const AUTO_UPDATER_SCRIPT: Script = preload("res://src/app/auto_updater.gd")
 
 var _current_scene: Node
+var _shared_svc: SubViewportContainer
+var _shared_vp: SubViewport
+var _shared_backdrop: MenuBackdrop3D
+var _fade_layer: CanvasLayer
+var _fade_rect: ColorRect
+var _fade_tween: Tween
 
 
 func _ready() -> void:
 	_apply_desktop_fullscreen()
+	if UserSettings.is_smooth_graphics() and get_viewport() != null:
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	UIPalette.ensure_font_fallbacks()
+	_setup_shared_menu_backdrop()
+	_setup_transition_overlay()
+	UserSettings.settings_changed.connect(_on_settings_changed)
 	GameBus.request_start_match.connect(_on_start_match)
 	GameBus.request_start_practice.connect(_on_start_practice)
 	GameBus.request_open_locker.connect(_on_open_locker)
@@ -22,8 +33,88 @@ func _ready() -> void:
 	GameBus.request_open_tournament.connect(_on_open_tournament)
 	GameBus.request_start_tournament_match.connect(_on_start_tournament_match)
 	GameBus.request_return_to_title.connect(_on_return_to_title)
-	_swap_scene(TITLE_SCENE.instantiate())
+	_swap_scene(TITLE_SCENE.instantiate(), false)
 	add_child(AUTO_UPDATER_SCRIPT.new())
+
+
+func _exit_tree() -> void:
+	if UserSettings.settings_changed.is_connected(_on_settings_changed):
+		UserSettings.settings_changed.disconnect(_on_settings_changed)
+
+
+func _setup_shared_menu_backdrop() -> void:
+	# Persistent single 3D SubViewport shared across Title, Locker, OnlineLobby & Tournament
+	# so menu transitions take 0ms with zero CourtArena / PlayerUnit rebuild hitches!
+	_shared_svc = SubViewportContainer.new()
+	_shared_svc.name = "SharedMenuBackdropContainer"
+	_shared_svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shared_svc.stretch = true
+	_shared_svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_shared_svc)
+
+	_shared_vp = SubViewport.new()
+	_shared_vp.handle_input_locally = false
+	_shared_vp.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
+	_shared_vp.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
+	_shared_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_shared_svc.add_child(_shared_vp)
+
+	_shared_backdrop = MenuBackdrop3D.new()
+	_shared_backdrop.set_framing(&"title")
+	_shared_vp.add_child(_shared_backdrop)
+
+
+func _setup_transition_overlay() -> void:
+	_fade_layer = CanvasLayer.new()
+	_fade_layer.layer = 100
+	add_child(_fade_layer)
+	_fade_rect = ColorRect.new()
+	_fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade_rect.color = Color(0.025, 0.042, 0.088, 0.0)
+	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade_rect.visible = false
+	_fade_layer.add_child(_fade_rect)
+
+
+func _on_settings_changed() -> void:
+	if _shared_vp != null:
+		_shared_vp.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
+		_shared_vp.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
+
+
+func acquire_shared_backdrop(mode: StringName) -> Dictionary:
+	if _shared_svc == null or _shared_vp == null or _shared_backdrop == null:
+		return {}
+	_shared_svc.visible = true
+	_shared_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_shared_backdrop.set_process(true)
+	_shared_backdrop.set_framing(mode)
+	_shared_backdrop.refresh_loadout()
+	return {"backdrop": _shared_backdrop, "sub_vp": _shared_vp}
+
+
+func _set_shared_backdrop_active(active: bool) -> void:
+	if _shared_svc != null:
+		_shared_svc.visible = active
+	if _shared_vp != null:
+		_shared_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	if _shared_backdrop != null:
+		_shared_backdrop.set_process(active)
+
+
+func _play_transition_fade(duration: float = 0.18) -> void:
+	if DisplayServer.get_name() == "headless" or _fade_rect == null:
+		return
+	if _fade_tween != null and _fade_tween.is_valid():
+		_fade_tween.kill()
+	_fade_rect.visible = true
+	_fade_rect.color.a = 0.72
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(_fade_rect, "color:a", 0.0, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_fade_tween.tween_callback(func() -> void:
+		if _fade_rect != null:
+			_fade_rect.visible = false
+	)
 
 
 func _apply_desktop_fullscreen() -> void:
@@ -57,7 +148,7 @@ func _on_start_match(mode_id: StringName) -> void:
 	m.practice_mode = false
 	m.online_match = false
 	m.tournament_config = {}
-	_swap_scene(m)
+	_swap_scene(m, true)
 
 
 func _on_start_practice() -> void:
@@ -66,15 +157,15 @@ func _on_start_practice() -> void:
 	m.practice_mode = true
 	m.online_match = false
 	m.tournament_config = {}
-	_swap_scene(m)
+	_swap_scene(m, true)
 
 
 func _on_open_locker() -> void:
-	_swap_scene(LOCKER_SCENE.instantiate())
+	_swap_scene(LOCKER_SCENE.instantiate(), false)
 
 
 func _on_open_online_lobby() -> void:
-	_swap_scene(ONLINE_LOBBY_SCENE.instantiate())
+	_swap_scene(ONLINE_LOBBY_SCENE.instantiate(), false)
 
 
 func _on_start_online_match(cfg: Dictionary) -> void:
@@ -84,11 +175,11 @@ func _on_start_online_match(cfg: Dictionary) -> void:
 	m.online_match = true
 	m.online_config = cfg
 	m.tournament_config = {}
-	_swap_scene(m)
+	_swap_scene(m, true)
 
 
 func _on_open_tournament() -> void:
-	_swap_scene(TOURNAMENT_SCENE.instantiate())
+	_swap_scene(TOURNAMENT_SCENE.instantiate(), false)
 
 
 func _on_start_tournament_match(cfg: Dictionary) -> void:
@@ -97,15 +188,17 @@ func _on_start_tournament_match(cfg: Dictionary) -> void:
 	m.practice_mode = false
 	m.online_match = false
 	m.tournament_config = cfg
-	_swap_scene(m)
+	_swap_scene(m, true)
 
 
 func _on_return_to_title() -> void:
-	_swap_scene(TITLE_SCENE.instantiate())
+	_swap_scene(TITLE_SCENE.instantiate(), false)
 
 
-func _swap_scene(next_scene: Node) -> void:
+func _swap_scene(next_scene: Node, is_match: bool = false) -> void:
 	if _current_scene != null:
 		_current_scene.queue_free()
+	_set_shared_backdrop_active(not is_match)
 	_current_scene = next_scene
 	add_child(_current_scene)
+	_play_transition_fade(0.22 if is_match else 0.14)

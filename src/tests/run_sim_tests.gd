@@ -978,16 +978,300 @@ func _run_all_tests() -> void:
 	u_dbl_me.queue_free()
 	u_dbl_mate.queue_free()
 
+	# 12. Comprehensive Mobile Touch Ergonomics, Smart Aim, Non-Overlap Geometry & PC Isolation Suite!
+	_run_mobile_and_pc_isolation_tests(physics, singles, rk_def)
+
 	u_test.queue_free()
 	sh_test.queue_free()
 	print("[BadmintonSimTests] Deep Physics Matrix Verified: %d skill casts + %d live serves!" % [skill_pass_count, serve_cases])
 
 	if _failures == 0:
-		print("[BadmintonSimTests] ALL BWF RULES, NET PHYSICS, SKILLS & SIM TESTS PASSED")
+		print("[BadmintonSimTests] ALL BWF RULES, NET PHYSICS, SKILLS, MOBILE & PC ISOLATION TESTS PASSED (%s)" % PlatformProfile.profile_name())
 		quit(0)
 	else:
 		printerr("[BadmintonSimTests] FAILED: %d" % _failures)
 		quit(1)
+
+
+func _run_mobile_and_pc_isolation_tests(physics: BadmintonPhysics, singles: MatchModeData, rk_def: Dictionary) -> void:
+	# 12a. TouchJoystick: Floating snap, Origin-Follow, 12% deadzone, and release reset
+	var stick := TouchJoystick.new()
+	stick.size = Vector2(560.0, 560.0)
+	root.add_child(stick)
+	stick.configure_style(true, 1.0, 0.85, Vector2(118.0, -118.0))
+	var t_down := InputEventScreenTouch.new()
+	t_down.index = 0
+	t_down.pressed = true
+	t_down.position = Vector2(210.0, 340.0)
+	stick._gui_input(t_down)
+	_assert(stick.is_pressed and stick._base_center.distance_to(Vector2(210.0, 340.0)) < 1.0, "Floating TouchJoystick snaps center directly to touch point")
+	_assert(stick.value.length() < 0.001, "TouchJoystick outputs ZERO inside 12%% deadzone on initial touch")
+
+	var t_small := InputEventScreenDrag.new()
+	t_small.index = 0
+	t_small.position = Vector2(215.0, 340.0) # 5px < 12% of 64px (7.68px)
+	stick._gui_input(t_small)
+	_assert(stick.value.length() < 0.001, "TouchJoystick suppresses micro-jitter inside deadzone")
+
+	var t_far := InputEventScreenDrag.new()
+	t_far.index = 0
+	t_far.position = Vector2(330.0, 340.0) # 120px right -> triggers Origin-Follow!
+	stick._gui_input(t_far)
+	_assert(stick.value.x > 0.95 and stick._base_center.x > 220.0, "Floating TouchJoystick reaches full steering & pulls center via Origin-Follow")
+
+	var t_up := InputEventScreenTouch.new()
+	t_up.index = 0
+	t_up.pressed = false
+	t_up.position = Vector2(330.0, 340.0)
+	stick._gui_input(t_up)
+	_assert((not stick.is_pressed) and stick.value == Vector2.ZERO, "TouchJoystick resets cleanly on release")
+
+	# 12b. TouchActionPad: 0ms Fire-on-Press vs Swipe-Aim vs Circular Hit-Test vs Hold-Mode
+	var pad_fast := TouchActionPad.new()
+	pad_fast.size = Vector2(100.0, 100.0)
+	pad_fast.fire_on_press = true
+	root.add_child(pad_fast)
+	_assert(pad_fast._has_point(Vector2(50.0, 50.0)) and (not pad_fast._has_point(Vector2(2.0, 2.0))), "TouchActionPad circular hit-test accepts center and rejects square corner")
+	var fast_hits := [0]
+	pad_fast.shot_triggered.connect(func(_ax: float, _man: bool) -> void: fast_hits[0] += 1)
+	var pd := InputEventScreenTouch.new()
+	pd.index = 1
+	pd.pressed = true
+	pd.position = Vector2(50.0, 50.0)
+	pad_fast._gui_input(pd)
+	_assert(fast_hits[0] == 1, "Fire-on-Press TouchActionPad emits shot_triggered IMMEDIATELY on touch down (0ms latency)")
+	var pu := InputEventScreenTouch.new()
+	pu.index = 1
+	pu.pressed = false
+	pu.position = Vector2(50.0, 50.0)
+	pad_fast._gui_input(pu)
+	_assert(fast_hits[0] == 1, "Fire-on-Press TouchActionPad does NOT double-fire on release")
+
+	var pad_swipe := TouchActionPad.new()
+	pad_swipe.size = Vector2(100.0, 100.0)
+	pad_swipe.fire_on_press = false
+	root.add_child(pad_swipe)
+	var sw_res := []
+	var prev_events := []
+	pad_swipe.shot_triggered_2d.connect(func(v2: Vector2, man: bool) -> void: sw_res.append([v2, man]))
+	pad_swipe.aim_preview_changed.connect(func(v2: Vector2, act: bool) -> void: prev_events.append([v2, act]))
+	pad_swipe._gui_input(pd)
+	_assert(sw_res.is_empty() and prev_events.size() == 1 and bool(prev_events[0][1]), "2D Aim-Stick TouchActionPad activates live aim preview immediately on touch down")
+	var sdg := InputEventScreenDrag.new()
+	sdg.index = 1
+	sdg.position = Vector2(86.0, 20.0) # +36px right, -30px up (Deep Right!)
+	pad_swipe._gui_input(sdg)
+	_assert(prev_events.size() == 2 and (prev_events[1][0] as Vector2).x > 0.65 and (prev_events[1][0] as Vector2).y < -0.50, "2D Aim-Stick TouchActionPad streams live 2D (X + Y) aim preview while dragging")
+	pad_swipe._gui_input(pu)
+	_assert(sw_res.size() == 1 and bool(sw_res[0][1]) and (sw_res[0][0] as Vector2).x > 0.65 and (sw_res[0][0] as Vector2).y < -0.50 and (not bool(prev_events[-1][1])), "2D Aim-Stick TouchActionPad fires accurate 2D aim on release and clears preview")
+
+	# Hold-Mode + Thumb-Roll Release verification (Jump -> roll thumb toward ĐẬP!/GIẢ ĐẬP!)
+	var pad_jump := TouchActionPad.new()
+	pad_jump.size = Vector2(100.0, 100.0)
+	pad_jump.hold_mode = true
+	pad_jump.roll_release = true
+	root.add_child(pad_jump)
+	var j_events := []
+	pad_jump.pad_pressed.connect(func() -> void: j_events.append("down"))
+	pad_jump.pad_released.connect(func() -> void: j_events.append("up"))
+	var jd := InputEventScreenTouch.new()
+	jd.index = 2
+	jd.pressed = true
+	jd.position = Vector2(50.0, 50.0)
+	pad_jump._gui_input(jd)
+	var j_jitter := InputEventScreenDrag.new()
+	j_jitter.index = 2
+	j_jitter.position = Vector2(78.0, 50.0) # +28px (< 68px roll radius) -> must NOT release!
+	pad_jump._input(j_jitter)
+	_assert(j_events == ["down"], "Jump pad ignores small thumb tremor inside roll radius")
+	var j_roll := InputEventScreenDrag.new()
+	j_roll.index = 2
+	j_roll.position = Vector2(124.0, 72.0) # > 68px -> roll-release triggers jump takeoff!
+	pad_jump._input(j_roll)
+	_assert(j_events == ["down", "up"], "Jump pad roll_release cleanly launches jump when sliding thumb toward strike buttons")
+	root.remove_child(pad_jump)
+	pad_jump.free()
+
+	# 12c. MobileInputProvider: Joystick Steer + Smart Open-Court Aim + BWF Legal Serve Constraint + Mid-Air Smash Depth
+	var fake_opp := Node3D.new()
+	root.add_child(fake_opp)
+	fake_opp.global_position = Vector3(1.65, 0.0, -4.0) # Opponent stands on right side (+X)
+	var fake_me := Node3D.new()
+	root.add_child(fake_me)
+	fake_me.global_position = Vector3(0.0, 0.0, 3.8)
+	var r_mob := MatchRules.new(singles, physics)
+	r_mob.phase = MatchRules.Phase.RALLY
+
+	var mp := MobileInputProvider.new()
+	mp.set_viewer_team(0)
+	mp.trigger_clear(0.0, false) # Quick tap with neutral stick -> Smart Open-Court Aim away from opponent (+1.65 -> negative X!)
+	var mf_auto := mp.sample(0.016, {"tick": 10, "hud": null, "mode": singles, "rules": r_mob, "opponents": [fake_opp], "player": fake_me})
+	_assert(mf_auto.has_action(InputFrame.ACTION_CLEAR) and mf_auto.has_aim and mf_auto.aim_world.x < -1.2, "Mobile Smart Open-Court Aim targets open left lane away from right-side opponent (aim_x=%.2f)" % mf_auto.aim_world.x)
+
+	# Verify SERVE constraint keeps tilted mobile shots (both Clear AND Flick Jump Serve!) inside official BWF diagonal service box!
+	r_mob.scores[0] = 0
+	r_mob.serving_team = 0
+	r_mob.start_serve()
+	var hud_tmp := MatchHUD.new()
+	root.add_child(hud_tmp)
+	var tmp_stick := TouchJoystick.new()
+	tmp_stick.value = Vector2(0.95, 0.0) # Strong right tilt during even-score serve (valid diagonal box is LEFT -X!)
+	hud_tmp.move_stick = tmp_stick
+	mp.trigger_clear(0.0, false)
+	var mf_srv := mp.sample(0.016, {"tick": 11, "hud": hud_tmp, "mode": singles, "rules": r_mob, "opponents": [fake_opp], "player": fake_me})
+	var srv_box := r_mob.get_valid_serve_box()
+	_assert(mf_srv.has_aim and mf_srv.aim_world.x >= float(srv_box["x_min"]) and mf_srv.aim_world.x <= float(srv_box["x_max"]) and mf_srv.aim_world.y >= float(srv_box["z_min"]) and mf_srv.aim_world.y <= float(srv_box["z_max"]), "Mobile tilted Joystick serve stays strictly inside legal BWF diagonal box (aim=%s)" % str(mf_srv.aim_world))
+	mp.set_jump_pressed(true)
+	var mf_flick := mp.sample(0.016, {"tick": 12, "hud": hud_tmp, "mode": singles, "rules": r_mob, "opponents": [fake_opp], "player": fake_me})
+	mp.set_jump_pressed(false)
+	_assert(mf_flick.has_action(InputFrame.ACTION_JUMP) and mf_flick.has_aim and mf_flick.aim_world.x >= float(srv_box["x_min"]) and mf_flick.aim_world.x <= float(srv_box["x_max"]), "Mobile NHẢY Flick Serve stays strictly inside legal BWF diagonal box")
+
+	# Verify 2D Drag-Aim works independently of Left Movement Joystick (running RIGHT while aiming LEFT-DEEP!)
+	r_mob.phase = MatchRules.Phase.RALLY
+	tmp_stick.value = Vector2(0.95, 0.0) # Running hard RIGHT!
+	mp.set_pad_aim_preview(InputFrame.ACTION_CLEAR, Vector2(-0.90, -0.85), true) # Dragging ĐÁNH pad LEFT + UP (deep)!
+	var mf_2d_prev := mp.sample(0.016, {"tick": 13, "hud": hud_tmp, "mode": singles, "rules": r_mob, "opponents": [fake_opp], "player": fake_me})
+	_assert(mf_2d_prev.has_aim and mf_2d_prev.aim_world.x < -1.8 and mf_2d_prev.aim_world.y < -5.8 and mf_2d_prev.move_xz.x > 0.8, "Mobile 2D Aim-Stick previews Left-Deep corner INDEPENDENT of Right movement (aim=%s)" % str(mf_2d_prev.aim_world))
+	mp.set_pad_aim_preview(InputFrame.ACTION_DROP, Vector2(0.85, 0.90), true) # Dragging BỎ NHỎ pad RIGHT + DOWN (tight net)!
+	var mf_2d_drop := mp.sample(0.016, {"tick": 14, "hud": hud_tmp, "mode": singles, "rules": r_mob, "opponents": [fake_opp], "player": fake_me})
+	_assert(mf_2d_drop.has_aim and mf_2d_drop.aim_world.x > 1.7 and mf_2d_drop.aim_world.y > -1.45, "Mobile 2D Aim-Stick on BỎ NHỎ targets tight right net corner (aim=%s)" % str(mf_2d_drop.aim_world))
+	mp.set_pad_aim_preview(0, Vector2.ZERO, false)
+
+	# Verify Joystick steer fallback during RALLY + airborne Smash depth!
+	tmp_stick.value = Vector2(-0.85, -0.5)
+	var mf_prev := mp.sample(0.016, {"tick": 15, "hud": hud_tmp, "mode": singles, "rules": r_mob, "opponents": [fake_opp], "player": fake_me})
+	_assert(mf_prev.has_aim and mf_prev.aim_world.x < -1.5, "Mobile Joystick tilt provides live ground aim preview during rally")
+	var air_unit := (load("res://src/gameplay/player/player_unit.tscn") as PackedScene).instantiate() as PlayerUnit
+	root.add_child(air_unit)
+	air_unit.is_grounded = false
+	air_unit.global_position = Vector3(0.0, 0.55, 3.8)
+	tmp_stick.value = Vector2(0.0, 0.0)
+	mp.trigger_clear(0.0, false)
+	var mf_air_sm := mp.sample(0.016, {"tick": 16, "hud": hud_tmp, "mode": singles, "rules": r_mob, "opponents": [fake_opp], "player": air_unit})
+	_assert(mf_air_sm.has_action(InputFrame.ACTION_CLEAR) and mf_air_sm.has_aim and absf(mf_air_sm.aim_world.y) < 5.0, "Mobile mid-air ĐÁNH uses steep Smash target depth (z=%.2f)" % mf_air_sm.aim_world.y)
+	root.remove_child(air_unit)
+	air_unit.free()
+	hud_tmp.move_stick = null
+	tmp_stick.free()
+	root.remove_child(hud_tmp)
+	hud_tmp.free()
+	root.remove_child(fake_opp)
+	fake_opp.free()
+	root.remove_child(fake_me)
+	fake_me.free()
+	root.remove_child(stick)
+	stick.free()
+	root.remove_child(pad_fast)
+	pad_fast.free()
+	root.remove_child(pad_swipe)
+	pad_swipe.free()
+
+	# 12d. Platform-Specific Live HUD, Camera, Settings, Replay Touch-Skip & Menu Instantiation Verification!
+	var cam_scene := load("res://src/gameplay/camera/match_camera_rig.tscn") as PackedScene
+	var cam_rig := cam_scene.instantiate() as MatchCameraRig
+	root.add_child(cam_rig)
+	var cam_off := cam_rig._mobile_cam_offsets()
+	if PlatformProfile.is_mobile():
+		_assert(float(cam_off["dy"]) > 0.5 and float(cam_off["dz"]) > 1.0 and float(cam_off["dfov"]) > 1.5, "Mobile camera applies anti-thumb clearance offsets cleanly")
+	else:
+		_assert(float(cam_off["dy"]) == 0.0 and float(cam_off["dz"]) == 0.0 and float(cam_off["dfov"]) == 0.0 and float(cam_off["look_z"]) == 0.0, "Desktop PC camera offsets are strictly ZERO (100%% unchanged)")
+	root.remove_child(cam_rig)
+	cam_rig.free()
+
+	var hud_scene := load("res://src/ui/hud/match_hud.tscn") as PackedScene
+	var live_hud := hud_scene.instantiate() as MatchHUD
+	root.add_child(live_hud)
+	if PlatformProfile.is_mobile():
+		_assert(live_hud._touch_container != null and live_hud._pc_hint_pill == null, "Mobile HUD mounts touch controls and omits PC hint pill")
+		_assert(not ("_mobile_smash_pad" in live_hud), "Mobile HUD removes unfair 1-tap auto-leap SMASH pad for 100%% PC parity")
+		_assert(live_hud.move_stick != null and (not live_hud.move_stick.floating_mode), "Mobile HUD defaults to Fixed bottom-left Joystick")
+		_assert(live_hud._mobile_jump_pad != null and live_hud._mobile_jump_pad.visible and live_hud._mobile_jump_pad.anchor_left == 0.0 and live_hud._mobile_jump_pad.anchor_right == 0.0, "Mobile HUD defaults to left_jump with NHẢY anchored cleanly on the left above Fixed Joystick")
+		_assert((not live_hud._mobile_clear_pad.fire_on_press) and (not live_hud._mobile_drop_pad.fire_on_press), "Mobile HUD defaults to 2D Aim-Stick Drag on ĐÁNH and BỎ NHỎ")
+		_assert(not live_hud._mobile_skill_pad.visible, "Mobile HUD hides TUYỆT KỸ while charging (<100%%) so Right side stays ultra-clean (only 3 buttons!)")
+		live_hud.update_skill_gauges(100.0, 0.0)
+		_assert(live_hud._mobile_skill_pad.visible and live_hud._mobile_skill_pad.highlight_glow, "Mobile HUD reveals glowing TUYỆT KỸ automatically when gauge hits 100%%")
+		live_hud.update_skill_gauges(0.0, 0.0)
+		_assert(not live_hud._mobile_skill_pad.visible, "Mobile HUD hides TUYỆT KỸ again right after casting")
+		_assert(not live_hud._replay_skip_lbl.text.contains("[SPACE]"), "Mobile replay skip prompt has no [SPACE] keyboard label")
+		_assert(live_hud._practice_hero_lbl != null, "Mobile Practice banner exposes touch hero switcher")
+		live_hud.update_practice_drill("TỰ DO")
+		_assert(not live_hud._practice_drill_btn.text.contains("[F7]"), "Mobile Practice drill button has no [F7] keyboard label")
+
+		# Serve context switching test (1:1 with PC: ĐÁNH -> GIAO CAO, BỎ NHỎ -> GIAO NGẮN, NHẢY -> GIAO VẨY!)
+		live_hud.set_serve_controls_hint(true)
+		_assert(live_hud._mobile_clear_pad.label_text == "GIAO" and live_hud._mobile_clear_pad.sub_label == "CAO", "Mobile Serve mode relabels CLEAR -> GIAO CAO")
+		_assert(live_hud._mobile_drop_pad.sub_label == "NGẮN" and live_hud._mobile_jump_pad.label_text == "GIAO" and live_hud._mobile_jump_pad.sub_label == "VẨY" and live_hud._mobile_jump_pad.visible and (not live_hud._mobile_jump_pad.hold_mode), "Mobile Serve mode relabels DROP -> NGẮN and NHẢY -> GIAO VẨY (instant tap)")
+		_assert((not live_hud._mobile_dash_pad.visible) and (not live_hud._mobile_skill_pad.visible), "Mobile Serve mode hides unused Dash/Skill pads (only 2 buttons on right!)")
+		live_hud.set_serve_controls_hint(false)
+		_assert(live_hud._mobile_clear_pad.label_text == "ĐÁNH" and live_hud._mobile_jump_pad.label_text == "NHẢY" and live_hud._mobile_jump_pad.hold_mode and live_hud._mobile_dash_pad.visible, "Mobile Rally mode restores ĐÁNH/BỎ NHỎ/NHẢY/LƯỚT")
+
+		# Mid-air real-time morphing test: ĐÁNH -> ĐẬP! (Coral), BỎ NHỎ -> GIẢ ĐẬP! (Aqua-Gold), NHẢY -> TRÊN KHÔNG
+		live_hud.update_mobile_action_states(false, false, 0.0, false, true, 0.56)
+		_assert(live_hud._mobile_clear_pad.label_text == "ĐẬP!" and live_hud._mobile_clear_pad.sub_label == "MAX ĐẬP!" and live_hud._mobile_clear_pad.accent_color.is_equal_approx(UIPalette.ACCENT_CORAL) and live_hud._mobile_clear_pad.highlight_glow, "Mid-air Mobile HUD morphs ĐÁNH -> glowing Coral ĐẬP!")
+		_assert(live_hud._mobile_drop_pad.label_text == "GIẢ ĐẬP!" and live_hud._mobile_drop_pad.sub_label == "BỎ NHỎ" and live_hud._mobile_drop_pad.highlight_glow, "Mid-air Mobile HUD morphs BỎ NHỎ -> glowing GIẢ ĐẬP!")
+		_assert(live_hud._mobile_jump_pad.sub_label == "TRÊN KHÔNG" and live_hud._mobile_jump_pad.disabled_visual and live_hud._mobile_dash_pad.disabled_visual, "Mid-air Mobile HUD dims NHẢY and LƯỚT")
+		live_hud.update_mobile_action_states(true, false, 0.0, false, false, 0.0)
+		_assert(live_hud._mobile_clear_pad.label_text == "ĐÁNH" and live_hud._mobile_drop_pad.label_text == "BỎ NHỎ" and live_hud._mobile_jump_pad.sub_label == "GỒNG NHẢY!" and live_hud._mobile_jump_pad.highlight_glow, "Landing restores ground pads and highlights NHẢY on smash_ready")
+
+		# Pairwise circle non-overlap audit across ALL button scales (0.80, 1.00, 1.25)!
+		var us_m := root.get_node_or_null("/root/UserSettings")
+		var prev_sc := float(us_m.get("mobile_btn_scale")) if us_m != null else 1.0
+		for test_sc: float in [0.80, 1.0, 1.25]:
+			if us_m != null:
+				us_m.set("mobile_btn_scale", test_sc)
+			live_hud.refresh_mobile_controls_config()
+			var right_pads: Array[TouchActionPad] = [
+				live_hud._mobile_clear_pad, live_hud._mobile_drop_pad,
+				live_hud._mobile_dash_pad, live_hud._mobile_skill_pad,
+			]
+			_assert(live_hud._mobile_jump_pad.anchor_left == 0.0 and live_hud._mobile_jump_pad.anchor_right == 0.0, "Left NHẢY stays pinned on bottom-left (scale=%.2f)" % test_sc)
+			_assert(live_hud._mobile_jump_pad.offset_bottom <= live_hud.move_stick.offset_top - 10.0, "Left NHẢY clears fixed joystick top cleanly (scale=%.2f, gap=%.1fpx)" % [test_sc, live_hud.move_stick.offset_top - live_hud._mobile_jump_pad.offset_bottom])
+			var min_gap := 999.0
+			for a_i: int in range(right_pads.size()):
+				for b_i: int in range(a_i + 1, right_pads.size()):
+					var pa := right_pads[a_i]
+					var pb := right_pads[b_i]
+					var ca := Vector2((pa.offset_left + pa.offset_right) * 0.5, (pa.offset_top + pa.offset_bottom) * 0.5)
+					var cb := Vector2((pb.offset_left + pb.offset_right) * 0.5, (pb.offset_top + pb.offset_bottom) * 0.5)
+					var ra := (pa.offset_right - pa.offset_left) * 0.5
+					var rb := (pb.offset_right - pb.offset_left) * 0.5
+					min_gap = minf(min_gap, ca.distance_to(cb) - (ra + rb))
+			_assert(min_gap >= 10.0, "Mobile right pad cluster has zero overlap at scale=%.2f (min_gap=%.1fpx)" % [test_sc, min_gap])
+		if us_m != null:
+			us_m.set("mobile_btn_scale", prev_sc)
+			live_hud.refresh_mobile_controls_config()
+
+		# HUD Top-Bar & Commentator Non-Overlap Audit (1280x720 reference canvas!)
+		var sk_rect := Rect2(live_hud._skill_bar_panel.offset_left, live_hud._skill_bar_panel.offset_top, live_hud._skill_bar_panel.offset_right - live_hud._skill_bar_panel.offset_left, live_hud._skill_bar_panel.offset_bottom - live_hud._skill_bar_panel.offset_top)
+		var em_rect := Rect2(live_hud._emote_bubble.position, Vector2(180.0, 44.0))
+		_assert(not sk_rect.intersects(em_rect), "Mobile Emote bubble does NOT overlap Skill Gauge panel")
+		_assert(live_hud._blv_bar.anchor_bottom == 1.0 and live_hud._blv_bar.offset_top < 0.0, "Mobile BLV commentator ticker moved to bottom-center gap (zero court/toast overlap)")
+		_assert(live_hud._pause_btn.custom_minimum_size.y >= 44.0, "Mobile Pause button meets >=44px touch target minimum")
+	else:
+		_assert(live_hud._touch_container == null and live_hud._pc_hint_pill != null, "Desktop PC HUD keeps PC hint pill and zero touch controls")
+		_assert(live_hud._replay_skip_lbl.text.contains("[SPACE]"), "Desktop PC keeps [SPACE] replay prompt")
+		_assert(live_hud._practice_hero_lbl == null, "Desktop PC keeps original keyboard Practice banner")
+	root.remove_child(live_hud)
+	live_hud.free()
+
+	# 12e. SettingsModal & AuthModal Verification (Full Autoload UI/Match E2E lives in res://src/tests/live_mobile_ui_test.tscn!)
+	var sm := SettingsModal.new()
+	root.add_child(sm)
+	sm.open_modal("gameplay")
+	if PlatformProfile.is_mobile():
+		_assert(sm._mob_haptics_btn != null and sm._mob_scale_slider != null, "Mobile SettingsModal stays ultra-clean (Camera + Haptics + Button Size only)")
+		_assert(sm._dash_key_btn == null, "Mobile SettingsModal hides PC keyboard dash rebind")
+	else:
+		_assert(sm._dash_key_btn != null and sm._mob_haptics_btn == null and sm._mob_scale_slider == null, "Desktop PC SettingsModal stays 100%% unchanged (shows dash keybind, hides mobile controls)")
+	root.remove_child(sm)
+	sm.free()
+
+	var am := AuthModal.new()
+	root.add_child(am)
+	am.open_modal("login")
+	_assert(am.visible and am._kb_margin != null, "AuthModal initializes cleanly with virtual-keyboard safe wrapper")
+	root.remove_child(am)
+	am.free()
 
 
 func _assert(cond: bool, msg: String) -> void:

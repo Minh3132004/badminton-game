@@ -20,9 +20,8 @@ var _loaded_court_id: String = ""
 var _loaded_outfit_id: String = ""
 var _loaded_racket_id: String = ""
 var _preload_started: bool = false
-var _warmup_court_queue: Array[String] = []
-var _warmup_hero_queue: Array[String] = []
-var _warmup_cooldown: float = 0.45
+var _showcase_yaw_offset: float = 0.0
+var _showcase_manual_hold: float = 0.0
 static var _threaded_requested: Dictionary = {}
 
 
@@ -46,14 +45,12 @@ func _kickoff_background_preloads() -> void:
 	if _preload_started or DisplayServer.get_name() == "headless":
 		return
 	_preload_started = true
-	# Queue all arena floor materials, anime panoramas, and hero textures onto Godot's background I/O thread (0ms main-thread stall!)
+	# Queue arena floor materials, anime panoramas, and hero textures onto Godot's background I/O thread (0ms main-thread stall; 3D scenes build lazily on demand!)
 	for cid: String in CatalogDB.court_order:
 		var ccfg := CatalogDB.get_court(cid)
 		_req_threaded(str(ccfg.get("floor_material", "")))
 		_req_threaded(str(ccfg.get("preview_texture", "")))
 		_req_threaded(str(CourtArena.ARENA_BACKDROPS.get(cid, "")))
-		if cid != _loaded_court_id:
-			_warmup_court_queue.append(cid)
 	for oid: String in CatalogDB.outfit_order:
 		var ocfg := CatalogDB.get_outfit(oid)
 		_req_threaded(str(ocfg.get("preview_texture", "")))
@@ -63,8 +60,6 @@ func _kickoff_background_preloads() -> void:
 		_req_threaded("res://assets/textures/face_%s.png" % hk)
 		_req_threaded("res://assets/textures/face_%s_action.png" % hk)
 		_req_threaded("res://assets/textures/jersey_%s.png" % hk)
-		if _mode != &"arena" and oid != _loaded_outfit_id:
-			_warmup_hero_queue.append(oid)
 	for rid: String in CatalogDB.racket_order:
 		var rcfg := CatalogDB.get_racket(rid)
 		_req_threaded(str(rcfg.get("preview_texture", "")))
@@ -87,10 +82,12 @@ func _exit_tree() -> void:
 
 func _on_settings_changed() -> void:
 	var smooth := UserSettings.is_smooth_graphics()
+	var mob_smooth := PlatformProfile.is_mobile() and smooth
 	for c_node in _court_cache.values():
 		if is_instance_valid(c_node):
 			(c_node as CourtArena).set_smooth_quality(smooth)
 	if _world_env != null and _world_env.environment != null:
+		_world_env.environment.glow_enabled = not mob_smooth
 		_world_env.environment.glow_bloom = 0.10 if smooth else 0.16
 	if _sun != null:
 		_sun.shadow_enabled = not smooth
@@ -100,8 +97,24 @@ func _on_settings_changed() -> void:
 
 
 func set_framing(mode: StringName) -> void:
+	if _mode != mode:
+		_showcase_yaw_offset = 0.0
+		_showcase_manual_hold = 0.0
 	_mode = mode
-	_snap_framing()
+	if is_node_ready() and _mode != &"arena" and _hero == null:
+		refresh_loadout()
+	else:
+		_snap_framing()
+
+
+func add_showcase_orbit_delta(delta_rad: float) -> void:
+	_showcase_yaw_offset = wrapf(_showcase_yaw_offset + delta_rad, -PI, PI)
+	_showcase_manual_hold = 2.6
+
+
+func reset_showcase_orbit() -> void:
+	_showcase_yaw_offset = 0.0
+	_showcase_manual_hold = 0.0
 
 
 func _snap_framing() -> void:
@@ -167,7 +180,6 @@ func _get_or_build_hero(outfit_id: String, racket_id: String) -> PlayerUnit:
 
 
 func refresh_loadout() -> void:
-	_warmup_cooldown = maxf(_warmup_cooldown, 0.25)
 	var court_id := ProfileStore.get_equipped_court_id()
 	var racket_id := ProfileStore.get_equipped_racket_id()
 	var outfit_id := ProfileStore.get_equipped_outfit_id()
@@ -185,6 +197,9 @@ func refresh_loadout() -> void:
 	_shuttle.apply_trail_color(racket_cfg)
 
 	if _mode != &"arena" and (_hero == null or outfit_id != _loaded_outfit_id or racket_id != _loaded_racket_id):
+		if outfit_id != _loaded_outfit_id:
+			_showcase_yaw_offset = 0.0
+			_showcase_manual_hold = 0.0
 		_loaded_outfit_id = outfit_id
 		_loaded_racket_id = racket_id
 		if _hero != null and is_instance_valid(_hero):
@@ -210,12 +225,14 @@ func _setup_env() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.90, 0.93, 0.98)
 	env.ambient_light_energy = 0.44
+	var smooth := UserSettings.is_smooth_graphics()
+	var mob_smooth := PlatformProfile.is_mobile() and smooth
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.84
-	env.glow_enabled = true
+	env.glow_enabled = not mob_smooth
 	env.glow_hdr_threshold = 1.06
 	env.glow_intensity = 0.48
-	env.glow_bloom = 0.14
+	env.glow_bloom = 0.10 if smooth else 0.14
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.76, 0.86, 0.96)
 	env.fog_density = 0.005
@@ -226,7 +243,7 @@ func _setup_env() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.light_color = Color(1.0, 0.97, 0.92)
 	_sun.light_energy = 0.88
-	_sun.shadow_enabled = true
+	_sun.shadow_enabled = not smooth
 	_sun.shadow_bias = 0.035
 	_sun.rotation_degrees = Vector3(-46.0, 32.0, 0.0)
 	add_child(_sun)
@@ -285,29 +302,8 @@ func _apply_sky(cid: String, court_cfg: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	# Staggered idle pre-warming (1 lightweight hero or court every ~0.22s once background thread finished loading!)
-	if _warmup_cooldown > 0.0:
-		_warmup_cooldown -= delta
-	elif not _warmup_hero_queue.is_empty():
-		var next_oid: String = _warmup_hero_queue[0]
-		var r_id := _loaded_racket_id if _loaded_racket_id != "" else ProfileStore.get_equipped_racket_id()
-		var key := "%s|%s" % [next_oid, r_id]
-		_warmup_hero_queue.pop_front()
-		if not _hero_cache.has(key):
-			var h := _get_or_build_hero(next_oid, r_id)
-			h.visible = false
-			h.set_process(false)
-			_warmup_cooldown = 0.12
-	elif not _warmup_court_queue.is_empty():
-		var next_cid: String = _warmup_court_queue[0]
-		var bpath := str(CourtArena.ARENA_BACKDROPS.get(next_cid, ""))
-		var ready := bpath == "" or ResourceLoader.load_threaded_get_status(bpath) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
-		if ready:
-			_warmup_court_queue.pop_front()
-			if not _court_cache.has(next_cid):
-				var c := _get_or_build_court(next_cid)
-				c.visible = false
-				_warmup_cooldown = 0.22
+	if _showcase_manual_hold > 0.0:
+		_showcase_manual_hold = maxf(0.0, _showcase_manual_hold - delta)
 
 	if _mode == &"arena":
 		if _court != null:
@@ -320,7 +316,9 @@ func _process(delta: float) -> void:
 	if _hero != null:
 		if _mode == &"locker":
 			_hero.position.x = lerpf(_hero.position.x, -1.15, 1.0 - exp(-8.0 * delta))
-			_hero.rotation.y = PI + 0.24 + sin(_time * 0.65) * 0.24
+			var sway := 0.0 if _showcase_manual_hold > 0.0 else sin(_time * 0.65) * 0.24
+			var target_yaw := PI + 0.24 + _showcase_yaw_offset + sway
+			_hero.rotation.y = lerp_angle(_hero.rotation.y, target_yaw, 1.0 - exp(-14.0 * delta))
 		else:
 			_hero.position.x = lerpf(_hero.position.x, 1.22, 1.0 - exp(-8.0 * delta))
 			_hero.rotation.y = PI - 0.24 + sin(_time * 0.55) * 0.16

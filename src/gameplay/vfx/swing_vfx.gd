@@ -20,6 +20,7 @@ var _arc_ink_mat: StandardMaterial3D
 var _arc_outer_mat: StandardMaterial3D
 var _arc_core_mat: StandardMaterial3D
 var _arc_spin_z: float = 0.0
+var _arc_flip_x: float = 1.0
 
 var _flash_orb: MeshInstance3D
 var _flash_mat: StandardMaterial3D
@@ -35,10 +36,56 @@ var _star_mat: StandardMaterial3D
 var _particles: Array[MeshInstance3D] = []
 var _particle_vels: Array[Vector3] = []
 var _particle_mats: Array[StandardMaterial3D] = []
+var _particle_mm: MultiMesh = null
+var _particle_pos: PackedVector3Array = PackedVector3Array()
+var _particle_mm_mat: StandardMaterial3D = null
 var _particle_gravity: float = 9.8
 var _last_usec: int = 0
 
 static var _mesh_cache: Dictionary = {}
+static var _shared_rng: RandomNumberGenerator = null
+
+
+static func _rng() -> RandomNumberGenerator:
+	if _shared_rng == null:
+		_shared_rng = RandomNumberGenerator.new()
+		_shared_rng.randomize()
+	return _shared_rng
+
+
+static func _get_crescent_mesh(
+	r_in: float,
+	r_out: float,
+	ang_start: float,
+	ang_end: float,
+	z_cup: float,
+	segs: int
+) -> ArrayMesh:
+	var key := "cr_%d_%d_%d_%d_%d_%d" % [
+		int(round(r_in * 1000.0)),
+		int(round(r_out * 1000.0)),
+		int(round(ang_start * 1000.0)),
+		int(round(ang_end * 1000.0)),
+		int(round(z_cup * 1000.0)),
+		segs,
+	]
+	if _mesh_cache.has(key):
+		return _mesh_cache[key] as ArrayMesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i: int in range(segs + 1):
+		var f := float(i) / float(segs)
+		var ang := lerpf(ang_start, ang_end, f)
+		var cx := cos(ang)
+		var cy := sin(ang)
+		var taper := pow(sin(f * PI), 1.05)
+		var ro := lerpf(r_in, r_out, taper)
+		var z_off := z_cup * sin(f * PI)
+		st.add_vertex(Vector3(cx * r_in, cy * r_in, z_off * 0.65))
+		st.add_vertex(Vector3(cx * ro, cy * ro, z_off))
+	var mesh := st.commit()
+	_mesh_cache[key] = mesh
+	return mesh
 
 
 static func _get_box(sz: Vector3) -> BoxMesh:
@@ -221,6 +268,29 @@ func _orient_basis_to_dir(dir: Vector3) -> Basis:
 	return Basis.looking_at(d, up)
 
 
+func _setup_particle_mm(mesh: Mesh, count: int, priority: int = 3) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = count
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.render_priority = priority
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+	_particle_mm = mm
+	_particle_mm_mat = mat
+	_particle_mats.append(mat)
+	_particle_pos.resize(count)
+	_particle_vels.resize(count)
+
+
 func _build_contact(shot_dir: Vector3, color: Color) -> void:
 	_max_life = 0.36 if _is_jump_smash else (0.28 if _is_smash else 0.20)
 	_life = _max_life
@@ -264,46 +334,39 @@ func _build_contact(shot_dir: Vector3, color: Color) -> void:
 
 	var count := 16 if _is_jump_smash else (10 if _is_smash else 6)
 	var needle := _get_box(Vector3(0.055, 0.055, 0.52) if _is_jump_smash else (Vector3(0.045, 0.045, 0.34) if _is_smash else Vector3(0.04, 0.018, 0.13)))
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	# Share 3 pooled materials across all spark needles (5x fewer GPU state switches & GC allocs!)
-	var shared_mats: Array[StandardMaterial3D] = []
+	var rng := _rng()
+	_setup_particle_mm(needle, count, 3)
+	var pal: Array[Color] = []
 	if _is_smash:
-		shared_mats = [
-			_make_cel_mat(Color(1.0, 0.22, 0.10), false, 3, 1.6),
-			_make_cel_mat(Color(1.0, 0.86, 0.16), false, 3, 1.6),
-			_make_cel_mat(Color(1.0, 0.52, 0.12), false, 3, 1.6),
+		pal = [
+			Color(1.60, 0.35, 0.16, 1.0),
+			Color(1.60, 1.38, 0.26, 1.0),
+			Color(1.60, 0.83, 0.19, 1.0),
 		]
 	else:
-		shared_mats = [_make_cel_mat(Color(0.98, 0.98, 1.0), false, 3, 1.1)]
-	for sm: StandardMaterial3D in shared_mats:
-		_particle_mats.append(sm)
+		pal = [Color(1.08, 1.08, 1.10, 1.0)]
 	for i: int in range(count):
-		var pm := shared_mats[i % shared_mats.size()]
-		var inst := MeshInstance3D.new()
-		inst.mesh = needle
-		inst.material_override = pm
-		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(inst)
-
 		var ang := (float(i) / float(count)) * TAU + rng.randf_range(-0.22, 0.22)
 		var radial := align_basis.x * cos(ang) + align_basis.y * sin(ang)
 		var forward_bias := rng.randf_range(0.35, 1.15) if _is_smash else rng.randf_range(-0.1, 0.45)
 		var v_dir := (radial * rng.randf_range(0.85, 1.2) + dir * forward_bias).normalized()
 		var spd := rng.randf_range(5.4, 11.2) if _is_jump_smash else (rng.randf_range(4.0, 7.6) if _is_smash else rng.randf_range(2.2, 4.2))
-		inst.basis = _orient_basis_to_dir(v_dir)
-		inst.position = v_dir * 0.14
-		_particles.append(inst)
-		_particle_vels.append(v_dir * spd)
+		var p0 := v_dir * 0.14
+		_particle_pos[i] = p0
+		_particle_vels[i] = v_dir * spd
+		_particle_mm.set_instance_transform(i, Transform3D(_orient_basis_to_dir(v_dir), p0))
+		_particle_mm.set_instance_color(i, pal[i % pal.size()])
 
 
 func _build_arc(color: Color, is_backhand: bool) -> void:
 	_max_life = 0.26 if _is_smash else 0.17
 	_life = _max_life
 	var side := -1.0 if is_backhand else 1.0
+	_arc_flip_x = side
 	_arc_spin_z = (3.6 if _is_smash else 2.5) * side
 
 	_arc_pivot = Node3D.new()
+	_arc_pivot.scale = Vector3(side, 1.0, 1.0)
 	add_child(_arc_pivot)
 
 	var r_in := 0.88 if _is_smash else 0.56
@@ -314,43 +377,18 @@ func _build_arc(color: Color, is_backhand: bool) -> void:
 
 	var ink_col := Color(0.16, 0.04, 0.06, 0.88) if _is_smash else Color(0.08, 0.14, 0.22, 0.50)
 	_arc_ink_mat = _make_cel_mat(ink_col, true, 1, 1.0)
-	var ink_inst := _make_mi(_build_camera_crescent(r_in - 0.025, r_out + 0.045, ang_start, ang_end, z_cup - 0.04, side, 24), _arc_ink_mat)
+	var ink_inst := _make_mi(_get_crescent_mesh(r_in - 0.025, r_out + 0.045, ang_start, ang_end, z_cup - 0.04, 24), _arc_ink_mat)
 	_arc_pivot.add_child(ink_inst)
 
 	var main_col := Color(color.r, color.g, color.b, 0.96)
 	_arc_outer_mat = _make_cel_mat(main_col, true, 2, 1.65 if _is_smash else 1.18)
-	var outer_inst := _make_mi(_build_camera_crescent(r_in, r_out, ang_start, ang_end, z_cup, side, 22), _arc_outer_mat)
+	var outer_inst := _make_mi(_get_crescent_mesh(r_in, r_out, ang_start, ang_end, z_cup, 22), _arc_outer_mat)
 	_arc_pivot.add_child(outer_inst)
 
 	var core_col := Color(1.0, 0.96, 0.42, 0.98) if _is_smash else Color(1.0, 1.0, 1.0, 0.96)
 	_arc_core_mat = _make_cel_mat(core_col, true, 3, 1.9 if _is_smash else 1.25)
-	var core_inst := _make_mi(_build_camera_crescent(lerpf(r_in, r_out, 0.36), lerpf(r_in, r_out, 0.82), ang_start + 0.12, ang_end - 0.10, z_cup + 0.04, side, 20), _arc_core_mat)
+	var core_inst := _make_mi(_get_crescent_mesh(lerpf(r_in, r_out, 0.36), lerpf(r_in, r_out, 0.82), ang_start + 0.12, ang_end - 0.10, z_cup + 0.04, 20), _arc_core_mat)
 	_arc_pivot.add_child(core_inst)
-
-
-func _build_camera_crescent(
-	r_in: float,
-	r_out: float,
-	ang_start: float,
-	ang_end: float,
-	z_cup: float,
-	side: float,
-	segs: int
-) -> ImmediateMesh:
-	var imm := ImmediateMesh.new()
-	imm.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i: int in range(segs + 1):
-		var f := float(i) / float(segs)
-		var ang := lerpf(ang_start, ang_end, f)
-		var cx := cos(ang) * side
-		var cy := sin(ang)
-		var taper := pow(sin(f * PI), 1.05)
-		var ro := lerpf(r_in, r_out, taper)
-		var z_off := z_cup * sin(f * PI)
-		imm.surface_add_vertex(Vector3(cx * r_in, cy * r_in, z_off * 0.65))
-		imm.surface_add_vertex(Vector3(cx * ro, cy * ro, z_off))
-	imm.surface_end()
-	return imm
 
 
 func _build_takeoff(color: Color) -> void:
@@ -370,17 +408,16 @@ func _build_takeoff(color: Color) -> void:
 	add_child(_ring_b)
 
 	var streak := _get_box(Vector3(0.05, 0.48, 0.05))
-	var pm_a := _make_cel_mat(Color(1.0, 0.92, 0.30, 0.94), false, 2, 1.45)
-	var pm_b := _make_cel_mat(color, false, 2, 1.45)
-	_particle_mats.append(pm_a)
-	_particle_mats.append(pm_b)
+	_setup_particle_mm(streak, 8, 2)
+	var ca := Color(1.45, 1.33, 0.44, 1.0)
+	var cb := Color(color.r * 1.45, color.g * 1.45, color.b * 1.45, 1.0)
 	for i: int in range(8):
 		var ang := (float(i) / 8.0) * TAU
-		var inst := _make_mi(streak, pm_a if i % 2 == 0 else pm_b)
-		inst.position = Vector3(cos(ang) * 0.50, 0.22, sin(ang) * 0.50)
-		add_child(inst)
-		_particles.append(inst)
-		_particle_vels.append(Vector3(cos(ang) * 0.9, randf_range(3.2, 5.2), sin(ang) * 0.9))
+		var p0 := Vector3(cos(ang) * 0.50, 0.22, sin(ang) * 0.50)
+		_particle_pos[i] = p0
+		_particle_vels[i] = Vector3(cos(ang) * 0.9, randf_range(3.2, 5.2), sin(ang) * 0.9)
+		_particle_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p0))
+		_particle_mm.set_instance_color(i, ca if i % 2 == 0 else cb)
 
 
 func _build_floor_slam(color: Color) -> void:
@@ -400,20 +437,17 @@ func _build_floor_slam(color: Color) -> void:
 	add_child(_ring_b)
 
 	var chip := _get_box(Vector3(0.085, 0.085, 0.36))
-	var pm_a := _make_cel_mat(Color(1.0, 0.92, 0.26), false, 3, 1.75)
-	var pm_b := _make_cel_mat(color, false, 3, 1.75)
-	_particle_mats.append(pm_a)
-	_particle_mats.append(pm_b)
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
+	_setup_particle_mm(chip, 16, 3)
+	var ca := Color(1.75, 1.61, 0.45, 1.0)
+	var cb := Color(color.r * 1.75, color.g * 1.75, color.b * 1.75, 1.0)
+	var rng := _rng()
 	for i: int in range(16):
 		var ang := (float(i) / 16.0) * TAU + rng.randf_range(-0.2, 0.2)
-		var inst := _make_mi(chip, pm_a if i % 2 == 0 else pm_b)
-		add_child(inst)
 		var v := Vector3(cos(ang) * rng.randf_range(2.8, 6.2), rng.randf_range(3.8, 7.6), sin(ang) * rng.randf_range(2.8, 6.2))
-		inst.basis = _orient_basis_to_dir(v)
-		_particles.append(inst)
-		_particle_vels.append(v)
+		_particle_pos[i] = Vector3.ZERO
+		_particle_vels[i] = v
+		_particle_mm.set_instance_transform(i, Transform3D(_orient_basis_to_dir(v), Vector3.ZERO))
+		_particle_mm.set_instance_color(i, ca if i % 2 == 0 else cb)
 
 
 func _build_court_scorch(color: Color) -> void:
@@ -447,18 +481,17 @@ func _build_dust_puff(move_dir: Vector3, dust_color: Color) -> void:
 	_particle_gravity = -1.2
 
 	var puff := _get_sphere(0.11, 10, 6)
-	var pm := _make_cel_mat(dust_color, false, 1, 1.0)
-	_particle_mats.append(pm)
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
+	_setup_particle_mm(puff, 7, 1)
+	var dc := Color(dust_color.r, dust_color.g, dust_color.b, 1.0)
+	var rng := _rng()
 	for i: int in range(7):
 		var ang := (float(i) / 7.0) * TAU + rng.randf_range(-0.3, 0.3)
-		var inst := _make_mi(puff, pm)
-		inst.position = Vector3(cos(ang) * 0.20, 0.04, sin(ang) * 0.20)
-		add_child(inst)
+		var p0 := Vector3(cos(ang) * 0.20, 0.04, sin(ang) * 0.20)
 		var base_v := Vector3(cos(ang) * rng.randf_range(1.1, 2.2), rng.randf_range(0.55, 1.35), sin(ang) * rng.randf_range(1.1, 2.2))
-		_particles.append(inst)
-		_particle_vels.append(base_v - move_dir * 0.35)
+		_particle_pos[i] = p0
+		_particle_vels[i] = base_v - move_dir * 0.35
+		_particle_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p0))
+		_particle_mm.set_instance_color(i, dc)
 
 
 func _build_skill_aura(primary: Color, accent: Color) -> void:
@@ -484,17 +517,16 @@ func _build_skill_aura(primary: Color, accent: Color) -> void:
 	add_child(_ring_b)
 
 	var streak := _get_box(Vector3(0.065, 0.95, 0.065))
-	var pm_a := _make_cel_mat(accent, false, 3, 2.2)
-	var pm_b := _make_cel_mat(primary, false, 3, 2.2)
-	_particle_mats.append(pm_a)
-	_particle_mats.append(pm_b)
+	_setup_particle_mm(streak, 14, 3)
+	var ca := Color(accent.r * 2.2, accent.g * 2.2, accent.b * 2.2, 1.0)
+	var cb := Color(primary.r * 2.2, primary.g * 2.2, primary.b * 2.2, 1.0)
 	for i: int in range(14):
 		var ang := (float(i) / 14.0) * TAU
-		var inst := _make_mi(streak, pm_a if i % 2 == 0 else pm_b)
-		inst.position = Vector3(cos(ang) * 0.85, randf_range(0.1, 0.9), sin(ang) * 0.85)
-		add_child(inst)
-		_particles.append(inst)
-		_particle_vels.append(Vector3(cos(ang) * 0.7, randf_range(5.5, 9.0), sin(ang) * 0.7))
+		var p0 := Vector3(cos(ang) * 0.85, randf_range(0.1, 0.9), sin(ang) * 0.85)
+		_particle_pos[i] = p0
+		_particle_vels[i] = Vector3(cos(ang) * 0.7, randf_range(5.5, 9.0), sin(ang) * 0.7)
+		_particle_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p0))
+		_particle_mm.set_instance_color(i, ca if i % 2 == 0 else cb)
 
 
 func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> void:
@@ -530,22 +562,19 @@ func _build_skill_blast(shot_dir: Vector3, primary: Color, accent: Color) -> voi
 		_star_cross.add_child(bi)
 
 	var needle := _get_box(Vector3(0.055, 0.055, 0.46))
-	var pm_a := _make_cel_mat(accent, false, 3, 1.8)
-	var pm_b := _make_cel_mat(primary, false, 3, 1.8)
-	_particle_mats.append(pm_a)
-	_particle_mats.append(pm_b)
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
+	_setup_particle_mm(needle, 12, 3)
+	var ca := Color(accent.r * 1.8, accent.g * 1.8, accent.b * 1.8, 1.0)
+	var cb := Color(primary.r * 1.8, primary.g * 1.8, primary.b * 1.8, 1.0)
+	var rng := _rng()
 	for i: int in range(12):
-		var inst := _make_mi(needle, pm_a if i % 2 == 0 else pm_b)
-		add_child(inst)
 		var ang := (float(i) / 12.0) * TAU + rng.randf_range(-0.18, 0.18)
 		var radial := align_basis.x * cos(ang) + align_basis.y * sin(ang)
 		var v_dir := (radial * rng.randf_range(0.8, 1.25) + dir * rng.randf_range(0.35, 1.25)).normalized()
-		inst.basis = _orient_basis_to_dir(v_dir)
-		inst.position = v_dir * 0.18
-		_particles.append(inst)
-		_particle_vels.append(v_dir * rng.randf_range(6.5, 12.0))
+		var p0 := v_dir * 0.18
+		_particle_pos[i] = p0
+		_particle_vels[i] = v_dir * rng.randf_range(6.5, 12.0)
+		_particle_mm.set_instance_transform(i, Transform3D(_orient_basis_to_dir(v_dir), p0))
+		_particle_mm.set_instance_color(i, ca if i % 2 == 0 else cb)
 
 
 func _build_mirage_ring(primary: Color, accent: Color) -> void:
@@ -680,7 +709,7 @@ func _process(_delta: float) -> void:
 	if _arc_pivot != null:
 		_arc_pivot.rotate_z(_arc_spin_z * real_dt)
 		var arc_sc := lerpf(0.86, 1.24, ease_out)
-		_arc_pivot.scale = Vector3(arc_sc, arc_sc, arc_sc)
+		_arc_pivot.scale = Vector3(arc_sc * _arc_flip_x, arc_sc, arc_sc)
 		if _arc_ink_mat != null:
 			_arc_ink_mat.albedo_color.a = clampf(1.0 - prog * 1.65, 0.0, 1.0) * 0.88
 		if _arc_outer_mat != null:
@@ -688,20 +717,42 @@ func _process(_delta: float) -> void:
 		if _arc_core_mat != null:
 			_arc_core_mat.albedo_color.a = clampf(1.0 - prog * 1.35, 0.0, 1.0) * 0.98
 
-	for i: int in range(_particles.size()):
-		var p := _particles[i]
-		_particle_vels[i].y -= _particle_gravity * real_dt
-		p.position += _particle_vels[i] * real_dt
-		if _kind == Kind.DUST_PUFF:
-			var sc := lerpf(0.65, 1.95, ease_out)
-			p.scale = Vector3(sc, sc * 0.85, sc)
-		elif _kind == Kind.CONTACT or _kind == Kind.FLOOR_SLAM or _kind == Kind.SKILL_BLAST:
-			if _particle_vels[i].length_squared() > 0.04:
-				p.basis = _orient_basis_to_dir(_particle_vels[i])
-			var shrink := lerpf(1.0, 0.22, prog)
-			p.scale = Vector3(shrink, shrink, lerpf(1.15, 0.35, prog))
-		elif _kind == Kind.TAKEOFF or _kind == Kind.SKILL_AURA:
-			p.scale = Vector3(1.0 - prog * 0.6, lerpf(0.75, 1.65, ease_out), 1.0 - prog * 0.6)
+	if _particle_mm != null:
+		var n_mm := _particle_pos.size()
+		var dust_sc := Vector3(lerpf(0.65, 1.95, ease_out), lerpf(0.65, 1.95, ease_out) * 0.85, lerpf(0.65, 1.95, ease_out))
+		var shrink := lerpf(1.0, 0.22, prog)
+		var hit_sc := Vector3(shrink, shrink, lerpf(1.15, 0.35, prog))
+		var aura_sc := Vector3(1.0 - prog * 0.6, lerpf(0.75, 1.65, ease_out), 1.0 - prog * 0.6)
+		for i: int in range(n_mm):
+			var v := _particle_vels[i]
+			v.y -= _particle_gravity * real_dt
+			_particle_vels[i] = v
+			var p := _particle_pos[i] + v * real_dt
+			_particle_pos[i] = p
+			if _kind == Kind.DUST_PUFF:
+				_particle_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(dust_sc), p))
+			elif _kind == Kind.CONTACT or _kind == Kind.FLOOR_SLAM or _kind == Kind.SKILL_BLAST:
+				var b := _orient_basis_to_dir(v) if v.length_squared() > 0.04 else Basis.IDENTITY
+				_particle_mm.set_instance_transform(i, Transform3D(b.scaled(hit_sc), p))
+			elif _kind == Kind.TAKEOFF or _kind == Kind.SKILL_AURA:
+				_particle_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(aura_sc), p))
+			else:
+				_particle_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
+	else:
+		for i: int in range(_particles.size()):
+			var p := _particles[i]
+			_particle_vels[i].y -= _particle_gravity * real_dt
+			p.position += _particle_vels[i] * real_dt
+			if _kind == Kind.DUST_PUFF:
+				var sc := lerpf(0.65, 1.95, ease_out)
+				p.scale = Vector3(sc, sc * 0.85, sc)
+			elif _kind == Kind.CONTACT or _kind == Kind.FLOOR_SLAM or _kind == Kind.SKILL_BLAST:
+				if _particle_vels[i].length_squared() > 0.04:
+					p.basis = _orient_basis_to_dir(_particle_vels[i])
+				var shrink := lerpf(1.0, 0.22, prog)
+				p.scale = Vector3(shrink, shrink, lerpf(1.15, 0.35, prog))
+			elif _kind == Kind.TAKEOFF or _kind == Kind.SKILL_AURA:
+				p.scale = Vector3(1.0 - prog * 0.6, lerpf(0.75, 1.65, ease_out), 1.0 - prog * 0.6)
 	var pm_alpha := (1.0 - prog) * 0.55 if _kind == Kind.DUST_PUFF else alpha
 	for pm: StandardMaterial3D in _particle_mats:
 		if pm != null:

@@ -13,6 +13,7 @@ COPY backend/online_server/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/online_server/server.py .
+COPY data/game_bootstrap_seed.json ./seed_game_data.json
 COPY backend/online_server/static ./static
 COPY dist/web /app/dist/web
 RUN mkdir -p /app/data /app/releases

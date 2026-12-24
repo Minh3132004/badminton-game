@@ -69,8 +69,8 @@ jobs:
           dedicated_server=false
           custom_features="desktop_fullscreen"
           export_filter="all_resources"
-          include_filter="data/online_server_default.txt, data/build_version.txt"
-          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, src/tests/*, *.bat, *.ps1, *.md, docker-compose*.yml, fly.toml, render.yaml"
+          include_filter="data/online_server_default.txt, data/build_version.txt, data/game_bootstrap_seed.json"
+          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, web/*, src/tests/*, *.bat, *.ps1, *.md, docker-compose*.yml, fly.toml, render.yaml"
           export_path="dist/windows/BadmintonPro.exe"
           patches=PackedStringArray()
           encryption_include_filters=""
@@ -84,7 +84,7 @@ jobs:
 
           custom_template/debug=""
           custom_template/release=""
-          debug/export_console_wrapper=1
+          debug/export_console_wrapper=0
           binary_format/embed_pck=true
           texture_format/s3tc_bptc=true
           texture_format/etc2_astc=false
@@ -92,6 +92,10 @@ jobs:
           binary_format/architecture="x86_64"
           codesign/enable=false
           application/modify_resources=true
+          application/icon="res://icon.ico"
+          application/file_version="1.0.0.0"
+          application/product_version="1.0.0.0"
+          application/company_name="Badminton Pro"
           application/product_name="Badminton Pro"
           application/file_description="Badminton Pro 3D (1v1 / 2v2 / Online)"
           ssh_remote_deploy/enabled=false
@@ -105,8 +109,8 @@ jobs:
           dedicated_server=false
           custom_features=""
           export_filter="all_resources"
-          include_filter="data/online_server_default.txt, data/build_version.txt"
-          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, src/tests/*, *.bat, *.ps1, *.md, docker-compose*.yml, fly.toml, render.yaml"
+          include_filter="data/online_server_default.txt, data/build_version.txt, data/game_bootstrap_seed.json"
+          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, web/*, src/tests/*, *.bat, *.ps1, *.md, docker-compose*.yml, fly.toml, render.yaml"
           export_path="dist/web/index.html"
           patches=PackedStringArray()
           encryption_include_filters=""
@@ -125,7 +129,7 @@ jobs:
           vram_texture_compression/for_desktop=true
           vram_texture_compression/for_mobile=true
           html/export_icon=true
-          html/custom_html_shell=""
+          html/custom_html_shell="res://web/mobile_shell.html"
           html/head_include=""
           html/canvas_resize_policy=2
           html/focus_canvas_on_start=true
@@ -134,16 +138,19 @@ jobs:
           progressive_web_app/ensure_cross_origin_isolation_headers=true
           progressive_web_app/offline_page=""
           progressive_web_app/display=1
-          progressive_web_app/orientation=0
-          progressive_web_app/background_color=Color(0, 0, 0, 1)
+          progressive_web_app/orientation=1
+          progressive_web_app/background_color=Color(0.0235, 0.051, 0.102, 1)
           CFG
 
           ~/.local/bin/godot --headless --path . --import || true
 
-      - name: Run Automated Simulation & BWF Rules Tests
+      - name: Run Automated Simulation, BWF Rules & Mobile/PC UI Tests
         run: |
           set -euo pipefail
-          ~/.local/bin/godot --headless --path . -s res://src/tests/run_sim_tests.gd
+          ~/.local/bin/godot --headless --path . -s res://src/tests/run_sim_tests.gd -- --platform=pc
+          ~/.local/bin/godot --headless --path . -s res://src/tests/run_sim_tests.gd -- --platform=mobile
+          ~/.local/bin/godot --headless --path . res://src/tests/live_mobile_ui_test.tscn -- --platform=pc
+          ~/.local/bin/godot --headless --path . res://src/tests/live_mobile_ui_test.tscn -- --platform=mobile
 
       - name: Build Web HTML5 & Windows EXE
         run: |
@@ -273,15 +280,17 @@ jobs:
           OLD_REV=$(cat /tmp/badminton_old_rev 2>/dev/null || git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)
           NEW_REV=$(git rev-parse HEAD)
 
-          # Pre-compress heavy Web assets locally on VPS
+          # Pre-compress heavy Web assets locally on VPS (q=6: ~3s vs ~6m at q=11, ~96% same ratio)
           for f in dist/web.new/index.wasm dist/web.new/index.pck dist/web.new/index.js; do
             if [ -f "$f" ]; then
               if [ ! -f "${f}.gz" ] || [ "$f" -nt "${f}.gz" ]; then
-                gzip -6 -k -f "$f"
+                gzip -9 -k -f "$f"
+                chmod 644 "${f}.gz"
               fi
               if command -v brotli >/dev/null 2>&1; then
                 if [ ! -f "${f}.br" ] || [ "$f" -nt "${f}.br" ]; then
-                  brotli -f -q 5 "$f" -o "${f}.br"
+                  brotli -f -q 6 "$f" -o "${f}.br"
+                  chmod 644 "${f}.br"
                 fi
               fi
             fi
@@ -320,7 +329,7 @@ jobs:
           fi
 
           # Track last successfully built backend revision so retries after failed deploys still rebuild cleanly
-          BACKEND_REV=$(git rev-list -1 HEAD -- backend/online_server/ docker-compose.prod.yml 2>/dev/null || echo "$NEW_REV")
+          BACKEND_REV=$(git rev-list -1 HEAD -- backend/online_server/ data/game_bootstrap_seed.json docker-compose.prod.yml 2>/dev/null || echo "$NEW_REV")
           LAST_BUILT_REV=$(cat .last_built_backend_rev 2>/dev/null || echo "")
 
           NEED_BUILD=0
@@ -328,7 +337,7 @@ jobs:
             NEED_BUILD=1
           elif [ "$BACKEND_REV" != "$LAST_BUILT_REV" ]; then
             NEED_BUILD=1
-          elif [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -qE '^(backend/online_server/|docker-compose\.prod\.yml)'; then
+          elif [ "$OLD_REV" != "$NEW_REV" ] && git diff --name-only "$OLD_REV" "$NEW_REV" | grep -qE '^(backend/online_server/|data/game_bootstrap_seed\.json|docker-compose\.prod\.yml)'; then
             NEED_BUILD=1
           fi
 

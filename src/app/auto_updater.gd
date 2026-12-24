@@ -193,7 +193,11 @@ func _process(_delta: float) -> void:
 		var done := _worker_done
 		var ok := _worker_ok
 		var err_msg := _worker_err
+		var w_status := _worker_status
 		_worker_mutex.unlock()
+		if _status_lbl != null and w_status != "":
+			_status_lbl.text = w_status
+			_status_lbl.visible = true
 		if done:
 			_worker_active = false
 			if _worker_thread != null and _worker_thread.is_started():
@@ -210,6 +214,17 @@ func _process(_delta: float) -> void:
 	if total > 0:
 		var frac := clampf(float(got) / float(total), 0.0, 1.0)
 		_bar_fill.offset_right = _bar_bg.size.x * frac
+		if _status_lbl != null:
+			_status_lbl.text = "Đang tải phiên bản v%s... %d%%  (%.1f / %.1f MB)" % [
+				_remote_ver,
+				int(round(frac * 100.0)),
+				float(got) / 1048576.0,
+				float(total) / 1048576.0,
+			]
+			_status_lbl.visible = true
+	elif got > 0 and _status_lbl != null:
+		_status_lbl.text = "Đang tải phiên bản v%s... %.1f MB" % [_remote_ver, float(got) / 1048576.0]
+		_status_lbl.visible = true
 
 
 func _set_worker_status(msg: String) -> void:

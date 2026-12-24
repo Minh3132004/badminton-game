@@ -29,8 +29,10 @@ var max_life: float = 4.0
 
 var _elapsed: float = 0.0
 var _spin_nodes: Array[Node3D] = []
-var _float_nodes: Array[Node3D] = []
-var _float_base_y: Array[float] = []
+var _float_mm: MultiMesh = null
+var _float_pos: PackedVector3Array = PackedVector3Array()
+var _float_rot: PackedVector3Array = PackedVector3Array()
+var _float_base_y: PackedFloat32Array = PackedFloat32Array()
 var _mats: Array[StandardMaterial3D] = []
 var _start_pos: Vector3 = Vector3.ZERO
 var _end_pos: Vector3 = Vector3.ZERO
@@ -118,6 +120,19 @@ static func _set_pos(node: Node3D, p: Vector3) -> void:
 		node.position = p
 
 
+static func _attach_mm(parent: Node3D, mesh: Mesh, count: int, mat: Material) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mmi)
+	return mm
+
+
 static func spawn_lava_crater(parent: Node3D, ground_pos: Vector3, team: int, duration: float = 5.5) -> SkillDomainVFX:
 	var fx := SkillDomainVFX.new()
 	fx.kind = EffectKind.LAVA_CRATER
@@ -128,7 +143,7 @@ static func spawn_lava_crater(parent: Node3D, ground_pos: Vector3, team: int, du
 	parent.add_child(fx)
 	_set_pos(fx, Vector3(ground_pos.x, 0.03, ground_pos.z))
 
-	# Glowing molten core disc + outer jagged fire ring + rising embers
+	# Glowing molten core disc + outer jagged fire ring + 1-draw-call GPU-instanced rising embers!
 	var dm := _make_glow_mat(Color(1.0, 0.30, 0.06), 0.72, 2.2)
 	fx._mats.append(dm)
 	fx.add_child(_make_mi(_get_cyl(1.55, 1.65, 0.04), dm))
@@ -143,14 +158,18 @@ static func spawn_lava_crater(parent: Node3D, ground_pos: Vector3, team: int, du
 	var ember := _get_sph(0.09)
 	var em := _make_glow_mat(Color(1.0, 0.72, 0.16), 0.92, 3.0)
 	fx._mats.append(em)
+	fx._float_mm = _attach_mm(fx, ember, 10, em)
+	fx._float_pos.resize(10)
+	fx._float_rot.resize(10)
+	fx._float_base_y.resize(10)
 	for i: int in range(10):
 		var ang := float(i) * TAU / 10.0
 		var r := randf_range(0.35, 1.45)
-		var mi := _make_mi(ember, em)
-		mi.position = Vector3(cos(ang) * r, randf_range(0.15, 0.85), sin(ang) * r)
-		fx.add_child(mi)
-		fx._float_nodes.append(mi)
-		fx._float_base_y.append(mi.position.y)
+		var p := Vector3(cos(ang) * r, randf_range(0.15, 0.85), sin(ang) * r)
+		fx._float_pos[i] = p
+		fx._float_rot[i] = Vector3.ZERO
+		fx._float_base_y[i] = p.y
+		fx._float_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
 	return fx
 
 
@@ -287,27 +306,32 @@ static func spawn_glacier_domain(parent: Node3D, target_team: int, owner_t: int,
 	fx._mats.append(sm)
 	fx.add_child(_make_mi(_get_box(Vector3(6.6, 0.03, 7.0)), sm))
 
-	# 8 Jagged 3D Crystalline Ice Spikes framing the frozen half-court!
+	# 8 Jagged 3D Crystalline Ice Spikes batched in 1 MultiMesh draw call!
 	var spike := _get_cyl(0.02, 0.26, 1.35)
 	var km := _make_glow_mat(Color(0.74, 0.96, 1.0), 0.85, 2.2)
 	fx._mats.append(km)
+	var spike_mm := _attach_mm(fx, spike, 8, km)
+	var s_idx := 0
 	for sx: float in [-3.25, 3.25]:
 		for sz: float in [-2.8, -0.9, 1.0, 2.9]:
-			var mi := _make_mi(spike, km)
-			mi.position = Vector3(sx, 0.62, sz)
-			mi.rotation = Vector3(randf_range(-0.18, 0.18), randf_range(0.0, TAU), -signf(sx) * 0.22)
-			fx.add_child(mi)
+			var s_rot := Vector3(randf_range(-0.18, 0.18), randf_range(0.0, TAU), -signf(sx) * 0.22)
+			spike_mm.set_instance_transform(s_idx, Transform3D(Basis.from_euler(s_rot), Vector3(sx, 0.62, sz)))
+			s_idx += 1
 
-	# Floating 3D Frost Crystals / Snowflakes drifting down!
+	# Floating 3D Frost Crystals / Snowflakes batched in 1 MultiMesh draw call!
 	var flake := _get_box(Vector3(0.14, 0.14, 0.14))
 	var flm := _make_glow_mat(Color(0.95, 0.99, 1.0), 0.88, 2.4)
 	fx._mats.append(flm)
-	for _i: int in range(16):
-		var mi := _make_mi(flake, flm)
-		mi.position = Vector3(randf_range(-2.8, 2.8), randf_range(0.5, 3.2), randf_range(-2.9, 2.9))
-		fx.add_child(mi)
-		fx._float_nodes.append(mi)
-		fx._float_base_y.append(mi.position.y)
+	fx._float_mm = _attach_mm(fx, flake, 16, flm)
+	fx._float_pos.resize(16)
+	fx._float_rot.resize(16)
+	fx._float_base_y.resize(16)
+	for i: int in range(16):
+		var p := Vector3(randf_range(-2.8, 2.8), randf_range(0.5, 3.2), randf_range(-2.9, 2.9))
+		fx._float_pos[i] = p
+		fx._float_rot[i] = Vector3(0.0, randf_range(0.0, TAU), 0.0)
+		fx._float_base_y[i] = p.y
+		fx._float_mm.set_instance_transform(i, Transform3D(Basis.from_euler(fx._float_rot[i]), p))
 	return fx
 
 
@@ -377,15 +401,19 @@ static func spawn_sakura_domain(parent: Node3D, target_team: int, owner_t: int, 
 	var petal := _get_box(Vector3(0.24, 0.03, 0.14))
 	var pm := _make_glow_mat(Color(1.0, 0.64, 0.84), 0.90, 2.2)
 	fx._mats.append(pm)
+	fx._float_mm = _attach_mm(orbit, petal, 22, pm)
+	fx._float_pos.resize(22)
+	fx._float_rot.resize(22)
+	fx._float_base_y.resize(22)
 	for i: int in range(22):
 		var ang := float(i) * TAU / 22.0
 		var r := randf_range(0.9, 3.0)
-		var mi := _make_mi(petal, pm)
-		mi.position = Vector3(cos(ang) * r, randf_range(0.45, 2.85), sin(ang) * r)
-		mi.rotation = Vector3(randf_range(-0.6, 0.6), ang, randf_range(-0.6, 0.6))
-		orbit.add_child(mi)
-		fx._float_nodes.append(mi)
-		fx._float_base_y.append(mi.position.y)
+		var p := Vector3(cos(ang) * r, randf_range(0.45, 2.85), sin(ang) * r)
+		var rot := Vector3(randf_range(-0.6, 0.6), ang, randf_range(-0.6, 0.6))
+		fx._float_pos[i] = p
+		fx._float_rot[i] = rot
+		fx._float_base_y[i] = p.y
+		fx._float_mm.set_instance_transform(i, Transform3D(Basis.from_euler(rot), p))
 	return fx
 
 
@@ -413,14 +441,18 @@ static func spawn_toxic_pool(parent: Node3D, ground_pos: Vector3, team: int, dur
 	var bub := _get_sph(0.11)
 	var bm := _make_glow_mat(Color(0.32, 1.0, 0.56), 0.82, 2.5)
 	fx._mats.append(bm)
+	fx._float_mm = _attach_mm(fx, bub, 8, bm)
+	fx._float_pos.resize(8)
+	fx._float_rot.resize(8)
+	fx._float_base_y.resize(8)
 	for i: int in range(8):
 		var ang := float(i) * TAU / 8.0
 		var r := randf_range(0.3, 1.4)
-		var mi := _make_mi(bub, bm)
-		mi.position = Vector3(cos(ang) * r, randf_range(0.1, 0.7), sin(ang) * r)
-		fx.add_child(mi)
-		fx._float_nodes.append(mi)
-		fx._float_base_y.append(mi.position.y)
+		var p := Vector3(cos(ang) * r, randf_range(0.1, 0.7), sin(ang) * r)
+		fx._float_pos[i] = p
+		fx._float_rot[i] = Vector3.ZERO
+		fx._float_base_y[i] = p.y
+		fx._float_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, p))
 	return fx
 
 
@@ -548,16 +580,24 @@ func _process(_delta: float) -> void:
 				var dir := 1.0 if i % 2 == 0 else -1.0
 				var spd := 7.5 if kind == EffectKind.TORNADO_VORTEX else (4.8 if kind == EffectKind.COSMIC_PORTAL else 3.2)
 				sn.rotation.y += dt * spd * dir
-		for i: int in range(_float_nodes.size()):
-			var fn := _float_nodes[i]
-			if fn != null and is_instance_valid(fn):
+		if _float_mm != null:
+			var n_fl := _float_pos.size()
+			for i: int in range(n_fl):
+				var p := _float_pos[i]
+				var rot := _float_rot[i]
 				if kind == EffectKind.GLACIER_DOMAIN:
-					fn.position.y -= dt * 0.85
-					fn.rotation.y += dt * 3.0
-					if fn.position.y < 0.12:
-						fn.position.y = 3.1
+					p.y -= dt * 0.85
+					if p.y < 0.12:
+						p.y = 3.1
+					rot.y += dt * 3.0
+					_float_pos[i] = p
+					_float_rot[i] = rot
+					_float_mm.set_instance_transform(i, Transform3D(Basis.from_euler(rot), p))
 				else:
-					fn.position.y = _float_base_y[i] + sin(_elapsed * 4.5 + float(i) * 1.1) * 0.22
+					p.y = _float_base_y[i] + sin(_elapsed * 4.5 + float(i) * 1.1) * 0.22
+					_float_pos[i] = p
+					var b := Basis.from_euler(rot) if rot != Vector3.ZERO else Basis.IDENTITY
+					_float_mm.set_instance_transform(i, Transform3D(b, p))
 
 	if kind == EffectKind.COSMIC_PORTAL:
 		var pop := clampf(_elapsed / 0.14, 0.1, 1.0) * clampf(life / 0.22, 0.0, 1.0)

@@ -287,3 +287,37 @@ static func _btn_box(bg: Color, border_bot: Color, bot_w: int, border_top: Color
 	st.content_margin_top = 6
 	st.content_margin_bottom = 6
 	return st
+
+
+static func configure_touch_scroll(scroll: ScrollContainer, allow_horizontal: bool = false) -> void:
+	if scroll == null:
+		return
+	if not PlatformProfile.is_mobile():
+		return
+	scroll.scroll_deadzone = 14
+	if not allow_horizontal:
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+
+
+static func make_scroll_card_pass(ctrl: Control) -> void:
+	if ctrl != null and PlatformProfile.is_mobile():
+		ctrl.mouse_filter = Control.MOUSE_FILTER_PASS
+
+
+static func apply_touch_slider_style(sl: HSlider) -> void:
+	if sl == null or not PlatformProfile.is_mobile():
+		return
+	sl.custom_minimum_size.y = maxf(sl.custom_minimum_size.y, 34.0)
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0.10, 0.16, 0.28, 0.92)
+	track.set_corner_radius_all(6)
+	track.content_margin_top = 6
+	track.content_margin_bottom = 6
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = ACCENT_CYAN
+	fill.set_corner_radius_all(6)
+	fill.content_margin_top = 6
+	fill.content_margin_bottom = 6
+	sl.add_theme_stylebox_override("slider", track)
+	sl.add_theme_stylebox_override("grabber_area", fill)
+	sl.add_theme_stylebox_override("grabber_area_highlight", fill)

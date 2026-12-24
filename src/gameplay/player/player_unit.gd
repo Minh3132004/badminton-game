@@ -598,14 +598,16 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 		_jump_charge_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_jump_charge_root.add_child(_jump_charge_fill)
 
-	# Clean minimalist directional aim reticle on opponent's court (PC desktop only)
-	if is_human and PlatformProfile.is_pc():
+	# Clean minimalist directional aim reticle on opponent's court (PC live mouse + subtle Mobile stick steer!)
+	if is_human:
 		_aim_reticle = Node3D.new()
 		_aim_reticle.top_level = true
+		_aim_reticle.visible = false
 		add_child(_aim_reticle)
 
+		var is_mob_ret := PlatformProfile.is_mobile()
 		var ret_ink_mat := StandardMaterial3D.new()
-		ret_ink_mat.albedo_color = Color(0.06, 0.08, 0.12, 0.90)
+		ret_ink_mat.albedo_color = Color(0.06, 0.08, 0.12, 0.56 if is_mob_ret else 0.90)
 		ret_ink_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		ret_ink_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 
@@ -620,7 +622,7 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 		_aim_reticle.add_child(ri_inst)
 
 		var ret_mat := StandardMaterial3D.new()
-		ret_mat.albedo_color = Color(1.0, 0.90, 0.20, 0.96)
+		ret_mat.albedo_color = Color(0.24, 0.94, 1.0, 0.72) if is_mob_ret else Color(1.0, 0.90, 0.20, 0.96)
 		ret_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		ret_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_aim_reticle_mat = ret_mat
@@ -1642,7 +1644,8 @@ func step_simulation(
 		_shot_buffer_is_skill = false
 		if is_local_viewer and skill_ready and _skill_hint_cd <= 0.0:
 			_skill_hint_cd = 1.25
-			var h_msg := "Chờ cầu bay sang sân bạn rồi bấm [Q]!" if (rules.last_hitter_team == team or (team == 0 and shuttle.global_position.z < -0.15) or (team == 1 and shuttle.global_position.z > 0.15)) else "Di chuyển lại gần cầu hơn rồi bấm [Q]!"
+			var sk_act := "chạm TUYỆT KỸ!" if PlatformProfile.is_mobile() else "bấm [Q]!"
+			var h_msg := ("Chờ cầu bay sang sân bạn rồi " + sk_act) if (rules.last_hitter_team == team or (team == 0 and shuttle.global_position.z < -0.15) or (team == 1 and shuttle.global_position.z > 0.15)) else ("Di chuyển lại gần cầu hơn rồi " + sk_act)
 			skill_blocked.emit(self, h_msg)
 	_land_squash = maxf(0.0, _land_squash - dt * 5.5)
 	_takeoff_stretch = maxf(0.0, _takeoff_stretch - dt * 7.0)
@@ -1680,14 +1683,19 @@ func step_simulation(
 	if _aim_reticle != null:
 		_aim_reticle.visible = is_local_viewer and input.has_aim
 		if _aim_reticle.visible:
+			var is_mob_r := PlatformProfile.is_mobile()
 			_aim_reticle.global_position = Vector3(input.aim_world.x, 0.028, input.aim_world.y)
-			var pulse := 1.0 + sin(_anim_time * (12.0 if smash_ready else 4.0)) * (0.12 if smash_ready else 0.04)
+			var base_sc := 1.05 if is_mob_r else 1.0
+			var pulse := base_sc * (1.0 + sin(_anim_time * (12.0 if smash_ready else 4.0)) * (0.12 if smash_ready else 0.04))
 			_aim_reticle.scale = Vector3(pulse, 1.0, pulse)
 			if _aim_reticle_mat != null:
+				var alpha_m := 0.96
 				if skill_ready and smash_ready:
-					_aim_reticle_mat.albedo_color = Color(_aura_color.r * 1.5, _aura_color.g * 1.5, _aura_color.b * 1.5, 0.98)
+					_aim_reticle_mat.albedo_color = Color(_aura_color.r * 1.5, _aura_color.g * 1.5, _aura_color.b * 1.5, alpha_m)
+				elif smash_ready or (is_mob_r and not is_grounded):
+					_aim_reticle_mat.albedo_color = Color(1.0, 0.42, 0.14, alpha_m)
 				else:
-					_aim_reticle_mat.albedo_color = Color(1.0, 0.46, 0.12, 0.98) if smash_ready else Color(1.0, 0.90, 0.22, 0.94)
+					_aim_reticle_mat.albedo_color = Color(0.24, 0.96, 1.0, alpha_m) if is_mob_r else Color(1.0, 0.90, 0.22, 0.94)
 
 	# Ground Charge-and-Release Jump (tap Space < 0.14s = Fake Jump ~0.24m; hold Space up to 0.45s = up to ~1.05m Jump Smash!)
 	_try_takeoff_jump(dt, input, rules, shuttle, dist_to_sh)
@@ -2880,7 +2888,7 @@ func set_focus_boost(active: bool) -> void:
 func update_local_aim_reticle(aim_world: Vector2, has_aim: bool) -> void:
 	if _aim_reticle == null:
 		return
-	if is_local_viewer and has_aim and not PlatformProfile.is_mobile():
+	if is_local_viewer and has_aim:
 		_aim_reticle.visible = true
 		_aim_reticle.global_position = Vector3(aim_world.x, 0.025, aim_world.y)
 	else:

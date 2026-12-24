@@ -14,8 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
+from email.utils import formatdate
 import hashlib
 import hmac
 import json
@@ -33,7 +34,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -55,27 +56,11 @@ MATCH_REPORT_COOLDOWN_SEC = float(os.getenv("BADMINTON_MATCH_COOLDOWN_SEC", "12.
 MAX_ROOMS = 200
 MAX_PEERS = 2000
 TOKEN_TTL_SEC = 30 * 86400
-GUEST_START_COINS = 200
-ACCOUNT_START_COINS = 1500
-
-RANK_TIERS: list[dict[str, Any]] = [
-    {"id": "bronze", "name": "ĐỒNG", "badge": "🥉 ĐỒNG", "min_mmr": 0, "max_mmr": 1049, "range_text": "0 – 1049 điểm"},
-    {"id": "silver", "name": "BẠC", "badge": "🥈 BẠC", "min_mmr": 1050, "max_mmr": 1199, "range_text": "1050 – 1199 điểm"},
-    {"id": "gold", "name": "VÀNG", "badge": "🥇 VÀNG", "min_mmr": 1200, "max_mmr": 1399, "range_text": "1200 – 1399 điểm"},
-    {"id": "platinum", "name": "BẠCH KIM", "badge": "💎 BẠCH KIM", "min_mmr": 1400, "max_mmr": 1599, "range_text": "1400 – 1599 điểm"},
-    {"id": "diamond", "name": "KIM CƯƠNG", "badge": "💠 KIM CƯƠNG", "min_mmr": 1600, "max_mmr": 1799, "range_text": "1600 – 1799 điểm"},
-    {"id": "master", "name": "CAO THỦ", "badge": "🔥 CAO THỦ", "min_mmr": 1800, "max_mmr": 1999, "range_text": "1800 – 1999 điểm"},
-    {"id": "grandmaster", "name": "ĐẠI CAO THỦ", "badge": "👑 ĐẠI CAO THỦ", "min_mmr": 2000, "max_mmr": 2299, "range_text": "2000 – 2299 điểm"},
-    {"id": "challenger", "name": "THÁCH ĐẤU", "badge": "⚡ THÁCH ĐẤU", "min_mmr": 2300, "max_mmr": None, "range_text": "Từ 2300 điểm trở lên"},
-]
-
-
-def _get_rank_tier(mmr: int) -> dict[str, Any]:
-    tier = RANK_TIERS[0]
-    for t in RANK_TIERS:
-        if mmr >= int(t["min_mmr"]):
-            tier = t
-    return dict(tier)
+SEED_DATA_PATH = (
+    (_SERVER_DIR / "seed_game_data.json")
+    if (_SERVER_DIR / "seed_game_data.json").exists()
+    else (_REPO_ROOT / "data" / "game_bootstrap_seed.json")
+)
 
 ALLOWED_DOWNLOADS = {
     "BadmintonPro.exe",
@@ -84,62 +69,241 @@ ALLOWED_DOWNLOADS = {
     "BadmintonPro-Web-HTML5.zip",
 }
 
-DEFAULT_UNLOCKED: dict[str, list[str]] = {
-    "outfits": [
-        "blaze_red", "striker_blue", "phantom_black", "sakura_white",
-        "frost_yuki", "volt_raiden", "sakura_mei", "viper_jin", "nova_sora", "emperor_kuro",
-    ],
-    "rackets": [
-        "solar_flame", "aero_swift", "glacier_edge", "plasma_volt", "sakura_bloom", "imperial_phoenix",
-    ],
-    "courts": [
-        "christmas_concert", "indoor_maple", "sunset_beach", "tokyo_night", "kyoto_sakura", "cyber_dome",
-    ],
-}
+_GAME_DATA_CACHE: dict[str, Any] | None = None
 
-CATALOG_DATA: dict[str, list[dict[str, Any]]] = {
-    "outfits": [
-        {"id": "blaze_red", "display_name": "Sunny Yuna", "rarity": "starter", "price_coins": 0, "model_path": "res://assets/models/characters/athlete_yuna.glb", "preview_texture": "res://assets/textures/portrait_sunny_yuna.jpg"},
-        {"id": "striker_blue", "display_name": "Striker Kai", "rarity": "starter", "price_coins": 0, "model_path": "res://assets/models/characters/athlete_kai.glb", "preview_texture": "res://assets/textures/portrait_striker_kai.jpg"},
-        {"id": "phantom_black", "display_name": "Phantom Hana", "rarity": "rare", "price_coins": 250, "model_path": "res://assets/models/characters/athlete_hana.glb", "preview_texture": "res://assets/textures/portrait_phantom_hana.jpg"},
-        {"id": "sakura_white", "display_name": "Iron Ren", "rarity": "rare", "price_coins": 300, "model_path": "res://assets/models/characters/athlete_ren.glb", "preview_texture": "res://assets/textures/portrait_iron_ren.jpg"},
-        {"id": "frost_yuki", "display_name": "Frost Yuki", "rarity": "rare", "price_coins": 350, "model_path": "res://assets/models/characters/athlete_yuna.glb", "preview_texture": "res://assets/textures/portrait_frost_yuki.jpg"},
-        {"id": "volt_raiden", "display_name": "Volt Raiden", "rarity": "epic", "price_coins": 400, "model_path": "res://assets/models/characters/athlete_kai.glb", "preview_texture": "res://assets/textures/portrait_volt_raiden.jpg"},
-        {"id": "sakura_mei", "display_name": "Sakura Mei", "rarity": "epic", "price_coins": 400, "model_path": "res://assets/models/characters/athlete_hana.glb", "preview_texture": "res://assets/textures/portrait_sakura_mei.jpg"},
-        {"id": "viper_jin", "display_name": "Viper Jin", "rarity": "epic", "price_coins": 450, "model_path": "res://assets/models/characters/athlete_ren.glb", "preview_texture": "res://assets/textures/portrait_viper_jin.jpg"},
-        {"id": "nova_sora", "display_name": "Nova Sora", "rarity": "legendary", "price_coins": 550, "model_path": "res://assets/models/characters/athlete_yuna.glb", "preview_texture": "res://assets/textures/portrait_nova_sora.jpg"},
-        {"id": "emperor_kuro", "display_name": "Emperor Kuro", "rarity": "legendary", "price_coins": 650, "model_path": "res://assets/models/characters/athlete_ren.glb", "preview_texture": "res://assets/textures/portrait_emperor_kuro.jpg"},
-    ],
-    "rackets": [
-        {"id": "solar_flame", "display_name": "Solar Flame Pro", "rarity": "starter", "price_coins": 0, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_solar.png", "frame_color": "#f24a3a", "accent_color": "#ffd638", "trail_color": "#ff7828"},
-        {"id": "aero_swift", "display_name": "Aero Swift 100", "rarity": "starter", "price_coins": 0, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_aero.png", "frame_color": "#18aefc", "accent_color": "#f8fcff", "trail_color": "#28dcff"},
-        {"id": "phantom_carbon", "display_name": "Phantom Carbon X", "rarity": "rare", "price_coins": 200, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_phantom.png", "frame_color": "#202836", "accent_color": "#18ecc0", "trail_color": "#1ceec4"},
-        {"id": "dragon_gold", "display_name": "Dragon Gold 99", "rarity": "epic", "price_coins": 400, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_gold.png", "frame_color": "#f6bc22", "accent_color": "#fff4c0", "trail_color": "#ffd842"},
-        {"id": "glacier_edge", "display_name": "Glacier Edge Zero", "rarity": "rare", "price_coins": 250, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_glacier.png", "frame_color": "#52e0ff", "accent_color": "#f0fcff", "trail_color": "#64e8ff"},
-        {"id": "plasma_volt", "display_name": "Plasma Volt X", "rarity": "epic", "price_coins": 350, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_plasma.png", "frame_color": "#ffdc2c", "accent_color": "#42eaff", "trail_color": "#ffe238"},
-        {"id": "sakura_bloom", "display_name": "Sakura Bloom Pro", "rarity": "epic", "price_coins": 350, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_sakura.png", "frame_color": "#f872a8", "accent_color": "#fff0f6", "trail_color": "#ff74b8"},
-        {"id": "imperial_phoenix", "display_name": "Imperial Phoenix", "rarity": "legendary", "price_coins": 600, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_phoenix.png", "frame_color": "#fcc222", "accent_color": "#ff5824", "trail_color": "#ff4a20"},
-    ],
-    "courts": [
-        {"id": "christmas_concert", "display_name": "Christmas Concert Dome", "rarity": "legendary", "price_coins": 0, "floor_material": "res://assets/materials/mat_court_christmas.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_christmas.png", "surround_color": "#0b162c", "line_color": "#fff5dc", "ambient_energy": 0.42, "sun_energy": 0.86},
-        {"id": "indoor_maple", "display_name": "BWF Maple Arena", "rarity": "starter", "price_coins": 0, "floor_material": "res://assets/materials/mat_court_badminton.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_maple.png", "surround_color": "#d4a46a", "line_color": "#ffffff", "ambient_energy": 0.44, "sun_energy": 0.88},
-        {"id": "sunset_beach", "display_name": "Sunset Beach Open", "rarity": "starter", "price_coins": 0, "floor_material": "res://assets/materials/mat_court_beach.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_beach.png", "surround_color": "#c4944e", "line_color": "#ffffff", "ambient_energy": 0.42, "sun_energy": 0.82},
-        {"id": "tokyo_night", "display_name": "Tokyo Neon Hall", "rarity": "rare", "price_coins": 300, "floor_material": "res://assets/materials/mat_court_night.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_tokyo.png", "surround_color": "#13223b", "line_color": "#42f0ff", "ambient_energy": 0.36, "sun_energy": 0.74},
-        {"id": "kyoto_sakura", "display_name": "Kyoto Sakura Shrine", "rarity": "epic", "price_coins": 400, "floor_material": "res://assets/materials/mat_court_sakura.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_kyoto.png", "surround_color": "#8c5947", "line_color": "#fff5f7", "ambient_energy": 0.48, "sun_energy": 0.92},
-        {"id": "cyber_dome", "display_name": "Cyber Sky Dome", "rarity": "legendary", "price_coins": 550, "floor_material": "res://assets/materials/mat_court_cyber.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_cyber.png", "surround_color": "#091428", "line_color": "#52f6ff", "ambient_energy": 0.38, "sun_energy": 0.78},
-    ],
-    "modes": [
-        {"id": "1v1", "display_name": "1v1 Đơn", "players_per_team": 1, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
-        {"id": "2v2", "display_name": "2v2 Đôi", "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
-        {"id": "2v2_coop", "display_name": "2P vs 2 MÁY", "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
-    ],
-}
 
-CATALOG_PRICES: dict[str, dict[str, int]] = {
-    cat: {item["id"]: int(item.get("price_coins", 0)) for item in items}
-    for cat, items in CATALOG_DATA.items()
-    if cat in ("outfits", "rackets", "courts")
-}
+def _invalidate_game_data_cache() -> None:
+    global _GAME_DATA_CACHE
+    _GAME_DATA_CACHE = None
+
+
+def _load_seed_json() -> dict[str, Any]:
+    if not SEED_DATA_PATH.exists():
+        raise RuntimeError(f"Missing initial DB seed file: {SEED_DATA_PATH}")
+    return json.loads(SEED_DATA_PATH.read_text(encoding="utf-8"))
+
+
+def _seed_game_tables_if_empty(conn: sqlite3.Connection) -> None:
+    """Seed normalized game tables ONCE from JSON if empty. After seeding, SQLite is the sole source of truth."""
+    seed: dict[str, Any] | None = None
+
+    def _get_seed() -> dict[str, Any]:
+        nonlocal seed
+        if seed is None:
+            seed = _load_seed_json()
+        return seed
+
+    now = datetime.now(timezone.utc).isoformat()
+    if conn.execute("SELECT COUNT(*) FROM catalog_items").fetchone()[0] == 0:
+        cat_seed = _get_seed().get("catalog", {})
+        for cat in ("outfits", "rackets", "courts", "modes"):
+            for idx, item in enumerate(cat_seed.get(cat, [])):
+                item_copy = dict(item)
+                iid = str(item_copy.pop("id"))
+                dname = str(item_copy.pop("display_name", iid))
+                rarity = str(item_copy.pop("rarity", "starter"))
+                price = int(item_copy.pop("price_coins", 0))
+                def_unlk = 1 if bool(item_copy.pop("is_default_unlocked", cat == "modes")) else 0
+                enabled = 1 if bool(item_copy.pop("enabled", True)) else 0
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO catalog_items
+                    (category, id, sort_order, display_name, rarity, price_coins, is_default_unlocked, enabled, meta_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (cat, iid, idx, dname, rarity, price, def_unlk, enabled, json.dumps(item_copy, ensure_ascii=False)),
+                )
+
+    if conn.execute("SELECT COUNT(*) FROM hero_skills").fetchone()[0] == 0:
+        for idx, sk in enumerate(_get_seed().get("hero_skills", [])):
+            sk_copy = dict(sk)
+            oid = str(sk_copy["outfit_id"])
+            sid = str(sk_copy["skill_id"])
+            hk = str(sk_copy["hero_key"])
+            hname = str(sk_copy["hero_name"])
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO hero_skills (outfit_id, sort_order, skill_id, hero_key, hero_name, data_json)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (oid, idx, sid, hk, hname, json.dumps(sk_copy, ensure_ascii=False)),
+            )
+
+    if conn.execute("SELECT COUNT(*) FROM quick_emotes").fetchone()[0] == 0:
+        for idx, em in enumerate(_get_seed().get("quick_emotes", [])):
+            conn.execute(
+                "INSERT OR IGNORE INTO quick_emotes (id, sort_order, text, icon, tip) VALUES (?, ?, ?, ?, ?)",
+                (int(em.get("id", idx)), idx, str(em["text"]), str(em["icon"]), str(em.get("tip", ""))),
+            )
+
+    if conn.execute("SELECT COUNT(*) FROM rank_tiers").fetchone()[0] == 0:
+        for idx, rt in enumerate(_get_seed().get("rank_tiers", [])):
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO rank_tiers
+                (id, sort_order, name, badge, icon, min_mmr, max_mmr, range_text, color_hex)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(rt["id"]),
+                    idx,
+                    str(rt["name"]),
+                    str(rt["badge"]),
+                    str(rt.get("icon", "")),
+                    int(rt["min_mmr"]),
+                    int(rt["max_mmr"]) if rt.get("max_mmr") is not None else None,
+                    str(rt.get("range_text", "")),
+                    str(rt.get("color_hex", "#ffffff")),
+                ),
+            )
+
+    if conn.execute("SELECT COUNT(*) FROM achievement_defs").fetchone()[0] == 0:
+        for idx, ad in enumerate(_get_seed().get("achievement_defs", [])):
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO achievement_defs (id, sort_order, title, desc, reward_coins, icon)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (str(ad["id"]), idx, str(ad["title"]), str(ad["desc"]), int(ad.get("reward_coins", 100)), str(ad.get("icon", "🏅"))),
+            )
+
+    for cfg_key in ("economy", "tournament", "physics"):
+        exists = conn.execute("SELECT 1 FROM game_config WHERE key = ?", (cfg_key,)).fetchone()
+        if not exists:
+            conn.execute(
+                "INSERT INTO game_config (key, value_json, updated_at) VALUES (?, ?, ?)",
+                (cfg_key, json.dumps(_get_seed().get(cfg_key, {}), ensure_ascii=False), now),
+            )
+
+    if not conn.execute("SELECT 1 FROM game_config WHERE key = 'config_version'").fetchone():
+        conn.execute(
+            "INSERT INTO game_config (key, value_json, updated_at) VALUES ('config_version', '1', ?)",
+            (now,),
+        )
+
+
+def _bump_config_version(conn: sqlite3.Connection) -> int:
+    row = conn.execute("SELECT value_json FROM game_config WHERE key = 'config_version'").fetchone()
+    ver = int(json.loads(row["value_json"])) + 1 if row else 1
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR REPLACE INTO game_config (key, value_json, updated_at) VALUES ('config_version', ?, ?)",
+        (json.dumps(ver), now),
+    )
+    return ver
+
+
+def _load_game_data_from_db() -> dict[str, Any]:
+    global _GAME_DATA_CACHE
+    if _GAME_DATA_CACHE is not None:
+        return _GAME_DATA_CACHE
+    with _DB_LOCK, _db_conn() as conn:
+        catalog: dict[str, list[dict[str, Any]]] = {"outfits": [], "rackets": [], "courts": [], "modes": []}
+        catalog_all: dict[str, list[dict[str, Any]]] = {"outfits": [], "rackets": [], "courts": [], "modes": []}
+        default_unlocked: dict[str, list[str]] = {"outfits": [], "rackets": [], "courts": []}
+        prices: dict[str, dict[str, int]] = {"outfits": {}, "rackets": {}, "courts": {}}
+
+        for r in conn.execute("SELECT * FROM catalog_items ORDER BY category, sort_order, id").fetchall():
+            cat = str(r["category"])
+            if cat not in catalog:
+                continue
+            meta = json.loads(r["meta_json"] or "{}")
+            item = {
+                "id": str(r["id"]),
+                "display_name": str(r["display_name"]),
+                "rarity": str(r["rarity"]),
+                "price_coins": int(r["price_coins"]),
+                "is_default_unlocked": bool(r["is_default_unlocked"]),
+                "enabled": bool(r["enabled"]),
+                **meta,
+            }
+            catalog_all[cat].append(item)
+            if bool(r["enabled"]):
+                catalog[cat].append(item)
+                if cat in prices:
+                    prices[cat][str(r["id"])] = int(r["price_coins"])
+                if cat in default_unlocked and bool(r["is_default_unlocked"]):
+                    default_unlocked[cat].append(str(r["id"]))
+
+        hero_skills = [
+            json.loads(r["data_json"])
+            for r in conn.execute("SELECT data_json FROM hero_skills ORDER BY sort_order, outfit_id").fetchall()
+        ]
+        quick_emotes = [
+            {"id": int(r["id"]), "text": str(r["text"]), "icon": str(r["icon"]), "tip": str(r["tip"])}
+            for r in conn.execute("SELECT * FROM quick_emotes ORDER BY sort_order, id").fetchall()
+        ]
+        rank_tiers = [
+            {
+                "id": str(r["id"]),
+                "name": str(r["name"]),
+                "badge": str(r["badge"]),
+                "icon": str(r["icon"]),
+                "min_mmr": int(r["min_mmr"]),
+                "max_mmr": int(r["max_mmr"]) if r["max_mmr"] is not None else None,
+                "range_text": str(r["range_text"]),
+                "color_hex": str(r["color_hex"]),
+            }
+            for r in conn.execute("SELECT * FROM rank_tiers ORDER BY sort_order, min_mmr").fetchall()
+        ]
+        achievement_defs = [
+            {
+                "id": str(r["id"]),
+                "title": str(r["title"]),
+                "desc": str(r["desc"]),
+                "reward_coins": int(r["reward_coins"]),
+                "icon": str(r["icon"]),
+            }
+            for r in conn.execute("SELECT * FROM achievement_defs ORDER BY sort_order, id").fetchall()
+        ]
+        cfg_map: dict[str, Any] = {}
+        for r in conn.execute("SELECT key, value_json FROM game_config").fetchall():
+            cfg_map[str(r["key"])] = json.loads(r["value_json"])
+
+    ver = int(cfg_map.get("config_version", 1))
+    _GAME_DATA_CACHE = {
+        "version": ver,
+        "catalog": catalog,
+        "catalog_all": catalog_all,
+        "prices": prices,
+        "default_unlocked": default_unlocked,
+        "hero_skills": hero_skills,
+        "quick_emotes": quick_emotes,
+        "rank_tiers": rank_tiers,
+        "achievement_defs": achievement_defs,
+        "achievement_map": {a["id"]: a for a in achievement_defs},
+        "economy": cfg_map.get("economy", {}),
+        "tournament": cfg_map.get("tournament", {}),
+        "physics": cfg_map.get("physics", {}),
+    }
+    return _GAME_DATA_CACHE
+
+
+def _get_bootstrap_payload() -> dict[str, Any]:
+    gd = _load_game_data_from_db()
+    return {
+        "version": gd["version"],
+        "catalog": gd["catalog"],
+        "default_unlocked": gd["default_unlocked"],
+        "hero_skills": gd["hero_skills"],
+        "quick_emotes": gd["quick_emotes"],
+        "rank_tiers": gd["rank_tiers"],
+        "achievement_defs": gd["achievement_defs"],
+        "economy": gd["economy"],
+        "tournament": gd["tournament"],
+        "physics": gd["physics"],
+    }
+
+
+def _get_rank_tier(mmr: int) -> dict[str, Any]:
+    tiers = _load_game_data_from_db()["rank_tiers"]
+    if not tiers:
+        return {"id": "bronze", "name": "ĐỒNG", "badge": "🥉 ĐỒNG", "min_mmr": 0, "max_mmr": None, "range_text": "0+"}
+    tier = tiers[0]
+    for t in tiers:
+        if mmr >= int(t["min_mmr"]):
+            tier = t
+    return dict(tier)
 
 
 # ==============================================================================
@@ -233,11 +397,52 @@ def _extract_bearer(authorization: str) -> str:
     return ""
 
 
+def _issue_match_token(room_code: str, mode_id: str, players_meta: list[dict[str, Any]]) -> str:
+    """HMAC-signed server token authorizing Ranked Elo calculation for this exact match."""
+    payload = {
+        "rc": room_code,
+        "m": mode_id,
+        "p": players_meta,
+        "exp": int(time.time()) + 3600,
+    }
+    body = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = _b64url_encode(hmac.new(_AUTH_SECRET, (b"mt:" + body.encode("ascii")), hashlib.sha256).digest())
+    return f"{body}.{sig}"
+
+
+def _verify_match_token(token: str) -> dict[str, Any] | None:
+    if not token or "." not in token:
+        return None
+    parts = token.split(".", 1)
+    if len(parts) != 2:
+        return None
+    body, sig = parts
+    expected_sig = _b64url_encode(hmac.new(_AUTH_SECRET, (b"mt:" + body.encode("ascii")), hashlib.sha256).digest())
+    if not hmac.compare_digest(sig, expected_sig):
+        return None
+    try:
+        payload = json.loads(_b64url_decode(body).decode("utf-8"))
+        if not isinstance(payload, dict) or int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def _compute_elo_delta(my_mmr: int, opp_mmr: int, won: bool) -> int:
+    expected = 1.0 / (1.0 + 10.0 ** ((opp_mmr - my_mmr) / 400.0))
+    raw = round(32.0 * ((1.0 if won else 0.0) - expected))
+    if won:
+        return max(12, min(40, int(raw)))
+    return max(-32, min(-10, int(raw)))
+
+
 # ==============================================================================
 # 1. SQLITE ACCOUNTS, PROFILES, INVENTORY & MATCH AUDIT STORE
 # ==============================================================================
 
 _DB_LOCK = threading.Lock()
+_DB_LOCAL = threading.local()
 
 
 def _db_connect() -> sqlite3.Connection:
@@ -248,8 +453,35 @@ def _db_connect() -> sqlite3.Connection:
     return conn
 
 
+@contextmanager
+def _db_conn():
+    """Persistent thread-local SQLite connection (zero per-request open/close overhead)."""
+    target_path = str(SQLITE_PATH)
+    conn: sqlite3.Connection | None = getattr(_DB_LOCAL, "conn", None)
+    cached_path: str = getattr(_DB_LOCAL, "path", "")
+    if conn is None or cached_path != target_path:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+        conn = _db_connect()
+        _DB_LOCAL.conn = conn
+        _DB_LOCAL.path = target_path
+    try:
+        yield conn
+    except sqlite3.Error:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        _DB_LOCAL.conn = None
+        _DB_LOCAL.path = ""
+        raise
+
+
 def _init_db() -> None:
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute(
             """
@@ -322,15 +554,117 @@ def _init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS catalog_items (
+                category TEXT NOT NULL,
+                id TEXT NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                display_name TEXT NOT NULL,
+                rarity TEXT NOT NULL DEFAULT 'starter',
+                price_coins INTEGER NOT NULL DEFAULT 0,
+                is_default_unlocked INTEGER NOT NULL DEFAULT 0,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                meta_json TEXT NOT NULL DEFAULT '{}',
+                PRIMARY KEY (category, id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS hero_skills (
+                outfit_id TEXT PRIMARY KEY,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                skill_id TEXT NOT NULL,
+                hero_key TEXT NOT NULL,
+                hero_name TEXT NOT NULL,
+                data_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS quick_emotes (
+                id INTEGER PRIMARY KEY,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                text TEXT NOT NULL,
+                icon TEXT NOT NULL,
+                tip TEXT NOT NULL DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS rank_tiers (
+                id TEXT PRIMARY KEY,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                name TEXT NOT NULL,
+                badge TEXT NOT NULL,
+                icon TEXT NOT NULL DEFAULT '',
+                min_mmr INTEGER NOT NULL,
+                max_mmr INTEGER,
+                range_text TEXT NOT NULL DEFAULT '',
+                color_hex TEXT NOT NULL DEFAULT '#ffffff'
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS achievement_defs (
+                id TEXT PRIMARY KEY,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                title TEXT NOT NULL,
+                desc TEXT NOT NULL,
+                reward_coins INTEGER NOT NULL DEFAULT 100,
+                icon TEXT NOT NULL DEFAULT '🏅'
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS game_config (
+                key TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tournament_runs (
+                player_key TEXT PRIMARY KEY,
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS tournament_claims (
+                claim_uid TEXT PRIMARY KEY,
+                player_key TEXT NOT NULL,
+                round_idx INTEGER NOT NULL,
+                coins_bonus INTEGER NOT NULL,
+                xp_bonus INTEGER NOT NULL,
+                is_champion INTEGER NOT NULL DEFAULT 0,
+                claimed_at TEXT NOT NULL
+            )
+            """
+        )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_players_mmr_1v1 ON players (mmr_1v1 DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_players_mmr_2v2 ON players (mmr_2v2 DESC)")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_players_account_id ON players (account_id) WHERE account_id IS NOT NULL AND account_id != ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_accounts_username ON accounts (username)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_match_reports_player ON match_reports (player_key, reported_at DESC)")
+        _seed_game_tables_if_empty(conn)
         conn.commit()
+    _invalidate_game_data_cache()
+    _load_game_data_from_db()
 
 
 def _parse_unlocked(raw_json: str | None) -> dict[str, list[str]]:
-    base = {k: list(v) for k, v in DEFAULT_UNLOCKED.items()}
+    def_u = _load_game_data_from_db()["default_unlocked"]
+    base = {k: list(v) for k, v in def_u.items()}
     if not raw_json:
         return base
     try:
@@ -348,8 +682,21 @@ def _parse_unlocked(raw_json: str | None) -> dict[str, list[str]]:
     return base
 
 
+def _parse_achievements(raw_json: str | None) -> dict[str, bool]:
+    if not raw_json:
+        return {}
+    try:
+        parsed = json.loads(raw_json)
+        if isinstance(parsed, dict):
+            return {str(k): bool(v) for k, v in parsed.items() if bool(v)}
+    except Exception:
+        pass
+    return {}
+
+
 def _db_row_to_profile(row: sqlite3.Row, acc: sqlite3.Row | None = None) -> dict[str, Any]:
     unlocked = _parse_unlocked(row["unlocked_json"] if "unlocked_json" in row.keys() else "")
+    achievements = _parse_achievements(row["achievements_json"] if "achievements_json" in row.keys() else "{}")
     trophies = int(row["trophies"]) if "trophies" in row.keys() and row["trophies"] is not None else 0
     peak_spd = int(row["peak_speed_kmh"]) if "peak_speed_kmh" in row.keys() and row["peak_speed_kmh"] is not None else 0
     return {
@@ -373,6 +720,7 @@ def _db_row_to_profile(row: sqlite3.Row, acc: sqlite3.Row | None = None) -> dict
             "trophies": trophies,
             "peak_speed_kmh": peak_spd,
         },
+        "achievements": achievements,
         "equipped": {
             "outfit_id": row["outfit_id"],
             "racket_id": row["racket_id"],
@@ -408,7 +756,7 @@ def _resolve_auth_context(authorization: str, allow_legacy_device: str = "") -> 
     player_key = str(payload["sub"])
     acc_id = str(payload.get("acc", ""))
     if acc_id:
-        with _DB_LOCK, closing(_db_connect()) as conn:
+        with _DB_LOCK, _db_conn() as conn:
             acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (acc_id,)).fetchone()
         if not acc:
             raise HTTPException(status_code=401, detail="Tài khoản không tồn tại")
@@ -434,10 +782,14 @@ def _require_admin(authorization: str, x_admin_key: str) -> None:
 # 2. HARDENED 60Hz WEBSOCKET RELAY & GLOBAL MATCHMAKING ROOM MANAGER
 # ==============================================================================
 
+RECONNECT_GRACE_SEC = 15.0
+
+
 class ConnectedPeer:
     def __init__(self, peer_id: int, ws: WebSocket) -> None:
         self.peer_id = peer_id
         self.ws = ws
+        self.reconnect_token = secrets.token_urlsafe(18)
         self.name = f"Player_{peer_id}"
         self.username = ""
         self.account_id = ""
@@ -455,6 +807,7 @@ class ConnectedPeer:
         self.ready: bool = False
         self.ping_ms: int = 0
         self.queue_mode: str | None = None
+        self.queued_at: float = 0.0
         self.connected_at: float = time.time()
         self.last_active_at: float = time.time()
         # Lightweight per-peer sliding-window rate limiters
@@ -463,6 +816,85 @@ class ConnectedPeer:
         self._bin_win_start: float = time.monotonic()
         self._bin_count: int = 0
         self._last_chat_at: float = 0.0
+        # Non-blocking per-peer outgoing writer queue + latest-only snapshot slot
+        # (eliminates spectator head-of-line blocking inside the Host's 60Hz receive loop!)
+        self._out_queue: asyncio.Queue[tuple[str, str | bytes]] = asyncio.Queue(maxsize=128)
+        self._latest_snapshot: bytes | None = None
+        self._wake_event: asyncio.Event = asyncio.Event()
+        self._writer_closed: bool = False
+        self._writer_task: asyncio.Task[Any] | None = None
+
+    def start_writer(self) -> None:
+        if self._writer_task is None or self._writer_task.done():
+            self._writer_closed = False
+            self._writer_task = asyncio.create_task(self._writer_loop())
+
+    def stop_writer(self) -> None:
+        self._writer_closed = True
+        self._latest_snapshot = None
+        self._wake_event.set()
+        if self._writer_task is not None and not self._writer_task.done():
+            self._writer_task.cancel()
+
+    def enqueue_text(self, raw_text: str) -> None:
+        if self._writer_closed:
+            return
+        if self._out_queue.full():
+            try:
+                self._out_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            self._out_queue.put_nowait(("t", raw_text))
+            self._wake_event.set()
+        except asyncio.QueueFull:
+            pass
+
+    def enqueue_bytes(self, data: bytes, is_snapshot: bool = False) -> None:
+        if self._writer_closed:
+            return
+        if is_snapshot:
+            # Latest-only snapshot coalescing: slow peers always receive the freshest state, never stale lag backlog!
+            self._latest_snapshot = data
+            self._wake_event.set()
+            return
+        if self._out_queue.full():
+            try:
+                self._out_queue.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            self._out_queue.put_nowait(("b", data))
+            self._wake_event.set()
+        except asyncio.QueueFull:
+            pass
+
+    async def _writer_loop(self) -> None:
+        try:
+            while not self._writer_closed:
+                while not self._out_queue.empty():
+                    kind, payload = self._out_queue.get_nowait()
+                    if kind == "t":
+                        await asyncio.wait_for(self.ws.send_text(payload), timeout=1.2)
+                    else:
+                        await asyncio.wait_for(self.ws.send_bytes(payload), timeout=0.6)
+                snap = self._latest_snapshot
+                if snap is not None:
+                    self._latest_snapshot = None
+                    await asyncio.wait_for(self.ws.send_bytes(snap), timeout=0.6)
+                    continue
+                self._wake_event.clear()
+                if not self._out_queue.empty() or self._latest_snapshot is not None:
+                    continue
+                await self._wake_event.wait()
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            self._writer_closed = True
+            try:
+                await self.ws.close(code=1001)
+            except Exception:
+                pass
 
     def allow_json(self) -> bool:
         now = time.monotonic()
@@ -530,6 +962,7 @@ class OnlineRoom:
         self.last_activity_at = time.time()
         self.peers: dict[int, ConnectedPeer] = {}
         self.spectators: dict[int, ConnectedPeer] = {}
+        self.disconnected_slots: dict[str, dict[str, Any]] = {}
 
     def all_members(self) -> list[ConnectedPeer]:
         return list(self.peers.values()) + list(self.spectators.values())
@@ -626,26 +1059,21 @@ class RelayHub:
         return f"R{random.randint(10000, 99999)}"
 
     async def safe_send_raw_text(self, peer: ConnectedPeer, text: str) -> None:
-        try:
-            await asyncio.wait_for(peer.ws.send_text(text), timeout=0.9)
-        except Exception:
-            pass
+        peer.enqueue_text(text)
 
     async def safe_send_json(self, peer: ConnectedPeer, payload: dict[str, Any]) -> None:
         raw = json.dumps(payload, separators=(",", ":"))
-        await self.safe_send_raw_text(peer, raw)
+        peer.enqueue_text(raw)
 
-    async def safe_send_bytes(self, peer: ConnectedPeer, data: bytes) -> None:
-        try:
-            await asyncio.wait_for(peer.ws.send_bytes(data), timeout=0.4)
-        except Exception:
-            pass
+    async def safe_send_bytes(self, peer: ConnectedPeer, data: bytes, is_snapshot: bool = False) -> None:
+        peer.enqueue_bytes(data, is_snapshot=is_snapshot)
 
     async def _send_json_many(self, targets: list[ConnectedPeer], payload: dict[str, Any]) -> None:
         if not targets:
             return
         raw = json.dumps(payload, separators=(",", ":"))
-        await asyncio.gather(*(self.safe_send_raw_text(p, raw) for p in targets), return_exceptions=True)
+        for p in targets:
+            p.enqueue_text(raw)
 
     def schedule_lobby_broadcast(self) -> None:
         """Coalesce rapid connect/room events into at most 1 serialized lobby broadcast per 200ms."""
@@ -692,10 +1120,12 @@ class RelayHub:
             self._next_peer_id += 1
             pid = self._next_peer_id
             peer = ConnectedPeer(pid, ws)
+            peer.start_writer()
             self.peers[pid] = peer
             welcome_payload = {
                 "t": "welcome",
                 "peer_id": peer.peer_id,
+                "reconnect_token": peer.reconnect_token,
                 "online_count": len(self.peers),
                 "rooms": self._list_public_rooms_unlocked(),
                 "require_login": REQUIRE_LOGIN,
@@ -728,7 +1158,7 @@ class RelayHub:
             stale_codes = [
                 code
                 for code, rm in self.rooms.items()
-                if (not rm.peers) or (now - rm.last_activity_at > 1800.0)
+                if (not rm.peers and not rm.disconnected_slots) or (now - rm.last_activity_at > 1800.0)
             ]
             for code in stale_codes:
                 rm = self.rooms.pop(code, None)
@@ -750,6 +1180,120 @@ class RelayHub:
             while peer.peer_id in q_list:
                 q_list.remove(peer.peer_id)
         peer.queue_mode = None
+        peer.queued_at = 0.0
+
+    @staticmethod
+    def _platform_host_rank(platform: str) -> int:
+        p = (platform or "pc").lower()
+        if p == "pc":
+            return 0
+        if p == "web_pc":
+            return 1
+        if p == "mobile":
+            return 2
+        return 3
+
+    def _select_quickmatch_group_unlocked(self, q_key: str, needed: int, is_ranked: bool) -> list[ConnectedPeer] | None:
+        q = self.queues[q_key]
+        q[:] = [pid for pid in q if pid in self.peers and self.peers[pid].room_code is None]
+        if len(q) < needed:
+            return None
+        if not is_ranked:
+            picked_ids = [q.pop(0) for _ in range(needed)]
+            return [self.peers[pid] for pid in picked_ids if pid in self.peers]
+
+        # MMR-band Ranked matchmaking: expand acceptable delta with wait time (100 + 12/sec, uncapped after 35s)
+        now = time.monotonic()
+        cands = [self.peers[pid] for pid in q]
+        cands.sort(key=lambda p: p.queued_at)
+        for anchor in cands:
+            wait_s = max(0.0, now - anchor.queued_at)
+            band = 100000 if wait_s >= 35.0 else int(100 + wait_s * 12.0)
+            eligible = [p for p in cands if abs(p.mmr - anchor.mmr) <= band]
+            if len(eligible) >= needed:
+                eligible.sort(key=lambda p: (abs(p.mmr - anchor.mmr), p.queued_at))
+                chosen = eligible[:needed]
+                for cp in chosen:
+                    if cp.peer_id in q:
+                        q.remove(cp.peer_id)
+                return chosen
+        return None
+
+    def _build_quickmatch_room_unlocked(
+        self, matched_peers: list[ConnectedPeer], mode_id: str, is_ranked: bool, ai_diff: str
+    ) -> tuple[list[ConnectedPeer], dict[str, Any], dict[str, Any]]:
+        # Smart Host Selection: prefer desktop PC > web PC > native mobile > web mobile, tiebreak by lowest ping!
+        ordered = sorted(
+            matched_peers,
+            key=lambda p: (self._platform_host_rank(p.platform), p.ping_ms if p.ping_ms > 0 else 999),
+        )
+        host_p = ordered[0]
+        code = self._gen_room_code()
+        db_courts = [c["id"] for c in _load_game_data_from_db()["catalog"].get("courts", [])]
+        arenas = db_courts or ["indoor_maple"]
+        mode_lbl = "2P vs 2 MÁY" if mode_id == "2v2_coop" else mode_id.upper()
+        prefix = "Xếp Hạng" if is_ranked else "Đấu Thường"
+        room = OnlineRoom(
+            code=code,
+            host_peer=host_p,
+            room_name=f"{prefix} {mode_lbl}",
+            mode_id=mode_id,
+            court_id=random.choice(arenas),
+            match_points=11,
+            is_public=False,
+            ai_diff=ai_diff,
+            is_ranked=is_ranked,
+            is_quickmatch=True,
+        )
+        slots = [(0, 0), (0, 1)] if mode_id == "2v2_coop" else [(0, 0), (1, 0), (0, 1), (1, 1)]
+        for idx, mp in enumerate(ordered):
+            mp.queue_mode = None
+            mp.queued_at = 0.0
+            mp.room_code = code
+            mp.is_spectator = False
+            mp.team, mp.slot_role = slots[idx]
+            mp.ready = True
+            room.peers[mp.peer_id] = mp
+        room.in_match = True
+        self.rooms[code] = room
+        match_token = ""
+        if room.is_ranked:
+            p_meta = [{"acc": mp.account_id, "team": mp.team, "mmr": mp.mmr} for mp in ordered if mp.account_id]
+            match_token = _issue_match_token(room.code, room.mode_id, p_meta)
+        room_state = room.room_state_payload()
+        launch_msg = {
+            "t": "launch_match",
+            "cfg": {
+                "mode_id": room.mode_id,
+                "court_id": room.court_id,
+                "match_points": room.match_points,
+                "ai_diff": room.ai_diff,
+                "is_ranked": room.is_ranked,
+                "match_token": match_token,
+                "roster": room.roster_dict(),
+                "room_code": room.code,
+                "host_peer_id": room.host_peer_id,
+                "dedicated": False,
+                "quickmatch": True,
+            },
+        }
+        return ordered, room_state, launch_msg
+
+    async def tick_ranked_matchmaker(self) -> None:
+        dispatches: list[tuple[list[ConnectedPeer], dict[str, Any], dict[str, Any]]] = []
+        async with self._lock:
+            for mode_id, needed in (("1v1", 2), ("2v2", 4)):
+                q_key = f"ranked:{mode_id}"
+                while True:
+                    grp = self._select_quickmatch_group_unlocked(q_key, needed, True)
+                    if not grp:
+                        break
+                    dispatches.append(self._build_quickmatch_room_unlocked(grp, mode_id, True, "normal"))
+        for matched_peers, room_state, launch_msg in dispatches:
+            await self._send_json_many(matched_peers, room_state)
+            await self._send_json_many(matched_peers, launch_msg)
+        if dispatches:
+            self.schedule_lobby_broadcast()
 
     def _detach_spectators_unlocked(self, room: OnlineRoom, reason: str) -> tuple[list[ConnectedPeer], dict[str, Any]]:
         specs = list(room.spectators.values())
@@ -828,10 +1372,113 @@ class RelayHub:
         self.schedule_lobby_broadcast()
 
     async def disconnect_peer(self, peer: ConnectedPeer) -> None:
+        peer.stop_writer()
+        grace_targets: list[ConnectedPeer] = []
+        grace_msg: dict[str, Any] | None = None
+        targets: list[ConnectedPeer] = []
+        leave_msg: dict[str, Any] | None = None
+        state_msg: dict[str, Any] | None = None
+        spec_targets: list[ConnectedPeer] = []
+        spec_end: dict[str, Any] | None = None
         async with self._lock:
             self._remove_from_queue_unlocked(peer)
-            targets, leave_msg, state_msg, spec_targets, spec_end = self._leave_room_unlocked(peer)
             self.peers.pop(peer.peer_id, None)
+            room = self.rooms.get(peer.room_code) if peer.room_code else None
+            # Mid-match drop -> hold slot for 15s Reconnect Grace so Wi-Fi/4G blips don't kill the match!
+            if (
+                room is not None
+                and room.in_match
+                and not peer.is_spectator
+                and peer.peer_id in room.peers
+                and len(room.peers) >= 2
+            ):
+                room.peers.pop(peer.peer_id, None)
+                room.last_activity_at = time.time()
+                slot_key = peer.reconnect_token
+                task = asyncio.create_task(self._expire_disconnected_slot(room.code, slot_key))
+                room.disconnected_slots[slot_key] = {
+                    "peer_id": peer.peer_id,
+                    "name": peer.name,
+                    "username": peer.username,
+                    "account_id": peer.account_id,
+                    "role": peer.role,
+                    "is_authenticated": peer.is_authenticated,
+                    "is_muted": peer.is_muted,
+                    "outfit_id": peer.outfit_id,
+                    "racket_id": peer.racket_id,
+                    "platform": peer.platform,
+                    "mmr": peer.mmr,
+                    "team": peer.team,
+                    "slot_role": peer.slot_role,
+                    "was_host": peer.peer_id == room.host_peer_id,
+                    "reconnect_token": peer.reconnect_token,
+                    "task": task,
+                }
+                peer.room_code = None
+                grace_targets = room.all_members()
+                grace_msg = {
+                    "t": "peer_reconnecting",
+                    "peer_id": peer.peer_id,
+                    "name": peer.name,
+                    "grace_sec": int(RECONNECT_GRACE_SEC),
+                }
+            else:
+                targets, leave_msg, state_msg, spec_targets, spec_end = self._leave_room_unlocked(peer)
+        if grace_targets and grace_msg:
+            await self._send_json_many(grace_targets, grace_msg)
+        if targets and leave_msg:
+            await self._send_json_many(targets, leave_msg)
+        if targets and state_msg:
+            await self._send_json_many(targets, state_msg)
+        if spec_targets and spec_end:
+            await self._send_json_many(spec_targets, spec_end)
+        self.schedule_lobby_broadcast()
+
+    async def _expire_disconnected_slot(self, room_code: str, slot_key: str) -> None:
+        try:
+            await asyncio.sleep(RECONNECT_GRACE_SEC)
+        except asyncio.CancelledError:
+            return
+        targets: list[ConnectedPeer] = []
+        leave_msg: dict[str, Any] | None = None
+        state_msg: dict[str, Any] | None = None
+        spec_targets: list[ConnectedPeer] = []
+        spec_end: dict[str, Any] | None = None
+        async with self._lock:
+            room = self.rooms.get(room_code)
+            if not room:
+                return
+            slot = room.disconnected_slots.pop(slot_key, None)
+            if not slot:
+                return
+            room.last_activity_at = time.time()
+            if not room.peers:
+                if not room.disconnected_slots:
+                    self.rooms.pop(room_code, None)
+                spec_targets, spec_end = self._detach_spectators_unlocked(room, "Phòng đấu đã đóng.")
+            else:
+                was_host = bool(slot.get("was_host", False))
+                was_in_match = room.in_match
+                leave_msg = {
+                    "t": "peer_left",
+                    "peer_id": int(slot["peer_id"]),
+                    "name": str(slot["name"]),
+                    "was_host": was_host,
+                }
+                if was_host:
+                    new_host = next(iter(room.peers.values()))
+                    room.host_peer_id = new_host.peer_id
+                    new_host.ready = True
+                    room.in_match = False
+                    leave_msg["new_host_id"] = new_host.peer_id
+                    if was_in_match and room.spectators:
+                        spec_targets, spec_end = self._detach_spectators_unlocked(room, "Chủ phòng đã rời trận đấu.")
+                elif len(room.peers) + len(room.disconnected_slots) < 2:
+                    room.in_match = False
+                    if was_in_match and room.spectators:
+                        spec_targets, spec_end = self._detach_spectators_unlocked(room, f"{slot['name']} đã rời trận đấu.")
+                targets = room.all_members()
+                state_msg = room.room_state_payload()
         if targets and leave_msg:
             await self._send_json_many(targets, leave_msg)
         if targets and state_msg:
@@ -856,7 +1503,7 @@ class RelayHub:
         if not acc_id:
             peer.is_authenticated = False
             return None
-        with _DB_LOCK, closing(_db_connect()) as conn:
+        with _DB_LOCK, _db_conn() as conn:
             acc = conn.execute("SELECT * FROM accounts WHERE id = ?", (acc_id,)).fetchone()
             if not acc or int(acc["token_version"]) != int(payload.get("tv", 0)):
                 return None
@@ -889,7 +1536,7 @@ class RelayHub:
 
         if msg_type == "hello":
             tok = str(data.get("token", "")).strip()
-            ban_reason = self._apply_ws_token(peer, tok)
+            ban_reason = await asyncio.to_thread(self._apply_ws_token, peer, tok)
             if ban_reason is not None:
                 await self.safe_send_json(peer, {"t": "banned", "msg": f"Tài khoản đã bị khóa: {ban_reason}"})
                 try:
@@ -903,6 +1550,61 @@ class RelayHub:
             peer.outfit_id = str(data.get("outfit_id", peer.outfit_id))[:40]
             peer.racket_id = str(data.get("racket_id", peer.racket_id))[:40]
             peer.platform = str(data.get("platform", "pc"))[:12]
+
+            # Check mid-match Reconnect Grace restoration
+            rc_room_code = str(data.get("reconnect_room", "")).strip().upper()
+            rc_tok = str(data.get("reconnect_token", "")).strip()
+            if rc_room_code and rc_tok:
+                restored_payload: dict[str, Any] | None = None
+                notify_others: list[ConnectedPeer] = []
+                notify_msg: dict[str, Any] | None = None
+                async with self._lock:
+                    rm = self.rooms.get(rc_room_code)
+                    if rm and rm.in_match:
+                        matched_key: str | None = None
+                        if rc_tok in rm.disconnected_slots:
+                            matched_key = rc_tok
+                        elif peer.account_id:
+                            for sk, sdata in rm.disconnected_slots.items():
+                                if sdata.get("account_id") and sdata["account_id"] == peer.account_id:
+                                    matched_key = sk
+                                    break
+                        if matched_key is not None:
+                            slot = rm.disconnected_slots.pop(matched_key)
+                            t_task = slot.get("task")
+                            if t_task and not t_task.done():
+                                t_task.cancel()
+                            old_pid = int(slot["peer_id"])
+                            if old_pid != peer.peer_id:
+                                self.peers.pop(peer.peer_id, None)
+                                peer.peer_id = old_pid
+                                self.peers[old_pid] = peer
+                            peer.room_code = rm.code
+                            peer.is_spectator = False
+                            peer.team = int(slot["team"])
+                            peer.slot_role = int(slot["slot_role"])
+                            peer.ready = True
+                            peer.reconnect_token = str(slot["reconnect_token"])
+                            rm.peers[peer.peer_id] = peer
+                            rm.last_activity_at = time.time()
+                            restored_payload = {
+                                "t": "reconnected",
+                                "peer_id": peer.peer_id,
+                                "reconnect_token": peer.reconnect_token,
+                                "room_code": rm.code,
+                                "host_peer_id": rm.host_peer_id,
+                                "roster": rm.roster_dict(),
+                            }
+                            notify_others = [p for p in rm.all_members() if p.peer_id != peer.peer_id]
+                            notify_msg = {"t": "peer_reconnected", "peer_id": peer.peer_id, "name": peer.name}
+                if restored_payload is not None:
+                    await self.safe_send_json(peer, restored_payload)
+                    if notify_others and notify_msg:
+                        await self._send_json_many(notify_others, notify_msg)
+                    return
+                await self.safe_send_json(peer, {"t": "reconnect_failed"})
+                return
+
             async with self._lock:
                 rooms_payload = {
                     "t": "rooms_list",
@@ -1154,56 +1856,15 @@ class RelayHub:
                 q = self.queues[q_key]
                 q[:] = [pid for pid in q if pid in self.peers and self.peers[pid].room_code is None]
                 peer.queue_mode = q_key
+                peer.queued_at = time.monotonic()
                 if peer.peer_id not in q:
                     q.append(peer.peer_id)
 
-                if len(q) >= needed:
-                    matched_ids = [q.pop(0) for _ in range(needed)]
-                    matched_peers = [self.peers[pid] for pid in matched_ids if pid in self.peers]
-                    if len(matched_peers) >= 2:
-                        host_p = matched_peers[0]
-                        code = self._gen_room_code()
-                        arenas = ["christmas_concert", "indoor_maple", "kyoto_sakura", "cyber_dome", "tokyo_night", "sunset_beach"]
-                        mode_lbl = "2P vs 2 MÁY" if mode_id == "2v2_coop" else mode_id.upper()
-                        prefix = "Xếp Hạng" if is_ranked else "Đấu Thường"
-                        room = OnlineRoom(
-                            code=code,
-                            host_peer=host_p,
-                            room_name=f"{prefix} {mode_lbl}",
-                            mode_id=mode_id,
-                            court_id=random.choice(arenas),
-                            match_points=11,
-                            is_public=False,
-                            ai_diff=str(data.get("ai_diff", "normal")),
-                            is_ranked=is_ranked,
-                            is_quickmatch=True,
-                        )
-                        slots = [(0, 0), (0, 1)] if mode_id == "2v2_coop" else [(0, 0), (1, 0), (0, 1), (1, 1)]
-                        for idx, mp in enumerate(matched_peers):
-                            mp.queue_mode = None
-                            mp.room_code = code
-                            mp.is_spectator = False
-                            mp.team, mp.slot_role = slots[idx]
-                            mp.ready = True
-                            room.peers[mp.peer_id] = mp
-                        room.in_match = True
-                        self.rooms[code] = room
-                        room_state = {"t": "room_state", "settings": room.settings_dict(), "roster": room.roster_dict()}
-                        launch_msg = {
-                            "t": "launch_match",
-                            "cfg": {
-                                "mode_id": room.mode_id,
-                                "court_id": room.court_id,
-                                "match_points": room.match_points,
-                                "ai_diff": room.ai_diff,
-                                "is_ranked": room.is_ranked,
-                                "roster": room.roster_dict(),
-                                "room_code": room.code,
-                                "host_peer_id": room.host_peer_id,
-                                "dedicated": False,
-                                "quickmatch": True,
-                            },
-                        }
+                grp = self._select_quickmatch_group_unlocked(q_key, needed, is_ranked)
+                if grp and len(grp) >= 2:
+                    matched_peers, room_state, launch_msg = self._build_quickmatch_room_unlocked(
+                        grp, mode_id, is_ranked, str(data.get("ai_diff", "normal"))
+                    )
                 if launch_msg is None:
                     q_status = {"t": "queue_status", "queued": True, "mode_id": mode_id, "is_ranked": is_ranked, "in_queue": len(q), "needed": needed}
             if old_targets and old_leave:
@@ -1450,8 +2111,8 @@ class RelayHub:
             self.schedule_lobby_broadcast()
 
     async def handle_binary(self, peer: ConnectedPeer, raw: bytes) -> None:
-        # Zero-Copy 60Hz Binary Packet Relay!
-        # Wire format from sender: [route_mode: 1B][4B placeholder][payload...]
+        # Zero-Copy Non-Blocking 60Hz Binary Packet Relay!
+        # Wire format from sender: [route_mode: 1B][4B placeholder][pkt_kind: 1B][payload...]
         if len(raw) < 6 or len(raw) > 32768 or not peer.room_code or not peer.allow_binary():
             return
         room = self.rooms.get(peer.room_code)
@@ -1459,6 +2120,7 @@ class RelayHub:
             return
         room.last_activity_at = time.time()
         route_mode = raw[0]
+        is_snapshot = raw[5] == 3 # NetPkt.WORLD_SNAPSHOT
         framed = struct.pack("<BI", route_mode, peer.peer_id) + raw[5:]
 
         if route_mode == 0:
@@ -1466,19 +2128,20 @@ class RelayHub:
                 return
             host = room.peers.get(room.host_peer_id)
             if host and host.peer_id != peer.peer_id:
-                await self.safe_send_bytes(host, framed)
+                host.enqueue_bytes(framed, is_snapshot=False)
         elif route_mode == 1:
             if peer.peer_id != room.host_peer_id:
                 return
-            targets = [p for pid, p in list(room.peers.items()) if pid != peer.peer_id] + list(room.spectators.values())
-            if targets:
-                await asyncio.gather(*(self.safe_send_bytes(p, framed) for p in targets), return_exceptions=True)
+            for pid, p in list(room.peers.items()):
+                if pid != peer.peer_id:
+                    p.enqueue_bytes(framed, is_snapshot=is_snapshot)
+            for sp in list(room.spectators.values()):
+                sp.enqueue_bytes(framed, is_snapshot=is_snapshot)
         elif route_mode == 2:
             if peer.is_spectator or peer.is_muted:
                 return
-            targets = room.all_members()
-            if targets:
-                await asyncio.gather(*(self.safe_send_bytes(p, framed) for p in targets), return_exceptions=True)
+            for m in room.all_members():
+                m.enqueue_bytes(framed, is_snapshot=False)
 
 
 hub = RelayHub()
@@ -1493,14 +2156,25 @@ async def _reaper_loop() -> None:
             pass
 
 
+async def _matchmaker_loop() -> None:
+    while True:
+        await asyncio.sleep(1.0)
+        try:
+            await hub.tick_ranked_matchmaker()
+        except Exception:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     _init_db()
     reaper = asyncio.create_task(_reaper_loop())
+    matchmaker = asyncio.create_task(_matchmaker_loop())
     try:
         yield
     finally:
         reaper.cancel()
+        matchmaker.cancel()
 
 
 app = FastAPI(title="Badminton Pro Global Online Server", version="3.0.0", lifespan=lifespan)
@@ -1598,6 +2272,38 @@ class MatchReportReq(BaseModel):
     duration_sec: int = Field(default=60, ge=1, le=7200)
     match_uid: str = Field(default="", max_length=64)
     is_ranked: bool = False
+    match_token: str = Field(default="", max_length=2048)
+    peak_speed_kmh: int = Field(default=0, ge=0, le=600)
+
+
+class AchievementUnlockReq(BaseModel):
+    achievement_id: str = Field(min_length=1, max_length=64)
+
+
+class TournamentStateReq(BaseModel):
+    state: dict[str, Any] = Field(default_factory=dict)
+
+
+class TournamentRewardReq(BaseModel):
+    round_idx: int = Field(ge=0, le=5)
+    won: bool = True
+    is_champion: bool = False
+    claim_uid: str = Field(default="", max_length=64)
+    state: dict[str, Any] | None = None
+
+
+class AdminCatalogItemReq(BaseModel):
+    display_name: str = Field(min_length=1, max_length=64)
+    rarity: str = Field(default="starter", max_length=24)
+    price_coins: int = Field(default=0, ge=0, le=1_000_000)
+    is_default_unlocked: bool = False
+    enabled: bool = True
+    sort_order: int = 0
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class AdminSectionUpdateReq(BaseModel):
+    data: Any
 
 
 class AdminBanReq(BaseModel):
@@ -1641,9 +2347,20 @@ def health() -> dict[str, Any]:
     }
 
 
+@app.get("/v1/bootstrap")
+def get_bootstrap(if_none_match: str = Header(default="")) -> Response:
+    payload = _get_bootstrap_payload()
+    etag = f'"cfg-v{payload["version"]}"'
+    hdrs = {"Cache-Control": "no-cache", "ETag": etag}
+    if if_none_match and if_none_match.strip().removeprefix("W/").strip() == etag:
+        return Response(status_code=304, headers=hdrs)
+    return JSONResponse(payload, headers=hdrs)
+
+
 @app.get("/v1/catalog")
 def get_catalog() -> JSONResponse:
-    return JSONResponse(CATALOG_DATA, headers={"Cache-Control": "public, max-age=300"})
+    gd = _load_game_data_from_db()
+    return JSONResponse(gd["catalog"], headers={"Cache-Control": "no-cache", "ETag": f'"cfg-v{gd["version"]}"'})
 
 
 @app.get("/v1/version")
@@ -1658,6 +2375,31 @@ def get_release_version() -> JSONResponse:
         except Exception:
             pass
     return JSONResponse({"available": False, "version": ""}, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/manifest.webmanifest")
+def web_app_manifest() -> JSONResponse:
+    return JSONResponse(
+        {
+            "name": "Badminton Pro — Cầu Lông 3D",
+            "short_name": "Badminton Pro",
+            "description": "Game cầu lông 3D anime chibi 1v1 / 2v2 / Online đa nền tảng.",
+            "start_url": "/",
+            "scope": "/",
+            "display": "fullscreen",
+            "orientation": "landscape",
+            "background_color": "#060d1a",
+            "theme_color": "#060d1a",
+            "icons": [
+                {"src": "/index.144x144.png", "sizes": "144x144", "type": "image/png"},
+                {"src": "/index.180x180.png", "sizes": "180x180", "type": "image/png"},
+                {"src": "/index.512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+                {"src": "/portal-assets/logo.png", "sizes": "512x512", "type": "image/png"},
+            ],
+        },
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @app.get("/index.service.worker.js")
@@ -1808,7 +2550,7 @@ def auth_register(req: RegisterReq) -> dict[str, Any]:
     pw_hash, salt_hex = _hash_password(req.password)
     role = "admin" if (ADMIN_USERNAME and uname.lower() == ADMIN_USERNAME) else "player"
 
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         exists = conn.execute("SELECT 1 FROM accounts WHERE username = ?", (uname,)).fetchone()
         if exists:
             raise HTTPException(status_code=409, detail="Tên đăng nhập đã tồn tại, hãy chọn tên khác")
@@ -1822,6 +2564,13 @@ def auth_register(req: RegisterReq) -> dict[str, Any]:
         )
 
         # Seamless Guest-to-Account upgrade: if current device has an unbound guest row, bind it so player keeps all progress!
+        gd = _load_game_data_from_db()
+        econ = gd["economy"]
+        acc_start_coins = int(econ.get("account_start_coins", 1500))
+        def_unlocked_json = json.dumps(gd["default_unlocked"])
+        def_outfit = str(econ.get("default_outfit_id", "blaze_red"))
+        def_racket = str(econ.get("default_racket_id", "solar_flame"))
+        def_court = str(econ.get("default_court_id", "christmas_concert"))
         player_key = f"acc:{acc_id}"
         if dev_id:
             guest_row = conn.execute(
@@ -1832,17 +2581,17 @@ def auth_register(req: RegisterReq) -> dict[str, Any]:
                 player_key = str(guest_row["device_id"])
                 conn.execute(
                     "UPDATE players SET account_id = ?, display_name = ?, coins = MAX(coins, ?), updated_at = ? WHERE device_id = ?",
-                    (acc_id, clean_display, ACCOUNT_START_COINS, now, player_key),
+                    (acc_id, clean_display, acc_start_coins, now, player_key),
                 )
             else:
                 conn.execute(
-                    "INSERT INTO players (device_id, account_id, display_name, coins, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                    (player_key, acc_id, clean_display, ACCOUNT_START_COINS, json.dumps(DEFAULT_UNLOCKED), now),
+                    "INSERT INTO players (device_id, account_id, display_name, coins, outfit_id, racket_id, court_id, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (player_key, acc_id, clean_display, acc_start_coins, def_outfit, def_racket, def_court, def_unlocked_json, now),
                 )
         else:
             conn.execute(
-                "INSERT INTO players (device_id, account_id, display_name, coins, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (player_key, acc_id, clean_display, ACCOUNT_START_COINS, json.dumps(DEFAULT_UNLOCKED), now),
+                "INSERT INTO players (device_id, account_id, display_name, coins, outfit_id, racket_id, court_id, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (player_key, acc_id, clean_display, acc_start_coins, def_outfit, def_racket, def_court, def_unlocked_json, now),
             )
         conn.commit()
         acc_row = conn.execute("SELECT * FROM accounts WHERE id = ?", (acc_id,)).fetchone()
@@ -1863,7 +2612,7 @@ def auth_login(req: LoginReq) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
     dev_id = req.device_id.strip()[:128]
 
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         acc_row = conn.execute("SELECT * FROM accounts WHERE username = ?", (uname,)).fetchone()
         if not acc_row or not _verify_password(req.password, acc_row["password_hash"], acc_row["salt"]):
             raise HTTPException(status_code=401, detail="Sai tên đăng nhập hoặc mật khẩu")
@@ -1875,10 +2624,26 @@ def auth_login(req: LoginReq) -> dict[str, Any]:
         conn.execute("UPDATE accounts SET last_login_at = ?, last_device_id = ? WHERE id = ?", (now, dev_id or acc_row["last_device_id"], acc_id))
         p_row = conn.execute("SELECT * FROM players WHERE account_id = ?", (acc_id,)).fetchone()
         if not p_row:
+            gd = _load_game_data_from_db()
+            econ = gd["economy"]
             player_key = f"acc:{acc_id}"
             conn.execute(
-                "INSERT OR IGNORE INTO players (device_id, account_id, display_name, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (player_key, acc_id, acc_row["display_name"], json.dumps(DEFAULT_UNLOCKED), now),
+                """
+                INSERT OR IGNORE INTO players
+                (device_id, account_id, display_name, coins, outfit_id, racket_id, court_id, unlocked_json, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    player_key,
+                    acc_id,
+                    acc_row["display_name"],
+                    int(econ.get("account_start_coins", 1500)),
+                    str(econ.get("default_outfit_id", "blaze_red")),
+                    str(econ.get("default_racket_id", "solar_flame")),
+                    str(econ.get("default_court_id", "christmas_concert")),
+                    json.dumps(gd["default_unlocked"]),
+                    now,
+                ),
             )
             p_row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
         conn.commit()
@@ -1904,7 +2669,7 @@ def auth_login(req: LoginReq) -> dict[str, Any]:
 @app.get("/v1/auth/me")
 def auth_me(authorization: str = Header(default="")) -> dict[str, Any]:
     player_key, acc_row, _payload = _resolve_auth_context(authorization)
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         p_row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
         if not p_row:
             raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ người chơi")
@@ -1918,7 +2683,7 @@ def auth_me(authorization: str = Header(default="")) -> dict[str, Any]:
 def auth_logout(req: LogoutReq = LogoutReq(), authorization: str = Header(default="")) -> dict[str, Any]:
     _player_key, acc_row, _payload = _resolve_auth_context(authorization)
     if acc_row and req.all_devices:
-        with _DB_LOCK, closing(_db_connect()) as conn:
+        with _DB_LOCK, _db_conn() as conn:
             conn.execute("UPDATE accounts SET token_version = token_version + 1 WHERE id = ?", (acc_row["id"],))
             conn.commit()
     return {"ok": True}
@@ -1933,7 +2698,7 @@ def auth_change_password(req: ChangePasswordReq, authorization: str = Header(def
         raise HTTPException(status_code=401, detail="Mật khẩu hiện tại không đúng")
     new_hash, new_salt = _hash_password(req.new_password)
     new_tv = int(acc_row["token_version"]) + 1
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         conn.execute(
             "UPDATE accounts SET password_hash = ?, salt = ?, token_version = ? WHERE id = ?",
             (new_hash, new_salt, new_tv, acc_row["id"]),
@@ -1957,7 +2722,7 @@ def auth_update_profile(req: UpdateProfileReq, authorization: str = Header(defau
     if not clean_name:
         raise HTTPException(status_code=400, detail="Tên hiển thị không được trống")
     now = datetime.now(timezone.utc).isoformat()
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         conn.execute("UPDATE players SET display_name = ?, updated_at = ? WHERE device_id = ?", (clean_name, now, player_key))
         if acc_row is not None:
             conn.execute("UPDATE accounts SET display_name = ? WHERE id = ?", (clean_name, acc_row["id"]))
@@ -1971,7 +2736,7 @@ def auth_update_profile(req: UpdateProfileReq, authorization: str = Header(defau
 def auth_guest(req: GuestAuthReq) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
     clean_name = req.display_name.strip()[:20] or "Khách"
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         guest_key = req.device_id
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (guest_key,)).fetchone()
         # NEVER leak or hand out a guest token for a device_id already bound to a registered account!
@@ -1979,9 +2744,20 @@ def auth_guest(req: GuestAuthReq) -> dict[str, Any]:
             guest_key = f"guest:{req.device_id}"
             row = conn.execute("SELECT * FROM players WHERE device_id = ?", (guest_key,)).fetchone()
         if not row:
+            gd = _load_game_data_from_db()
+            econ = gd["economy"]
             conn.execute(
-                "INSERT INTO players (device_id, display_name, coins, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (guest_key, clean_name, GUEST_START_COINS, json.dumps(DEFAULT_UNLOCKED), now),
+                "INSERT INTO players (device_id, display_name, coins, outfit_id, racket_id, court_id, unlocked_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    guest_key,
+                    clean_name,
+                    int(econ.get("guest_start_coins", 200)),
+                    str(econ.get("default_outfit_id", "blaze_red")),
+                    str(econ.get("default_racket_id", "solar_flame")),
+                    str(econ.get("default_court_id", "christmas_concert")),
+                    json.dumps(gd["default_unlocked"]),
+                    now,
+                ),
             )
             conn.commit()
             row = conn.execute("SELECT * FROM players WHERE device_id = ?", (guest_key,)).fetchone()
@@ -2007,13 +2783,13 @@ def locker_purchase(req: LockerUpdateReq, authorization: str = Header(default=""
     col = col_map.get(req.category)
     if not col:
         raise HTTPException(status_code=400, detail="Danh mục vật phẩm không hợp lệ")
-    cat_prices = CATALOG_PRICES.get(req.category, {})
+    cat_prices = _load_game_data_from_db()["prices"].get(req.category, {})
     if req.item_id not in cat_prices:
         raise HTTPException(status_code=404, detail="Không tìm thấy vật phẩm")
     price = int(cat_prices[req.item_id])
     now = datetime.now(timezone.utc).isoformat()
 
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy người chơi")
@@ -2040,11 +2816,11 @@ def locker_equip(req: LockerUpdateReq, authorization: str = Header(default="")) 
     col = col_map.get(req.category)
     if not col:
         raise HTTPException(status_code=400, detail="Danh mục vật phẩm không hợp lệ")
-    if req.item_id not in CATALOG_PRICES.get(req.category, {}):
+    if req.item_id not in _load_game_data_from_db()["prices"].get(req.category, {}):
         raise HTTPException(status_code=404, detail="Không tìm thấy vật phẩm")
     now = datetime.now(timezone.utc).isoformat()
 
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy người chơi")
@@ -2060,7 +2836,7 @@ def locker_equip(req: LockerUpdateReq, authorization: str = Header(default="")) 
 @app.get("/v1/leaderboard")
 def leaderboard(mode_id: str = Query(default="1v1"), limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
     col = "mmr_2v2" if mode_id == "2v2" else "mmr_1v1"
-    with closing(_db_connect()) as conn:
+    with _db_conn() as conn:
         rows = conn.execute(
             f"""
             SELECT p.display_name, p.level, p.{col} AS mmr, p.wins, p.losses,
@@ -2082,16 +2858,34 @@ def report_match(
     authorization: str = Header(default=""),
 ) -> dict[str, Any]:
     player_key, acc_row, _payload = _resolve_auth_context(authorization)
+    econ = _load_game_data_from_db()["economy"]
     eff_ranked = bool(req.is_ranked) and acc_row is not None and req.mode_id in ("1v1", "2v2")
-    coins_gain = (100 if req.won else 35) if eff_ranked else (75 if req.won else 25)
-    xp_gain = (120 if req.won else 45) if eff_ranked else (95 if req.won else 35)
+    if eff_ranked:
+        coins_gain = int(econ.get("ranked_win_coins", 100) if req.won else econ.get("ranked_loss_coins", 35))
+        xp_gain = int(econ.get("ranked_win_xp", 120) if req.won else econ.get("ranked_loss_xp", 45))
+    else:
+        coins_gain = int(econ.get("casual_win_coins", 75) if req.won else econ.get("casual_loss_coins", 25))
+        xp_gain = int(econ.get("casual_win_xp", 95) if req.won else econ.get("casual_loss_xp", 35))
+    xp_per_level = max(50, int(econ.get("xp_per_level", 200)))
     mmr_delta = (25 if req.won else -15) if eff_ranked else 0
+    if eff_ranked and req.match_token:
+        mt = _verify_match_token(req.match_token)
+        if mt and str(mt.get("m", "")) == req.mode_id:
+            parts_meta = mt.get("p", [])
+            my_acc_id = str(acc_row["id"])
+            my_entry = next((x for x in parts_meta if str(x.get("acc", "")) == my_acc_id), None)
+            if my_entry is not None:
+                my_t = int(my_entry.get("team", 0))
+                opp_mmrs = [int(x.get("mmr", 1000)) for x in parts_meta if int(x.get("team", -1)) != my_t]
+                if opp_mmrs:
+                    avg_opp = int(round(sum(opp_mmrs) / len(opp_mmrs)))
+                    mmr_delta = _compute_elo_delta(int(my_entry.get("mmr", 1000)), avg_opp, req.won)
     col = "mmr_2v2" if req.mode_id in ("2v2", "2v2_coop") else "mmr_1v1"
     now_iso = datetime.now(timezone.utc).isoformat()
     now_ts = time.time()
     match_uid = req.match_uid.strip()[:64]
 
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ người chơi")
@@ -2110,9 +2904,10 @@ def report_match(
         conn.execute(
             f"""
             UPDATE players
-            SET coins = coins + ?, xp = xp + ?, level = 1 + ((xp + ?) / 200),
+            SET coins = coins + ?, xp = xp + ?, level = 1 + ((xp + ?) / ?),
                 {col} = MAX(0, {col} + ?), matches_played = matches_played + 1,
                 wins = wins + ?, losses = losses + ?, smashes = smashes + ?, drops = drops + ?,
+                peak_speed_kmh = MAX(COALESCE(peak_speed_kmh, 0), ?),
                 last_match_report_at = ?, updated_at = ?
             WHERE device_id = ?
             """,
@@ -2120,11 +2915,13 @@ def report_match(
                 coins_gain,
                 xp_gain,
                 xp_gain,
+                xp_per_level,
                 mmr_delta,
                 1 if req.won else 0,
                 0 if req.won else 1,
                 req.smashes,
                 req.drops,
+                int(req.peak_speed_kmh),
                 now_ts,
                 now_iso,
                 player_key,
@@ -2148,9 +2945,355 @@ def report_match(
     return prof
 
 
+@app.get("/v1/matches/history")
+def match_history(limit: int = Query(default=20, ge=1, le=50), authorization: str = Header(default="")) -> dict[str, Any]:
+    player_key, _acc_row, _payload = _resolve_auth_context(authorization)
+    with _db_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT match_uid, mode_id, court_id, score_a, score_b, won, mmr_delta, reported_at
+            FROM match_reports
+            WHERE player_key = ?
+            ORDER BY reported_at DESC
+            LIMIT ?
+            """,
+            (player_key, limit),
+        ).fetchall()
+    return {"matches": [dict(r) for r in rows]}
+
+
+@app.post("/v1/achievements/unlock")
+def unlock_achievement(req: AchievementUnlockReq, authorization: str = Header(default="")) -> dict[str, Any]:
+    player_key, acc_row, _payload = _resolve_auth_context(authorization)
+    ach_id = req.achievement_id.strip()
+    ach_def = _load_game_data_from_db()["achievement_map"].get(ach_id)
+    if not ach_def:
+        raise HTTPException(status_code=404, detail="Không tìm thấy thành tựu")
+    now = datetime.now(timezone.utc).isoformat()
+    newly_unlocked = False
+    reward_coins = 0
+
+    with _DB_LOCK, _db_conn() as conn:
+        row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ người chơi")
+        achs = _parse_achievements(row["achievements_json"])
+        if not achs.get(ach_id):
+            achs[ach_id] = True
+            newly_unlocked = True
+            reward_coins = int(ach_def.get("reward_coins", 100))
+            conn.execute(
+                "UPDATE players SET achievements_json = ?, coins = coins + ?, updated_at = ? WHERE device_id = ?",
+                (json.dumps(achs), reward_coins, now, player_key),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
+    return {
+        "newly_unlocked": newly_unlocked,
+        "reward_coins": reward_coins,
+        "achievement": ach_def,
+        "profile": _db_row_to_profile(row, acc_row),
+    }
+
+
+@app.get("/v1/tournament/state")
+def get_tournament_state(authorization: str = Header(default="")) -> dict[str, Any]:
+    player_key, _acc_row, _payload = _resolve_auth_context(authorization)
+    with _db_conn() as conn:
+        row = conn.execute("SELECT state_json, updated_at FROM tournament_runs WHERE player_key = ?", (player_key,)).fetchone()
+    if not row:
+        return {"has_state": False, "state": {}}
+    try:
+        st = json.loads(row["state_json"])
+    except Exception:
+        st = {}
+    return {"has_state": bool(st), "state": st, "updated_at": row["updated_at"]}
+
+
+@app.put("/v1/tournament/state")
+def save_tournament_state(req: TournamentStateReq, authorization: str = Header(default="")) -> dict[str, Any]:
+    player_key, _acc_row, _payload = _resolve_auth_context(authorization)
+    now = datetime.now(timezone.utc).isoformat()
+    raw = json.dumps(req.state, ensure_ascii=False)
+    if len(raw) > 65536:
+        raise HTTPException(status_code=400, detail="Trạng thái giải đấu vượt quá giới hạn")
+    with _DB_LOCK, _db_conn() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO tournament_runs (player_key, state_json, updated_at) VALUES (?, ?, ?)",
+            (player_key, raw, now),
+        )
+        conn.commit()
+    return {"ok": True}
+
+
+@app.post("/v1/tournament/reward")
+def claim_tournament_reward(req: TournamentRewardReq, authorization: str = Header(default="")) -> dict[str, Any]:
+    player_key, acc_row, _payload = _resolve_auth_context(authorization)
+    gd = _load_game_data_from_db()
+    tcfg = gd["tournament"]
+    econ = gd["economy"]
+    xp_per_level = max(50, int(econ.get("xp_per_level", 200)))
+    r_idx = max(0, min(2, int(req.round_idx)))
+    if not req.won:
+        coins_bonus = int(tcfg.get("elim_base_coins", 40)) + r_idx * int(tcfg.get("elim_per_round_coins", 35))
+        xp_bonus = int(tcfg.get("elim_base_xp", 50)) + r_idx * int(tcfg.get("elim_per_round_xp", 40))
+    elif req.is_champion or r_idx >= 2:
+        coins_bonus = int(tcfg.get("champion_coins", 350))
+        xp_bonus = int(tcfg.get("champion_xp", 400))
+    else:
+        next_r = r_idx + 1
+        coins_bonus = int(tcfg.get("advance_base_coins", 60)) + next_r * int(tcfg.get("advance_per_round_coins", 40))
+        xp_bonus = int(tcfg.get("advance_base_xp", 80)) + next_r * int(tcfg.get("advance_per_round_xp", 45))
+
+    claim_uid = req.claim_uid.strip()[:64] or f"tc_{secrets.token_hex(8)}"
+    now = datetime.now(timezone.utc).isoformat()
+    trophy_inc = 1 if (req.won and req.is_champion) else 0
+
+    with _DB_LOCK, _db_conn() as conn:
+        row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ người chơi")
+        dup = conn.execute("SELECT coins_bonus, xp_bonus FROM tournament_claims WHERE claim_uid = ?", (claim_uid,)).fetchone()
+        if dup:
+            return {
+                "already_claimed": True,
+                "coins_bonus": int(dup["coins_bonus"]),
+                "xp_bonus": int(dup["xp_bonus"]),
+                "profile": _db_row_to_profile(row, acc_row),
+            }
+        conn.execute(
+            """
+            UPDATE players
+            SET coins = coins + ?, xp = xp + ?, level = 1 + ((xp + ?) / ?),
+                trophies = COALESCE(trophies, 0) + ?, updated_at = ?
+            WHERE device_id = ?
+            """,
+            (coins_bonus, xp_bonus, xp_bonus, xp_per_level, trophy_inc, now, player_key),
+        )
+        conn.execute(
+            """
+            INSERT INTO tournament_claims (claim_uid, player_key, round_idx, coins_bonus, xp_bonus, is_champion, claimed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (claim_uid, player_key, r_idx, coins_bonus, xp_bonus, trophy_inc, now),
+        )
+        if req.state is not None:
+            raw_st = json.dumps(req.state, ensure_ascii=False)
+            if len(raw_st) <= 65536:
+                conn.execute(
+                    "INSERT OR REPLACE INTO tournament_runs (player_key, state_json, updated_at) VALUES (?, ?, ?)",
+                    (player_key, raw_st, now),
+                )
+        conn.commit()
+        row = conn.execute("SELECT * FROM players WHERE device_id = ?", (player_key,)).fetchone()
+
+    return {
+        "already_claimed": False,
+        "coins_bonus": coins_bonus,
+        "xp_bonus": xp_bonus,
+        "profile": _db_row_to_profile(row, acc_row),
+    }
+
+
 # ==============================================================================
-# 7. ADMIN USER CONTROL ENDPOINTS (/v1/admin/*)
+# 7. ADMIN USER & LIVE DATABASE CONFIG ENDPOINTS (/v1/admin/*)
 # ==============================================================================
+
+@app.get("/v1/admin/config")
+def admin_get_config(
+    authorization: str = Header(default=""),
+    x_admin_key: str = Header(default=""),
+) -> dict[str, Any]:
+    _require_admin(authorization, x_admin_key)
+    gd = _load_game_data_from_db()
+    return {
+        "version": gd["version"],
+        "catalog": gd["catalog_all"],
+        "hero_skills": gd["hero_skills"],
+        "quick_emotes": gd["quick_emotes"],
+        "rank_tiers": gd["rank_tiers"],
+        "achievement_defs": gd["achievement_defs"],
+        "economy": gd["economy"],
+        "tournament": gd["tournament"],
+        "physics": gd["physics"],
+    }
+
+
+@app.put("/v1/admin/config/catalog/{category}/{item_id}")
+def admin_upsert_catalog_item(
+    category: str,
+    item_id: str,
+    req: AdminCatalogItemReq,
+    authorization: str = Header(default=""),
+    x_admin_key: str = Header(default=""),
+) -> dict[str, Any]:
+    _require_admin(authorization, x_admin_key)
+    if category not in ("outfits", "rackets", "courts", "modes"):
+        raise HTTPException(status_code=400, detail="Danh mục không hợp lệ")
+    clean_id = item_id.strip()[:48]
+    with _DB_LOCK, _db_conn() as conn:
+        existing = conn.execute(
+            "SELECT sort_order, meta_json FROM catalog_items WHERE category = ? AND id = ?",
+            (category, clean_id),
+        ).fetchone()
+        meta = json.loads(existing["meta_json"]) if existing else {}
+        if req.meta:
+            meta.update(req.meta)
+        sort_ord = req.sort_order if (existing is None or req.sort_order != 0) else int(existing["sort_order"])
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO catalog_items
+            (category, id, sort_order, display_name, rarity, price_coins, is_default_unlocked, enabled, meta_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                category,
+                clean_id,
+                sort_ord,
+                req.display_name.strip(),
+                req.rarity.strip(),
+                int(req.price_coins),
+                1 if req.is_default_unlocked else 0,
+                1 if req.enabled else 0,
+                json.dumps(meta, ensure_ascii=False),
+            ),
+        )
+        ver = _bump_config_version(conn)
+        conn.commit()
+    _invalidate_game_data_cache()
+    return {"ok": True, "version": ver, "category": category, "id": clean_id}
+
+
+@app.delete("/v1/admin/config/catalog/{category}/{item_id}")
+def admin_delete_catalog_item(
+    category: str,
+    item_id: str,
+    authorization: str = Header(default=""),
+    x_admin_key: str = Header(default=""),
+) -> dict[str, Any]:
+    _require_admin(authorization, x_admin_key)
+    if category not in ("outfits", "rackets", "courts", "modes"):
+        raise HTTPException(status_code=400, detail="Danh mục không hợp lệ")
+    with _DB_LOCK, _db_conn() as conn:
+        conn.execute("DELETE FROM catalog_items WHERE category = ? AND id = ?", (category, item_id.strip()))
+        ver = _bump_config_version(conn)
+        conn.commit()
+    _invalidate_game_data_cache()
+    return {"ok": True, "version": ver}
+
+
+@app.put("/v1/admin/config/section/{section}")
+def admin_update_config_section(
+    section: str,
+    req: AdminSectionUpdateReq,
+    authorization: str = Header(default=""),
+    x_admin_key: str = Header(default=""),
+) -> dict[str, Any]:
+    _require_admin(authorization, x_admin_key)
+    now = datetime.now(timezone.utc).isoformat()
+    payload = req.data
+    with _DB_LOCK, _db_conn() as conn:
+        try:
+            if section in ("economy", "tournament", "physics"):
+                if not isinstance(payload, dict):
+                    raise HTTPException(status_code=400, detail="Dữ liệu phải là JSON object")
+                conn.execute(
+                    "INSERT OR REPLACE INTO game_config (key, value_json, updated_at) VALUES (?, ?, ?)",
+                    (section, json.dumps(payload, ensure_ascii=False), now),
+                )
+            elif section == "rank_tiers":
+                if not isinstance(payload, list) or not payload:
+                    raise HTTPException(status_code=400, detail="rank_tiers phải là danh sách không rỗng")
+                conn.execute("DELETE FROM rank_tiers")
+                for idx, rt in enumerate(payload):
+                    conn.execute(
+                        """
+                        INSERT INTO rank_tiers (id, sort_order, name, badge, icon, min_mmr, max_mmr, range_text, color_hex)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            str(rt["id"]), idx, str(rt["name"]), str(rt["badge"]), str(rt.get("icon", "")),
+                            int(rt["min_mmr"]), int(rt["max_mmr"]) if rt.get("max_mmr") is not None else None,
+                            str(rt.get("range_text", "")), str(rt.get("color_hex", "#ffffff")),
+                        ),
+                    )
+            elif section == "achievement_defs":
+                if not isinstance(payload, list):
+                    raise HTTPException(status_code=400, detail="achievement_defs phải là danh sách")
+                conn.execute("DELETE FROM achievement_defs")
+                for idx, ad in enumerate(payload):
+                    conn.execute(
+                        "INSERT INTO achievement_defs (id, sort_order, title, desc, reward_coins, icon) VALUES (?, ?, ?, ?, ?, ?)",
+                        (str(ad["id"]), idx, str(ad["title"]), str(ad["desc"]), int(ad.get("reward_coins", 100)), str(ad.get("icon", "🏅"))),
+                    )
+            elif section == "quick_emotes":
+                if not isinstance(payload, list):
+                    raise HTTPException(status_code=400, detail="quick_emotes phải là danh sách")
+                conn.execute("DELETE FROM quick_emotes")
+                for idx, em in enumerate(payload):
+                    conn.execute(
+                        "INSERT INTO quick_emotes (id, sort_order, text, icon, tip) VALUES (?, ?, ?, ?, ?)",
+                        (int(em.get("id", idx)), idx, str(em["text"]), str(em["icon"]), str(em.get("tip", ""))),
+                    )
+            elif section == "hero_skills":
+                if not isinstance(payload, list) or not payload:
+                    raise HTTPException(status_code=400, detail="hero_skills phải là danh sách không rỗng")
+                conn.execute("DELETE FROM hero_skills")
+                for idx, sk in enumerate(payload):
+                    conn.execute(
+                        """
+                        INSERT INTO hero_skills (outfit_id, sort_order, skill_id, hero_key, hero_name, data_json)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            str(sk["outfit_id"]), idx, str(sk["skill_id"]), str(sk["hero_key"]),
+                            str(sk["hero_name"]), json.dumps(sk, ensure_ascii=False),
+                        ),
+                    )
+            else:
+                raise HTTPException(status_code=400, detail=f"Mục cấu hình không hợp lệ: {section}")
+        except HTTPException:
+            raise
+        except (KeyError, TypeError, ValueError) as exc:
+            conn.rollback()
+            raise HTTPException(status_code=400, detail=f"Thiếu trường bắt buộc hoặc sai kiểu dữ liệu: {exc}")
+        ver = _bump_config_version(conn)
+        conn.commit()
+    _invalidate_game_data_cache()
+    return {"ok": True, "version": ver, "section": section}
+
+
+@app.post("/v1/admin/config/reset/{section}")
+def admin_reset_config_section(
+    section: str,
+    authorization: str = Header(default=""),
+    x_admin_key: str = Header(default=""),
+) -> dict[str, Any]:
+    _require_admin(authorization, x_admin_key)
+    valid = {"catalog", "economy", "tournament", "physics", "rank_tiers", "achievement_defs", "quick_emotes", "hero_skills", "all"}
+    if section not in valid:
+        raise HTTPException(status_code=400, detail=f"Mục khôi phục không hợp lệ: {section}")
+    with _DB_LOCK, _db_conn() as conn:
+        if section in ("catalog", "all"):
+            conn.execute("DELETE FROM catalog_items")
+        if section in ("hero_skills", "all"):
+            conn.execute("DELETE FROM hero_skills")
+        if section in ("quick_emotes", "all"):
+            conn.execute("DELETE FROM quick_emotes")
+        if section in ("rank_tiers", "all"):
+            conn.execute("DELETE FROM rank_tiers")
+        if section in ("achievement_defs", "all"):
+            conn.execute("DELETE FROM achievement_defs")
+        if section in ("economy", "tournament", "physics"):
+            conn.execute("DELETE FROM game_config WHERE key = ?", (section,))
+        elif section == "all":
+            conn.execute("DELETE FROM game_config WHERE key IN ('economy', 'tournament', 'physics')")
+        _seed_game_tables_if_empty(conn)
+        ver = _bump_config_version(conn)
+        conn.commit()
+    _invalidate_game_data_cache()
+    return {"ok": True, "version": ver, "section": section}
+
 
 @app.get("/v1/admin/users")
 def admin_list_users(
@@ -2162,13 +3305,15 @@ def admin_list_users(
     _require_admin(authorization, x_admin_key)
     online_acc_ids = {p.account_id for p in hub.peers.values() if p.account_id}
     like_q = f"%{q.strip()}%"
-    with closing(_db_connect()) as conn:
+    with _db_conn() as conn:
         rows = conn.execute(
             """
             SELECT a.id, a.username, a.display_name, a.role, a.is_banned, a.ban_reason, a.is_muted,
                    a.created_at, a.last_login_at,
                    COALESCE(p.level, 1) AS level, COALESCE(p.coins, 0) AS coins,
-                   COALESCE(p.mmr_1v1, 1000) AS mmr_1v1, COALESCE(p.wins, 0) AS wins, COALESCE(p.losses, 0) AS losses
+                   COALESCE(p.mmr_1v1, 1000) AS mmr_1v1, COALESCE(p.wins, 0) AS wins, COALESCE(p.losses, 0) AS losses,
+                   COALESCE(p.trophies, 0) AS trophies, COALESCE(p.peak_speed_kmh, 0) AS peak_speed_kmh,
+                   COALESCE(p.achievements_json, '{}') AS achievements_json
             FROM accounts a
             LEFT JOIN players p ON p.account_id = a.id
             WHERE (? = '%%' OR a.username LIKE ? OR a.display_name LIKE ?)
@@ -2183,8 +3328,24 @@ def admin_list_users(
         d["is_banned"] = bool(d["is_banned"])
         d["is_muted"] = bool(d["is_muted"])
         d["online"] = d["id"] in online_acc_ids
+        achs = _parse_achievements(d.pop("achievements_json", "{}"))
+        d["achievements_count"] = len(achs)
         users.append(d)
     return {"total": len(users), "users": users}
+
+
+def _db_admin_ban(username: str, banned: bool, reason: str) -> tuple[str, str]:
+    with _DB_LOCK, _db_conn() as conn:
+        acc = conn.execute("SELECT id, username FROM accounts WHERE username = ?", (username.strip(),)).fetchone()
+        if not acc:
+            raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
+        acc_id = str(acc["id"])
+        conn.execute(
+            "UPDATE accounts SET is_banned = ?, ban_reason = ?, token_version = token_version + 1 WHERE id = ?",
+            (1 if banned else 0, reason.strip() if banned else "", acc_id),
+        )
+        conn.commit()
+        return acc_id, str(acc["username"])
 
 
 @app.post("/v1/admin/users/{username}/ban")
@@ -2194,21 +3355,23 @@ async def admin_ban_user(
     authorization: str = Header(default=""),
     x_admin_key: str = Header(default=""),
 ) -> dict[str, Any]:
-    _require_admin(authorization, x_admin_key)
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    await asyncio.to_thread(_require_admin, authorization, x_admin_key)
+    acc_id, uname = await asyncio.to_thread(_db_admin_ban, username, req.banned, req.reason)
+    kicked = 0
+    if req.banned:
+        kicked = await hub.kick_account(acc_id, req.reason.strip() or "Vi phạm quy định")
+    return {"ok": True, "username": uname, "banned": req.banned, "kicked_sessions": kicked}
+
+
+def _db_admin_mute(username: str, muted: bool) -> tuple[str, str]:
+    with _DB_LOCK, _db_conn() as conn:
         acc = conn.execute("SELECT id, username FROM accounts WHERE username = ?", (username.strip(),)).fetchone()
         if not acc:
             raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
         acc_id = str(acc["id"])
-        conn.execute(
-            "UPDATE accounts SET is_banned = ?, ban_reason = ?, token_version = token_version + 1 WHERE id = ?",
-            (1 if req.banned else 0, req.reason.strip() if req.banned else "", acc_id),
-        )
+        conn.execute("UPDATE accounts SET is_muted = ? WHERE id = ?", (1 if muted else 0, acc_id))
         conn.commit()
-    kicked = 0
-    if req.banned:
-        kicked = await hub.kick_account(acc_id, req.reason.strip() or "Vi phạm quy định")
-    return {"ok": True, "username": acc["username"], "banned": req.banned, "kicked_sessions": kicked}
+        return acc_id, str(acc["username"])
 
 
 @app.post("/v1/admin/users/{username}/mute")
@@ -2218,16 +3381,10 @@ async def admin_mute_user(
     authorization: str = Header(default=""),
     x_admin_key: str = Header(default=""),
 ) -> dict[str, Any]:
-    _require_admin(authorization, x_admin_key)
-    with _DB_LOCK, closing(_db_connect()) as conn:
-        acc = conn.execute("SELECT id, username FROM accounts WHERE username = ?", (username.strip(),)).fetchone()
-        if not acc:
-            raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
-        acc_id = str(acc["id"])
-        conn.execute("UPDATE accounts SET is_muted = ? WHERE id = ?", (1 if req.muted else 0, acc_id))
-        conn.commit()
+    await asyncio.to_thread(_require_admin, authorization, x_admin_key)
+    acc_id, uname = await asyncio.to_thread(_db_admin_mute, username, req.muted)
     await hub.set_account_muted(acc_id, req.muted)
-    return {"ok": True, "username": acc["username"], "muted": req.muted}
+    return {"ok": True, "username": uname, "muted": req.muted}
 
 
 @app.get("/admin", response_class=HTMLResponse)
@@ -2250,7 +3407,7 @@ def admin_adjust_coins(
 ) -> dict[str, Any]:
     _require_admin(authorization, x_admin_key)
     now = datetime.now(timezone.utc).isoformat()
-    with _DB_LOCK, closing(_db_connect()) as conn:
+    with _DB_LOCK, _db_conn() as conn:
         acc = conn.execute("SELECT id, username FROM accounts WHERE username = ?", (username.strip(),)).fetchone()
         if not acc:
             raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
@@ -2264,16 +3421,9 @@ def admin_adjust_coins(
     return {"ok": True, "username": acc["username"], "coins": new_coins}
 
 
-@app.post("/v1/admin/users/{username}/reset-password")
-async def admin_reset_password(
-    username: str,
-    req: AdminResetPwReq,
-    authorization: str = Header(default=""),
-    x_admin_key: str = Header(default=""),
-) -> dict[str, Any]:
-    _require_admin(authorization, x_admin_key)
-    new_hash, new_salt = _hash_password(req.new_password)
-    with _DB_LOCK, closing(_db_connect()) as conn:
+def _db_admin_reset_password(username: str, new_password: str) -> str:
+    new_hash, new_salt = _hash_password(new_password)
+    with _DB_LOCK, _db_conn() as conn:
         acc = conn.execute("SELECT id, username FROM accounts WHERE username = ?", (username.strip(),)).fetchone()
         if not acc:
             raise HTTPException(status_code=404, detail="Không tìm thấy tài khoản")
@@ -2282,7 +3432,19 @@ async def admin_reset_password(
             (new_hash, new_salt, acc["id"]),
         )
         conn.commit()
-    return {"ok": True, "username": acc["username"]}
+        return str(acc["username"])
+
+
+@app.post("/v1/admin/users/{username}/reset-password")
+async def admin_reset_password(
+    username: str,
+    req: AdminResetPwReq,
+    authorization: str = Header(default=""),
+    x_admin_key: str = Header(default=""),
+) -> dict[str, Any]:
+    await asyncio.to_thread(_require_admin, authorization, x_admin_key)
+    uname = await asyncio.to_thread(_db_admin_reset_password, username, req.new_password)
+    return {"ok": True, "username": uname}
 
 
 @app.get("/v1/admin/online")
@@ -2319,7 +3481,7 @@ async def websocket_online_endpoint(ws: WebSocket) -> None:
         return
     try:
         while True:
-            msg = await ws.receive()
+            msg = await asyncio.wait_for(ws.receive(), timeout=35.0)
             if msg["type"] == "websocket.disconnect":
                 break
             if msg.get("text") is not None:
@@ -2333,7 +3495,7 @@ async def websocket_online_endpoint(ws: WebSocket) -> None:
                         pass
             elif msg.get("bytes") is not None:
                 await hub.handle_binary(peer, msg["bytes"])
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     except Exception:
         pass
@@ -2342,11 +3504,11 @@ async def websocket_online_endpoint(ws: WebSocket) -> None:
 
 
 # ==============================================================================
-# 9. STATIC WEB/HTML5 GAME HOSTING (PRECOMPRESSED .br / .gz + ETAG FOR ROOTLESS DOCKER!)
+# 9. STATIC WEB/HTML5 GAME HOSTING (PRECOMPRESSED .br / .gz + ETAG 304 + HTML RAM CACHE!)
 # ==============================================================================
 
 class PrecompressedStaticFiles(StaticFiles):
-    """Serve precompressed .br / .gz sidecars (index.wasm, index.pck, index.js) at zero runtime CPU cost."""
+    """Serve precompressed .br / .gz sidecars (index.wasm, index.pck, index.js) with full ETag / 304 Not Modified."""
     _PRECOMPRESSED_TYPES = {
         ".wasm": "application/wasm",
         ".js": "application/javascript; charset=utf-8",
@@ -2363,20 +3525,57 @@ class PrecompressedStaticFiles(StaticFiles):
         '&#8595; Tải App PC (.exe)</a>'
     )
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._html_cache_mtime: int = -1
+        self._html_cache_body: str = ""
+        self._html_cache_etag: str = ""
+
+    @staticmethod
+    def _etag_matches(inm_header: str, etag: str) -> bool:
+        if not inm_header:
+            return False
+        if inm_header.strip() == "*":
+            return True
+        clean_target = etag.strip().removeprefix("W/").strip()
+        for part in inm_header.split(","):
+            cand = part.strip().removeprefix("W/").strip()
+            if cand == clean_target:
+                return True
+        return False
+
     async def get_response(self, path: str, scope: Any):
         req_path = path.lstrip("/")
-        if req_path in ("", ".", "index.html") and scope.get("method", "GET") == "GET":
+        method = scope.get("method", "GET")
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        inm = headers.get(b"if-none-match", b"").decode("latin-1")
+
+        if req_path in ("", ".", "index.html") and method in ("GET", "HEAD"):
             idx_file = Path(self.directory) / "index.html"
             if idx_file.is_file():
-                html = idx_file.read_text(encoding="utf-8", errors="replace")
-                marker = '<div id="status-notice"></div>'
-                if marker in html and 'id="bp-dl-pill"' not in html:
-                    html = html.replace(marker, marker + self._SPLASH_DL_PILL, 1)
-                return HTMLResponse(content=html, headers={"Cache-Control": "no-cache"})
-        if req_path and not req_path.endswith("/"):
+                st = idx_file.stat()
+                if st.st_mtime_ns != self._html_cache_mtime:
+                    html = idx_file.read_text(encoding="utf-8", errors="replace")
+                    marker = '<div id="status-notice"></div>'
+                    if marker in html and 'id="bp-dl-pill"' not in html:
+                        html = html.replace(marker, marker + self._SPLASH_DL_PILL, 1)
+                    self._html_cache_mtime = st.st_mtime_ns
+                    self._html_cache_body = html
+                    self._html_cache_etag = f'"{st.st_mtime_ns:x}-{len(html):x}"'
+                resp_headers = {
+                    "Cache-Control": "no-cache",
+                    "ETag": self._html_cache_etag,
+                    "Last-Modified": formatdate(st.st_mtime, usegmt=True),
+                }
+                if self._etag_matches(inm, self._html_cache_etag):
+                    return Response(status_code=304, headers=resp_headers)
+                if method == "HEAD":
+                    return Response(status_code=200, media_type="text/html; charset=utf-8", headers=resp_headers)
+                return HTMLResponse(content=self._html_cache_body, headers=resp_headers)
+
+        if req_path and not req_path.endswith("/") and method in ("GET", "HEAD"):
             ext = Path(req_path).suffix.lower()
             if ext in self._PRECOMPRESSED_TYPES:
-                headers = {k.lower(): v for k, v in scope.get("headers", [])}
                 accept_enc = headers.get(b"accept-encoding", b"").decode("latin-1").lower()
                 base_full = (Path(self.directory) / req_path).resolve()
                 root_dir = Path(self.directory).resolve()
@@ -2385,16 +3584,23 @@ class PrecompressedStaticFiles(StaticFiles):
                         if enc in accept_enc:
                             cand = Path(str(base_full) + suffix)
                             if cand.is_file():
-                                resp = FileResponse(
+                                st = cand.stat()
+                                etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-{enc}"'
+                                resp_headers = {
+                                    "Content-Encoding": enc,
+                                    "Vary": "Accept-Encoding",
+                                    "Cache-Control": "no-cache",
+                                    "ETag": etag,
+                                    "Last-Modified": formatdate(st.st_mtime, usegmt=True),
+                                }
+                                if self._etag_matches(inm, etag):
+                                    return Response(status_code=304, headers=resp_headers)
+                                return FileResponse(
                                     path=str(cand),
                                     media_type=self._PRECOMPRESSED_TYPES[ext],
-                                    headers={
-                                        "Content-Encoding": enc,
-                                        "Vary": "Accept-Encoding",
-                                        "Cache-Control": "no-cache",
-                                    },
+                                    headers=resp_headers,
+                                    stat_result=st,
                                 )
-                                return resp
         return await super().get_response(path, scope)
 
 

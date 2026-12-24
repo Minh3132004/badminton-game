@@ -19,11 +19,19 @@ var sfx_volume: float = 0.90
 var crowd_volume: float = 0.58
 var voice_volume: float = 0.92
 var commentary_enabled: bool = true
+var umpire_voice_enabled: bool = true
 var haptics_enabled: bool = true
 var graphics_quality: String = "auto" # "auto" | "high" | "smooth"
+var show_perf_hud: bool = false
+var screen_shake_enabled: bool = true
+var auto_replay_enabled: bool = true
 var camera_preset: String = "balanced" # "balanced" | "dynamic" (Góc động tự căn) | "tactical"
 var dash_mode: String = "shift"        # Single-key Quick Dash (configurable via dash_keycode, default SHIFT)
 var dash_keycode: int = KEY_SHIFT      # Custom keyboard keycode for Quick Dash
+
+# Minimal Mobile Preferences (controls use streamlined game defaults; isolated from Desktop PC!)
+var mobile_btn_scale: float = 1.0              # 0.80 .. 1.25
+var platform_override: String = "auto"         # "auto" | "pc" | "mobile" (internal override)
 var api_base_url: String = "http://127.0.0.1:8765"
 var online_relay_url: String = "ws://127.0.0.1:8765/ws"
 var device_id: String = ""
@@ -33,12 +41,36 @@ var account_id: String = ""
 var account_role: String = "player"
 var is_logged_in: bool = false
 
+var _save_dirty: bool = false
+var _save_timer: float = 0.0
+
 
 func _ready() -> void:
 	load_settings()
 	if device_id == "":
 		device_id = _generate_device_id()
 		save_settings()
+
+
+func _process(delta: float) -> void:
+	if _save_dirty:
+		_save_timer -= delta
+		if _save_timer <= 0.0:
+			_save_dirty = false
+			_write_settings_disk()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if _save_dirty:
+			_save_dirty = false
+			_write_settings_disk()
+
+
+func _exit_tree() -> void:
+	if _save_dirty:
+		_save_dirty = false
+		_write_settings_disk()
 
 
 func _generate_device_id() -> String:
@@ -66,6 +98,12 @@ func is_smooth_graphics() -> bool:
 	if graphics_quality == "high":
 		return false
 	return PlatformProfile.is_web() or PlatformProfile.is_mobile()
+
+
+func get_mobile_3d_scale() -> float:
+	if not PlatformProfile.is_mobile():
+		return 1.0
+	return 0.82 if is_smooth_graphics() else 1.0
 
 
 func cycle_camera_preset() -> String:
@@ -207,9 +245,13 @@ func load_settings() -> void:
 	crowd_volume = clampf(float(cfg.get_value("prefs", "crowd_volume", 0.58)), 0.0, 1.0)
 	voice_volume = clampf(float(cfg.get_value("prefs", "voice_volume", 0.92)), 0.0, 1.0)
 	commentary_enabled = bool(cfg.get_value("prefs", "commentary_enabled", true))
+	umpire_voice_enabled = bool(cfg.get_value("prefs", "umpire_voice_enabled", true))
 	haptics_enabled = bool(cfg.get_value("prefs", "haptics_enabled", true))
 	var gq := str(cfg.get_value("prefs", "graphics_quality", "auto"))
 	graphics_quality = gq if gq in ["auto", "high", "smooth"] else "auto"
+	show_perf_hud = bool(cfg.get_value("prefs", "show_perf_hud", false))
+	screen_shake_enabled = bool(cfg.get_value("prefs", "screen_shake_enabled", true))
+	auto_replay_enabled = bool(cfg.get_value("prefs", "auto_replay_enabled", true))
 	var cp := str(cfg.get_value("prefs", "camera_preset", "balanced"))
 	var migrated_bal := bool(cfg.get_value("prefs", "camera_default_balanced_migrated", false))
 	if not migrated_bal or cp == "behind" or cp == "action":
@@ -218,6 +260,12 @@ func load_settings() -> void:
 	dash_mode = "shift"
 	var dk := int(cfg.get_value("prefs", "dash_keycode", KEY_SHIFT))
 	dash_keycode = dk if is_valid_dash_keycode(dk) else KEY_SHIFT
+
+	mobile_btn_scale = clampf(float(cfg.get_value("mobile", "btn_scale", 1.0)), 0.80, 1.25)
+	var pov := str(cfg.get_value("mobile", "platform_override", "auto"))
+	platform_override = pov if pov in ["auto", "pc", "mobile"] else "auto"
+	PlatformProfile.invalidate_cache()
+
 	device_id = str(cfg.get_value("auth", "device_id", ""))
 	auth_token = str(cfg.get_value("auth", "auth_token", ""))
 	account_username = str(cfg.get_value("auth", "account_username", ""))
@@ -247,7 +295,14 @@ func load_settings() -> void:
 			save_settings()
 
 
-func save_settings() -> void:
+func save_settings_debounced(delay: float = 0.28) -> void:
+	PlatformProfile.invalidate_cache()
+	_save_dirty = true
+	_save_timer = delay
+	settings_changed.emit()
+
+
+func _write_settings_disk() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("prefs", "last_mode_id", String(last_mode_id))
 	cfg.set_value("prefs", "ai_difficulty", ai_difficulty)
@@ -258,12 +313,18 @@ func save_settings() -> void:
 	cfg.set_value("prefs", "crowd_volume", crowd_volume)
 	cfg.set_value("prefs", "voice_volume", voice_volume)
 	cfg.set_value("prefs", "commentary_enabled", commentary_enabled)
+	cfg.set_value("prefs", "umpire_voice_enabled", umpire_voice_enabled)
 	cfg.set_value("prefs", "haptics_enabled", haptics_enabled)
 	cfg.set_value("prefs", "graphics_quality", graphics_quality)
+	cfg.set_value("prefs", "show_perf_hud", show_perf_hud)
+	cfg.set_value("prefs", "screen_shake_enabled", screen_shake_enabled)
+	cfg.set_value("prefs", "auto_replay_enabled", auto_replay_enabled)
 	cfg.set_value("prefs", "camera_preset", camera_preset)
 	cfg.set_value("prefs", "camera_default_balanced_migrated", true)
 	cfg.set_value("prefs", "dash_mode", dash_mode)
 	cfg.set_value("prefs", "dash_keycode", dash_keycode)
+	cfg.set_value("mobile", "btn_scale", mobile_btn_scale)
+	cfg.set_value("mobile", "platform_override", platform_override)
 	cfg.set_value("net", "api_base_url", api_base_url)
 	cfg.set_value("net", "online_relay_url", online_relay_url)
 	cfg.set_value("net", "last_default_relay_url", get_default_relay_url())
@@ -274,6 +335,12 @@ func save_settings() -> void:
 	cfg.set_value("auth", "account_role", account_role)
 	cfg.set_value("auth", "is_logged_in", is_logged_in)
 	cfg.save(SETTINGS_PATH)
+
+
+func save_settings() -> void:
+	PlatformProfile.invalidate_cache()
+	_save_dirty = false
+	_write_settings_disk()
 	settings_changed.emit()
 
 

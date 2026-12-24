@@ -19,8 +19,15 @@ var _dash_key_reset_btn: Button
 var _dash_key_status_lbl: Label
 var _listening_dash_key: bool = false
 
+# Minimal Mobile Touch Controls (shown ONLY when PlatformProfile.is_mobile())
+var _mob_haptics_btn: Button
+var _mob_scale_slider: HSlider
+var _mob_scale_val: Label
+
 # Audio tab controls
 var _mute_btn: Button
+var _blv_toggle_btn: Button
+var _ump_toggle_btn: Button
 var _master_slider: HSlider
 var _master_val: Label
 var _sfx_slider: HSlider
@@ -33,6 +40,12 @@ var _voice_val: Label
 # Graphics tab controls
 var _gfx_high_btn: Button
 var _gfx_smooth_btn: Button
+var _fullscreen_btn: Button
+var _perf_hud_btn: Button
+var _shake_btn: Button
+var _replay_btn: Button
+var _card: PanelContainer
+var _content_scroll: ScrollContainer
 
 # Account tab controls
 var _acc_summary_lbl: Label
@@ -64,8 +77,22 @@ func _get_settings() -> Node:
 func open_modal(initial_tab: String = "") -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_listening_dash_key = false
+	if _card != null:
+		var vp := get_viewport()
+		var vps := vp.get_visible_rect().size if vp != null else Vector2(1280.0, 720.0)
+		if PlatformProfile.is_mobile():
+			var ins := PlatformProfile.get_safe_insets(vp)
+			var avail_w := vps.x - float(ins.get("left", 0.0)) - float(ins.get("right", 0.0)) - 28.0
+			var avail_h := vps.y - float(ins.get("top", 0.0)) - float(ins.get("bottom", 0.0)) - 24.0
+			_card.custom_minimum_size = Vector2(clampf(avail_w, 500.0, 720.0), clampf(avail_h, 380.0, 500.0))
+		else:
+			var avail_w := vps.x - 48.0
+			var avail_h := vps.y - 48.0
+			_card.custom_minimum_size = Vector2(clampf(avail_w, 580.0, 680.0), clampf(avail_h, 420.0, 548.0))
 	if initial_tab != "" and _tab_panels.has(initial_tab):
 		_select_tab(initial_tab)
+	if _content_scroll != null:
+		_content_scroll.scroll_vertical = 0
 	_sync_from_settings()
 	visible = true
 
@@ -117,20 +144,21 @@ func _build_ui() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
-	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(640.0, 412.0)
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.24, 0.90, 0.72, 0.55), 22))
-	center.add_child(card)
+	var is_mob := PlatformProfile.is_mobile()
+	_card = PanelContainer.new()
+	_card.custom_minimum_size = Vector2(680.0, 448.0) if is_mob else Vector2(680.0, 548.0)
+	_card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.24, 0.90, 0.72, 0.55), 22))
+	center.add_child(_card)
 
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 22)
-	pad.add_theme_constant_override("margin_right", 22)
-	pad.add_theme_constant_override("margin_top", 18)
-	pad.add_theme_constant_override("margin_bottom", 18)
-	card.add_child(pad)
+	pad.add_theme_constant_override("margin_left", 20 if is_mob else 22)
+	pad.add_theme_constant_override("margin_right", 20 if is_mob else 22)
+	pad.add_theme_constant_override("margin_top", 14 if is_mob else 18)
+	pad.add_theme_constant_override("margin_bottom", 14 if is_mob else 18)
+	_card.add_child(pad)
 
 	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 14)
+	root_v.add_theme_constant_override("separation", 12 if is_mob else 14)
 	pad.add_child(root_v)
 
 	# --- Header ---
@@ -144,7 +172,7 @@ func _build_ui() -> void:
 	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(ttl)
 
-	var x_btn := UIPalette.make_button("✕", &"glass", Vector2(38.0, 36.0), 15)
+	var x_btn := UIPalette.make_button("✕", &"glass", Vector2(44.0, 42.0) if is_mob else Vector2(38.0, 36.0), 16 if is_mob else 15)
 	x_btn.pressed.connect(func() -> void:
 		_emit_click()
 		close_modal()
@@ -158,18 +186,18 @@ func _build_ui() -> void:
 	root_v.add_child(body)
 
 	var sidebar := VBoxContainer.new()
-	sidebar.custom_minimum_size = Vector2(162.0, 0.0)
+	sidebar.custom_minimum_size = Vector2(156.0 if is_mob else 162.0, 0.0)
 	sidebar.add_theme_constant_override("separation", 8)
 	body.add_child(sidebar)
 
 	for cfg in [
-		["gameplay", "🎮 Lối chơi"],
+		["gameplay", "🎮 Điều khiển" if is_mob else "🎮 Lối chơi"],
 		["audio", "🔊 Âm thanh"],
 		["graphics", "🖥️ Đồ họa"],
 		["account", "👤 Tài khoản"],
 	]:
 		var tid: String = cfg[0]
-		var tb := UIPalette.make_button(str(cfg[1]), &"glass", Vector2(0.0, 44.0), 13)
+		var tb := UIPalette.make_button(str(cfg[1]), &"glass", Vector2(0.0, 48.0 if is_mob else 44.0), 13)
 		tb.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		tb.pressed.connect(func() -> void:
 			_emit_click()
@@ -190,21 +218,30 @@ func _build_ui() -> void:
 	body.add_child(content_card)
 
 	var c_pad := MarginContainer.new()
-	c_pad.add_theme_constant_override("margin_left", 18)
-	c_pad.add_theme_constant_override("margin_right", 18)
-	c_pad.add_theme_constant_override("margin_top", 16)
-	c_pad.add_theme_constant_override("margin_bottom", 16)
+	c_pad.add_theme_constant_override("margin_left", 16 if is_mob else 18)
+	c_pad.add_theme_constant_override("margin_right", 16 if is_mob else 18)
+	c_pad.add_theme_constant_override("margin_top", 14 if is_mob else 16)
+	c_pad.add_theme_constant_override("margin_bottom", 14 if is_mob else 16)
 	content_card.add_child(c_pad)
 
-	var content_stack := Control.new()
-	content_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	c_pad.add_child(content_stack)
+	_content_scroll = ScrollContainer.new()
+	_content_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_content_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	if is_mob:
+		UIPalette.configure_touch_scroll(_content_scroll)
+	c_pad.add_child(_content_scroll)
 
-	_build_gameplay_tab(content_stack)
-	_build_audio_tab(content_stack)
-	_build_graphics_tab(content_stack)
-	_build_account_tab(content_stack)
+	var stack_box := VBoxContainer.new()
+	stack_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_content_scroll.add_child(stack_box)
+	var content_parent: Control = stack_box
+
+	_build_gameplay_tab(content_parent)
+	_build_audio_tab(content_parent)
+	_build_graphics_tab(content_parent)
+	_build_account_tab(content_parent)
 
 	# --- Clean Footer ---
 	var foot := HBoxContainer.new()
@@ -212,7 +249,7 @@ func _build_ui() -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(sp)
-	var ok_btn := UIPalette.make_button("XONG", &"mint", Vector2(128.0, 40.0), 13)
+	var ok_btn := UIPalette.make_button("XONG", &"mint", Vector2(138.0 if is_mob else 128.0, 44.0 if is_mob else 40.0), 14 if is_mob else 13)
 	ok_btn.pressed.connect(func() -> void:
 		_emit_click()
 		close_modal()
@@ -227,7 +264,7 @@ func _build_ui() -> void:
 
 func _make_tab_container(parent: Control, tab_id: String, heading: String) -> VBoxContainer:
 	var v := VBoxContainer.new()
-	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_theme_constant_override("separation", 12)
 	v.visible = false
 	parent.add_child(v)
@@ -241,18 +278,19 @@ func _make_tab_container(parent: Control, tab_id: String, heading: String) -> VB
 
 
 func _build_gameplay_tab(parent: Control) -> void:
-	var v := _make_tab_container(parent, "gameplay", "LỐI CHƠI & ĐIỀU KHIỂN")
+	var is_mob := PlatformProfile.is_mobile()
+	var v := _make_tab_container(parent, "gameplay", "ĐIỀU KHIỂN CẢM ỨNG & CAMERA" if is_mob else "LỐI CHƠI & ĐIỀU KHIỂN")
 
 	var cam_box := VBoxContainer.new()
 	cam_box.add_theme_constant_override("separation", 6)
 	v.add_child(cam_box)
-	cam_box.add_child(UIPalette.make_label("Góc nhìn [V]", 13, UIPalette.TEXT_PRIMARY, &"bold"))
+	cam_box.add_child(UIPalette.make_label("Góc nhìn camera" if is_mob else "Góc nhìn [V]", 13, UIPalette.TEXT_PRIMARY, &"bold"))
 	var cam_row := HBoxContainer.new()
 	cam_row.add_theme_constant_override("separation", 8)
 	cam_box.add_child(cam_row)
 	for c_cfg in [["balanced", "CÂN BẰNG"], ["dynamic", "GÓC ĐỘNG"], ["tactical", "TOÀN SÂN"]]:
 		var cid: String = c_cfg[0]
-		var cb := UIPalette.make_button(str(c_cfg[1]), &"glass", Vector2(0.0, 40.0), 12)
+		var cb := UIPalette.make_button(str(c_cfg[1]), &"glass", Vector2(0.0, 44.0 if is_mob else 40.0), 12)
 		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cb.pressed.connect(func() -> void:
 			var us := _get_settings()
@@ -265,7 +303,38 @@ func _build_gameplay_tab(parent: Control) -> void:
 		cam_row.add_child(cb)
 		_cam_buttons[cid] = cb
 
-	if not PlatformProfile.is_mobile():
+	if is_mob:
+		# Clean & minimal Mobile controls matching Desktop simplicity: Haptics toggle + Button Size slider only!
+		var hap_row := HBoxContainer.new()
+		hap_row.add_theme_constant_override("separation", 10)
+		v.add_child(hap_row)
+		var h_lbl := UIPalette.make_label("Rung phản hồi", 13, UIPalette.TEXT_PRIMARY, &"bold")
+		h_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hap_row.add_child(h_lbl)
+		_mob_haptics_btn = UIPalette.make_button("📳 ĐANG BẬT", &"glass", Vector2(146.0, 40.0), 12)
+		_mob_haptics_btn.pressed.connect(func() -> void:
+			var us := _get_settings()
+			if us != null:
+				us.haptics_enabled = not us.haptics_enabled
+				us.save_settings()
+				if us.haptics_enabled and DisplayServer.get_name() != "headless":
+					Input.vibrate_handheld(22)
+			_emit_click()
+			_sync_from_settings()
+		)
+		hap_row.add_child(_mob_haptics_btn)
+
+		var sc_row := _make_slider_row("Kích thước nút cảm ứng", func(val: float) -> void:
+			var us := _get_settings()
+			if us != null:
+				us.mobile_btn_scale = clampf(val, 0.80, 1.25)
+				us.save_settings_debounced()
+			_sync_from_settings()
+		, 0.80, 1.25, 0.05)
+		v.add_child(sc_row["root"])
+		_mob_scale_slider = sc_row["slider"]
+		_mob_scale_val = sc_row["label"]
+	else:
 		var dash_box := VBoxContainer.new()
 		dash_box.add_theme_constant_override("separation", 6)
 		v.add_child(dash_box)
@@ -336,7 +405,7 @@ func _build_audio_tab(parent: Control) -> void:
 		if us != null:
 			us.master_volume = val
 			us.sfx_enabled = val > 0.005
-			us.save_settings()
+			us.save_settings_debounced()
 		_sync_from_settings()
 	)
 	v.add_child(m_row["root"])
@@ -347,7 +416,7 @@ func _build_audio_tab(parent: Control) -> void:
 		var us := _get_settings()
 		if us != null:
 			us.sfx_volume = val
-			us.save_settings()
+			us.save_settings_debounced()
 		_sync_from_settings()
 	)
 	v.add_child(s_row["root"])
@@ -358,24 +427,50 @@ func _build_audio_tab(parent: Control) -> void:
 		var us := _get_settings()
 		if us != null:
 			us.crowd_volume = val
-			us.save_settings()
+			us.save_settings_debounced()
 		_sync_from_settings()
 	)
 	v.add_child(c_row["root"])
 	_crowd_slider = c_row["slider"]
 	_crowd_val = c_row["label"]
 
-	var v_row := _make_slider_row("Bình luận & Trọng tài", func(val: float) -> void:
+	var v_row := _make_slider_row("Âm lượng giọng nói (BLV & Trọng tài)", func(val: float) -> void:
 		var us := _get_settings()
 		if us != null:
 			us.voice_volume = val
-			us.commentary_enabled = val > 0.005
-			us.save_settings()
+			us.save_settings_debounced()
 		_sync_from_settings()
 	)
 	v.add_child(v_row["root"])
 	_voice_slider = v_row["slider"]
 	_voice_val = v_row["label"]
+
+	var voice_toggles := HBoxContainer.new()
+	voice_toggles.add_theme_constant_override("separation", 8)
+	v.add_child(voice_toggles)
+	_blv_toggle_btn = UIPalette.make_button("🎙 BLV: BẬT", &"glass", Vector2(0.0, 36.0), 12)
+	_blv_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_blv_toggle_btn.pressed.connect(func() -> void:
+		var us := _get_settings()
+		if us != null:
+			us.commentary_enabled = not us.commentary_enabled
+			us.save_settings()
+		_emit_click()
+		_sync_from_settings()
+	)
+	voice_toggles.add_child(_blv_toggle_btn)
+
+	_ump_toggle_btn = UIPalette.make_button("👨‍⚖️ TRỌNG TÀI: BẬT", &"glass", Vector2(0.0, 36.0), 12)
+	_ump_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ump_toggle_btn.pressed.connect(func() -> void:
+		var us := _get_settings()
+		if us != null:
+			us.umpire_voice_enabled = not us.umpire_voice_enabled
+			us.save_settings()
+		_emit_click()
+		_sync_from_settings()
+	)
+	voice_toggles.add_child(_ump_toggle_btn)
 
 
 func _build_graphics_tab(parent: Control) -> void:
@@ -387,7 +482,7 @@ func _build_graphics_tab(parent: Control) -> void:
 	row.add_theme_constant_override("separation", 10)
 	v.add_child(row)
 
-	_gfx_high_btn = UIPalette.make_button("★ CAO", &"glass", Vector2(0.0, 48.0), 14)
+	_gfx_high_btn = UIPalette.make_button("★ CAO", &"glass", Vector2(0.0, 44.0), 14)
 	_gfx_high_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gfx_high_btn.pressed.connect(func() -> void:
 		var us := _get_settings()
@@ -399,7 +494,7 @@ func _build_graphics_tab(parent: Control) -> void:
 	)
 	row.add_child(_gfx_high_btn)
 
-	_gfx_smooth_btn = UIPalette.make_button("⚡ MƯỢT", &"glass", Vector2(0.0, 48.0), 14)
+	_gfx_smooth_btn = UIPalette.make_button("⚡ MƯỢT", &"glass", Vector2(0.0, 44.0), 14)
 	_gfx_smooth_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gfx_smooth_btn.pressed.connect(func() -> void:
 		var us := _get_settings()
@@ -410,6 +505,69 @@ func _build_graphics_tab(parent: Control) -> void:
 		_sync_from_settings()
 	)
 	row.add_child(_gfx_smooth_btn)
+
+	if PlatformProfile.is_pc() and not PlatformProfile.is_web():
+		var fs_row := HBoxContainer.new()
+		fs_row.add_theme_constant_override("separation", 10)
+		v.add_child(fs_row)
+		var fs_lbl := UIPalette.make_label("Chế độ màn hình [F11]", 13, UIPalette.TEXT_PRIMARY, &"bold")
+		fs_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fs_row.add_child(fs_lbl)
+		_fullscreen_btn = UIPalette.make_button("⛶ CỬA SỔ", &"glass", Vector2(156.0, 36.0), 12)
+		_fullscreen_btn.pressed.connect(func() -> void:
+			if DisplayServer.get_name() != "headless":
+				var cur := DisplayServer.window_get_mode()
+				if cur == DisplayServer.WINDOW_MODE_FULLSCREEN or cur == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN:
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+				else:
+					DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+			_emit_click()
+			_sync_from_settings()
+		)
+		fs_row.add_child(_fullscreen_btn)
+
+	var pref_grid := GridContainer.new()
+	pref_grid.columns = 1
+	pref_grid.add_theme_constant_override("v_separation", 8)
+	v.add_child(pref_grid)
+
+	_perf_hud_btn = _add_toggle_row(pref_grid, "Hiện chỉ số FPS / Ping", func() -> void:
+		var us := _get_settings()
+		if us != null:
+			us.show_perf_hud = not us.show_perf_hud
+			us.save_settings()
+		_emit_click()
+		_sync_from_settings()
+	)
+	_shake_btn = _add_toggle_row(pref_grid, "Rung màn hình khi đập cầu", func() -> void:
+		var us := _get_settings()
+		if us != null:
+			us.screen_shake_enabled = not us.screen_shake_enabled
+			us.save_settings()
+		_emit_click()
+		_sync_from_settings()
+	)
+	_replay_btn = _add_toggle_row(pref_grid, "Tự động phát lại pha đẹp", func() -> void:
+		var us := _get_settings()
+		if us != null:
+			us.auto_replay_enabled = not us.auto_replay_enabled
+			us.save_settings()
+		_emit_click()
+		_sync_from_settings()
+	)
+
+
+func _add_toggle_row(parent: Control, label_text: String, on_press: Callable) -> Button:
+	var r := HBoxContainer.new()
+	r.add_theme_constant_override("separation", 10)
+	parent.add_child(r)
+	var lbl := UIPalette.make_label(label_text, 13, UIPalette.TEXT_PRIMARY, &"bold")
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	r.add_child(lbl)
+	var btn := UIPalette.make_button("ĐANG BẬT", &"glass", Vector2(138.0, 36.0), 12)
+	btn.pressed.connect(on_press)
+	r.add_child(btn)
+	return btn
 
 
 func _build_account_tab(parent: Control) -> void:
@@ -464,9 +622,11 @@ func _select_tab(tab_id: String) -> void:
 	for tid: String in _tab_panels.keys():
 		var panel: Control = _tab_panels[tid]
 		panel.visible = tid == tab_id
+	if _content_scroll != null:
+		_content_scroll.scroll_vertical = 0
 
 
-func _make_slider_row(title_text: String, on_change: Callable) -> Dictionary:
+func _make_slider_row(title_text: String, on_change: Callable, min_v: float = 0.0, max_v: float = 1.0, step_v: float = 0.05) -> Dictionary:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 
@@ -481,10 +641,11 @@ func _make_slider_row(title_text: String, on_change: Callable) -> Dictionary:
 	top.add_child(vl)
 
 	var sl := HSlider.new()
-	sl.min_value = 0.0
-	sl.max_value = 1.0
-	sl.step = 0.05
-	sl.custom_minimum_size = Vector2(0.0, 20.0)
+	sl.min_value = min_v
+	sl.max_value = max_v
+	sl.step = step_v
+	sl.custom_minimum_size = Vector2(0.0, 34.0 if PlatformProfile.is_mobile() else 20.0)
+	UIPalette.apply_touch_slider_style(sl)
 	sl.value_changed.connect(on_change)
 	box.add_child(sl)
 
@@ -531,6 +692,13 @@ func _sync_from_settings() -> void:
 	# Gameplay tab
 	for cid: String in _cam_buttons.keys():
 		UIPalette.apply_toggle_style(_cam_buttons[cid] as Button, cid == str(us.camera_preset), UIPalette.ACCENT_CYAN)
+	if _mob_haptics_btn != null:
+		_mob_haptics_btn.text = "📳 ĐANG BẬT" if us.haptics_enabled else "ĐANG TẮT"
+		UIPalette.apply_toggle_style(_mob_haptics_btn, us.haptics_enabled, UIPalette.ACCENT_MINT if us.haptics_enabled else UIPalette.ACCENT_CORAL)
+	if _mob_scale_slider != null:
+		_mob_scale_slider.set_value_no_signal(us.mobile_btn_scale)
+		_mob_scale_val.text = "%d%%" % int(round(us.mobile_btn_scale * 100.0))
+
 	var dk_label: String = str(us.call("get_dash_key_label")) if us.has_method("get_dash_key_label") else "SHIFT"
 	if _dash_key_btn != null:
 		if _listening_dash_key:
@@ -555,7 +723,13 @@ func _sync_from_settings() -> void:
 		_crowd_val.text = "%d%%" % int(round(us.crowd_volume * 100.0))
 	if _voice_slider != null:
 		_voice_slider.set_value_no_signal(us.voice_volume)
-		_voice_val.text = "%d%%" % int(round(us.voice_volume * 100.0)) if us.commentary_enabled else "TẮT"
+		_voice_val.text = "%d%%" % int(round(us.voice_volume * 100.0))
+	if _blv_toggle_btn != null:
+		_blv_toggle_btn.text = "🎙 BLV: BẬT" if us.commentary_enabled else "🎙 BLV: TẮT"
+		UIPalette.apply_toggle_style(_blv_toggle_btn, us.commentary_enabled, UIPalette.ACCENT_MINT if us.commentary_enabled else UIPalette.ACCENT_CORAL)
+	if _ump_toggle_btn != null:
+		_ump_toggle_btn.text = "👨‍⚖️ TRỌNG TÀI: BẬT" if us.umpire_voice_enabled else "👨‍⚖️ TRỌNG TÀI: TẮT"
+		UIPalette.apply_toggle_style(_ump_toggle_btn, us.umpire_voice_enabled, UIPalette.ACCENT_MINT if us.umpire_voice_enabled else UIPalette.ACCENT_CORAL)
 
 	# Graphics tab
 	var is_smooth: bool = us.is_smooth_graphics()
@@ -563,3 +737,17 @@ func _sync_from_settings() -> void:
 		UIPalette.apply_toggle_style(_gfx_high_btn, not is_smooth, UIPalette.ACCENT_GOLD)
 	if _gfx_smooth_btn != null:
 		UIPalette.apply_toggle_style(_gfx_smooth_btn, is_smooth, UIPalette.ACCENT_MINT)
+	if _fullscreen_btn != null and DisplayServer.get_name() != "headless":
+		var wm := DisplayServer.window_get_mode()
+		var is_fs := wm == DisplayServer.WINDOW_MODE_FULLSCREEN or wm == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+		_fullscreen_btn.text = "⛶ TOÀN MÀN HÌNH" if is_fs else "🗖 CỬA SỔ"
+		UIPalette.apply_toggle_style(_fullscreen_btn, is_fs, UIPalette.ACCENT_CYAN)
+	if _perf_hud_btn != null:
+		_perf_hud_btn.text = "ĐANG BẬT" if us.show_perf_hud else "ĐANG TẮT"
+		UIPalette.apply_toggle_style(_perf_hud_btn, us.show_perf_hud, UIPalette.ACCENT_MINT if us.show_perf_hud else UIPalette.ACCENT_CORAL)
+	if _shake_btn != null:
+		_shake_btn.text = "ĐANG BẬT" if us.screen_shake_enabled else "ĐANG TẮT"
+		UIPalette.apply_toggle_style(_shake_btn, us.screen_shake_enabled, UIPalette.ACCENT_MINT if us.screen_shake_enabled else UIPalette.ACCENT_CORAL)
+	if _replay_btn != null:
+		_replay_btn.text = "ĐANG BẬT" if us.auto_replay_enabled else "ĐANG TẮT"
+		UIPalette.apply_toggle_style(_replay_btn, us.auto_replay_enabled, UIPalette.ACCENT_MINT if us.auto_replay_enabled else UIPalette.ACCENT_CORAL)

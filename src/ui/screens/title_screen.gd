@@ -8,6 +8,8 @@ extends Control
 # - Full sunlit 3D Chibi athlete + cheering stadium showcase on the right!
 
 var _backdrop: MenuBackdrop3D
+var _sub_vp: SubViewport
+var _root_margin: MarginContainer
 var _snow_overlay: FestiveSnowOverlay
 var _avatar_tex: TextureRect
 var _rank_icon: TextureRect
@@ -26,6 +28,7 @@ var _diff_buttons: Dictionary = {}
 var _pts_buttons: Dictionary = {}
 var _settings_btn: Button
 var _settings_modal: SettingsModal
+var _guide_modal: GuideModal
 var _quit_btn: Button
 var _quit_overlay: Control
 var _notice_panel: PanelContainer
@@ -39,6 +42,7 @@ var _lb_tab_1v1: Button
 var _lb_tab_2v2: Button
 var _lb_tab_ranks: Button
 var _lb_tab_ach: Button
+var _lb_tab_history: Button
 var _lb_mode: String = "1v1"
 var _tex_cache: Dictionary = {}
 
@@ -48,9 +52,73 @@ func _ready() -> void:
 	_build_layout()
 	_refresh_header()
 	ProfileStore.profile_updated.connect(_on_data_updated)
-	ProfileStore.auth_state_changed.connect(func(_in: bool, _u: String) -> void: _refresh_header())
-	ProfileStore.account_banned_notice.connect(func(reason: String) -> void: _show_notice("🚫 " + reason))
+	ProfileStore.auth_state_changed.connect(_on_auth_state_changed)
+	ProfileStore.account_banned_notice.connect(_on_account_banned)
 	CatalogDB.catalog_synced.connect(_on_data_updated)
+	UserSettings.settings_changed.connect(_on_settings_changed)
+	if PlatformProfile.is_mobile():
+		var vp := get_viewport()
+		if vp != null and not vp.size_changed.is_connected(_apply_mobile_safe_area):
+			vp.size_changed.connect(_apply_mobile_safe_area)
+		_apply_mobile_safe_area()
+	# On Web, detect shareable ?room=XXXXXX invite link and route smoothly to Online Lobby!
+	if PlatformProfile.is_web():
+		call_deferred("_check_web_room_invite")
+
+
+func _check_web_room_invite() -> void:
+	if not PlatformProfile.is_web():
+		return
+	var code := str(JavaScriptBridge.eval("window.__bpGetRoomQuery ? window.__bpGetRoomQuery() : ''")).strip_edges().to_upper()
+	if code == "":
+		return
+	if ProfileStore.is_logged_in:
+		GameBus.request_open_online_lobby.emit()
+	else:
+		_pending_open_online = true
+		_show_notice("🔗 Mời vào phòng [%s] — Đăng nhập để vào ngay!" % code)
+		if _auth_modal != null:
+			_auth_modal.open_modal("login")
+
+
+func _on_auth_state_changed(_in: bool, _u: String) -> void:
+	_refresh_header()
+
+
+func _on_account_banned(reason: String) -> void:
+	_show_notice("🚫 " + reason)
+
+
+func _exit_tree() -> void:
+	if ProfileStore.profile_updated.is_connected(_on_data_updated):
+		ProfileStore.profile_updated.disconnect(_on_data_updated)
+	if ProfileStore.auth_state_changed.is_connected(_on_auth_state_changed):
+		ProfileStore.auth_state_changed.disconnect(_on_auth_state_changed)
+	if ProfileStore.account_banned_notice.is_connected(_on_account_banned):
+		ProfileStore.account_banned_notice.disconnect(_on_account_banned)
+	if CatalogDB.catalog_synced.is_connected(_on_data_updated):
+		CatalogDB.catalog_synced.disconnect(_on_data_updated)
+	if UserSettings.settings_changed.is_connected(_on_settings_changed):
+		UserSettings.settings_changed.disconnect(_on_settings_changed)
+	var vp := get_viewport()
+	if vp != null and vp.size_changed.is_connected(_apply_mobile_safe_area):
+		vp.size_changed.disconnect(_apply_mobile_safe_area)
+
+
+func _on_settings_changed() -> void:
+	if _sub_vp != null:
+		_sub_vp.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
+		_sub_vp.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
+
+
+func _apply_mobile_safe_area() -> void:
+	if not PlatformProfile.is_mobile() or _root_margin == null:
+		return
+	var ins := PlatformProfile.get_safe_insets(get_viewport())
+	_root_margin.add_theme_constant_override("margin_left", int(20.0 + float(ins.get("left", 0.0))))
+	_root_margin.add_theme_constant_override("margin_right", int(20.0 + float(ins.get("right", 0.0))))
+	_root_margin.add_theme_constant_override("margin_top", int(14.0 + float(ins.get("top", 0.0))))
+	_root_margin.add_theme_constant_override("margin_bottom", int(14.0 + float(ins.get("bottom", 0.0))))
 
 
 func _process(delta: float) -> void:
@@ -58,38 +126,61 @@ func _process(delta: float) -> void:
 		_notice_timer = maxf(0.0, _notice_timer - delta)
 		if _notice_timer <= 0.0 and _notice_panel != null:
 			_notice_panel.visible = false
+	# Save battery & thermals on Mobile by pausing 3D backdrop ONLY when a full modal covers the screen!
+	if PlatformProfile.is_mobile() and _sub_vp != null:
+		var modal_open := (
+			(_settings_modal != null and _settings_modal.visible)
+			or (_guide_modal != null and _guide_modal.visible)
+			or (_auth_modal != null and _auth_modal.visible)
+			or (_lb_overlay != null and _lb_overlay.visible)
+			or (_quit_overlay != null and _quit_overlay.visible)
+		)
+		var want_mode := SubViewport.UPDATE_DISABLED if modal_open else SubViewport.UPDATE_ALWAYS
+		if _sub_vp.render_target_update_mode != want_mode:
+			_sub_vp.render_target_update_mode = want_mode
 
 
 func _build_layout() -> void:
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	add_child(svc)
+	var is_mob := PlatformProfile.is_mobile()
+	var shared: Dictionary = {}
+	var par := get_parent()
+	if par != null and par.has_method("acquire_shared_backdrop"):
+		shared = par.call("acquire_shared_backdrop", &"title")
+	if not shared.is_empty():
+		_backdrop = shared["backdrop"] as MenuBackdrop3D
+		_sub_vp = shared["sub_vp"] as SubViewport
+	else:
+		var svc := SubViewportContainer.new()
+		svc.set_anchors_preset(Control.PRESET_FULL_RECT)
+		svc.stretch = true
+		add_child(svc)
 
-	var sv := SubViewport.new()
-	sv.handle_input_locally = false
-	sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
-	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	svc.add_child(sv)
+		var sv := SubViewport.new()
+		sv.handle_input_locally = false
+		sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
+		sv.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
+		sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		svc.add_child(sv)
+		_sub_vp = sv
 
-	_backdrop = MenuBackdrop3D.new()
-	_backdrop.set_framing(&"title")
-	sv.add_child(_backdrop)
+		_backdrop = MenuBackdrop3D.new()
+		_backdrop.set_framing(&"title")
+		sv.add_child(_backdrop)
 
 	_snow_overlay = FestiveSnowOverlay.new()
 	add_child(_snow_overlay)
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 32)
-	margin.add_theme_constant_override("margin_right", 32)
-	margin.add_theme_constant_override("margin_top", 22)
-	margin.add_theme_constant_override("margin_bottom", 22)
-	add_child(margin)
+	_root_margin = MarginContainer.new()
+	_root_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root_margin.add_theme_constant_override("margin_left", 20 if is_mob else 32)
+	_root_margin.add_theme_constant_override("margin_right", 20 if is_mob else 32)
+	_root_margin.add_theme_constant_override("margin_top", 14 if is_mob else 22)
+	_root_margin.add_theme_constant_override("margin_bottom", 14 if is_mob else 22)
+	add_child(_root_margin)
 
 	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 10)
-	margin.add_child(root_v)
+	root_v.add_theme_constant_override("separation", 8 if is_mob else 10)
+	_root_margin.add_child(root_v)
 
 	# Clean Top Header Bar (Profile Pill left · Arena Switcher + Settings right — zero version badge clutter!)
 	var top_bar := HBoxContainer.new()
@@ -137,7 +228,7 @@ func _build_layout() -> void:
 	coin_row.add_child(_coins_lbl)
 	p_row.add_child(coin_row)
 
-	_auth_btn = UIPalette.make_button("🔐 ĐĂNG NHẬP", &"mint", Vector2(138.0, 38.0), 12)
+	_auth_btn = UIPalette.make_button("🔐 ĐĂNG NHẬP", &"mint", Vector2(126.0, 44.0) if is_mob else Vector2(138.0, 38.0), 12)
 	_auth_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		if _auth_modal != null:
@@ -150,12 +241,21 @@ func _build_layout() -> void:
 	top_bar.add_child(spacer)
 
 	# Sleek Live Stage Switcher Pill (1 click to cycle all 6 arenas!)
-	_arena_pill_btn = UIPalette.make_button("BWF MAPLE ARENA ↻", &"glass", Vector2(214.0, 38.0), 12)
+	_arena_pill_btn = UIPalette.make_button("BWF MAPLE ARENA ↻", &"glass", Vector2(176.0, 44.0) if is_mob else Vector2(214.0, 38.0), 11 if is_mob else 12)
 	UIPalette.set_button_icon(_arena_pill_btn, &"stadium", 24)
 	_arena_pill_btn.pressed.connect(_cycle_arena)
 	top_bar.add_child(_arena_pill_btn)
 
-	_settings_btn = UIPalette.make_button("CÀI ĐẶT", &"glass", Vector2(124.0, 38.0), 12)
+	var guide_btn := UIPalette.make_button("?", &"glass", Vector2(44.0, 44.0) if is_mob else Vector2(40.0, 38.0), 15)
+	guide_btn.tooltip_text = "Sổ tay kỹ thuật & Điều khiển"
+	guide_btn.pressed.connect(func() -> void:
+		GameBus.ui_clicked.emit()
+		if _guide_modal != null:
+			_guide_modal.open_modal("controls")
+	)
+	top_bar.add_child(guide_btn)
+
+	_settings_btn = UIPalette.make_button("CÀI ĐẶT", &"glass", Vector2(116.0, 44.0) if is_mob else Vector2(124.0, 38.0), 12)
 	UIPalette.set_button_icon(_settings_btn, &"settings", 22)
 	_settings_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
@@ -165,8 +265,8 @@ func _build_layout() -> void:
 	top_bar.add_child(_settings_btn)
 
 	if not PlatformProfile.is_web():
-		_quit_btn = UIPalette.make_button("✕ THOÁT", &"festive", Vector2(104.0, 38.0), 12)
-		_quit_btn.tooltip_text = "Thoát game [ESC]"
+		_quit_btn = UIPalette.make_button("✕ THOÁT", &"festive", Vector2(96.0, 44.0) if is_mob else Vector2(104.0, 38.0), 12)
+		_quit_btn.tooltip_text = "Thoát game" if is_mob else "Thoát game [ESC]"
 		_quit_btn.pressed.connect(_open_quit_confirm)
 		top_bar.add_child(_quit_btn)
 
@@ -176,14 +276,29 @@ func _build_layout() -> void:
 	root_v.add_child(body)
 
 	var left_col := VBoxContainer.new()
-	left_col.custom_minimum_size = Vector2(392.0, 0.0)
+	left_col.custom_minimum_size = Vector2(420.0 if is_mob else 392.0, 0.0)
 	left_col.alignment = BoxContainer.ALIGNMENT_CENTER
 	left_col.add_theme_constant_override("separation", 10)
 	body.add_child(left_col)
 
+	var card_host: Control = left_col
+	if is_mob:
+		var card_scroll := ScrollContainer.new()
+		card_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UIPalette.configure_touch_scroll(card_scroll)
+		left_col.add_child(card_scroll)
+		var card_inner := VBoxContainer.new()
+		card_inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card_inner.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card_inner.alignment = BoxContainer.ALIGNMENT_CENTER
+		card_scroll.add_child(card_inner)
+		card_host = card_inner
+
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.18), 24))
-	left_col.add_child(card)
+	UIPalette.make_scroll_card_pass(card)
+	card_host.add_child(card)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 22)
@@ -228,7 +343,7 @@ func _build_layout() -> void:
 	hb_row.add_theme_constant_override("separation", 10)
 	hb_pad.add_child(hb_row)
 
-	var prev_h := UIPalette.make_button("◀", &"glass", Vector2(34.0, 42.0), 13)
+	var prev_h := UIPalette.make_button("◀", &"glass", Vector2(44.0, 46.0) if is_mob else Vector2(34.0, 42.0), 15 if is_mob else 13)
 	prev_h.pressed.connect(func() -> void: _cycle_hero(-1))
 	hb_row.add_child(prev_h)
 
@@ -257,7 +372,7 @@ func _build_layout() -> void:
 	h_info.add_child(_hero_name_lbl)
 	h_info.add_child(h_sk_row)
 
-	var next_h := UIPalette.make_button("▶", &"glass", Vector2(34.0, 42.0), 13)
+	var next_h := UIPalette.make_button("▶", &"glass", Vector2(44.0, 46.0) if is_mob else Vector2(34.0, 42.0), 15 if is_mob else 13)
 	next_h.pressed.connect(func() -> void: _cycle_hero(1))
 	hb_row.add_child(next_h)
 
@@ -267,7 +382,7 @@ func _build_layout() -> void:
 	vbox.add_child(diff_row)
 	for d_cfg in [["easy", "MÁY DỄ"], ["normal", "MÁY TRUNG BÌNH"], ["pro", "MÁY CAO THỦ"]]:
 		var did: String = d_cfg[0]
-		var db := UIPalette.make_button(str(d_cfg[1]), &"glass", Vector2(0.0, 32.0), 11)
+		var db := UIPalette.make_button(str(d_cfg[1]), &"glass", Vector2(0.0, 40.0 if is_mob else 32.0), 12 if is_mob else 11)
 		db.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		db.pressed.connect(func() -> void:
 			GameBus.ui_clicked.emit()
@@ -283,7 +398,7 @@ func _build_layout() -> void:
 	vbox.add_child(pts_row)
 	for p_cfg in [[7, "7 ĐIỂM"], [11, "11 ĐIỂM"], [21, "21 ĐIỂM"]]:
 		var pval: int = int(p_cfg[0])
-		var pb := UIPalette.make_button(str(p_cfg[1]), &"glass", Vector2(0.0, 30.0), 11)
+		var pb := UIPalette.make_button(str(p_cfg[1]), &"glass", Vector2(0.0, 38.0 if is_mob else 30.0), 12 if is_mob else 11)
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pb.pressed.connect(func() -> void:
 			GameBus.ui_clicked.emit()
@@ -390,7 +505,10 @@ func _build_layout() -> void:
 	# --- 4. Live Leaderboard Overlay Modal (Hidden until clicked) ---
 	_build_leaderboard_modal()
 
-	# --- 5. Volume & Audio Settings Modal + Account Auth Modal ---
+	# --- 5. Volume & Audio Settings Modal, Guide Modal + Account Auth Modal ---
+	_guide_modal = GuideModal.new()
+	add_child(_guide_modal)
+
 	_settings_modal = SettingsModal.new()
 	add_child(_settings_modal)
 
@@ -527,15 +645,15 @@ func _build_leaderboard_modal() -> void:
 	_lb_overlay.add_child(center)
 
 	var modal := PanelContainer.new()
-	modal.custom_minimum_size = Vector2(520.0, 0.0)
+	modal.custom_minimum_size = Vector2(590.0 if not PlatformProfile.is_mobile() else 550.0, 0.0)
 	modal.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.24, 0.90, 0.72, 0.55), 22))
 	center.add_child(modal)
 
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 24)
-	pad.add_theme_constant_override("margin_right", 24)
-	pad.add_theme_constant_override("margin_top", 20)
-	pad.add_theme_constant_override("margin_bottom", 20)
+	pad.add_theme_constant_override("margin_left", 20)
+	pad.add_theme_constant_override("margin_right", 20)
+	pad.add_theme_constant_override("margin_top", 18)
+	pad.add_theme_constant_override("margin_bottom", 18)
 	modal.add_child(pad)
 
 	var v := VBoxContainer.new()
@@ -560,33 +678,39 @@ func _build_leaderboard_modal() -> void:
 	head.add_child(close_btn)
 
 	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 8)
+	tabs.add_theme_constant_override("separation", 6)
 	v.add_child(tabs)
 
-	_lb_tab_1v1 = UIPalette.make_button("ĐƠN 1v1", &"primary", Vector2(0.0, 38.0), 12)
+	_lb_tab_1v1 = UIPalette.make_button("ĐƠN 1v1", &"primary", Vector2(0.0, 38.0), 11)
 	_lb_tab_1v1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_1v1.pressed.connect(func() -> void: _switch_lb_mode("1v1"))
 	tabs.add_child(_lb_tab_1v1)
 
-	_lb_tab_2v2 = UIPalette.make_button("ĐÔI 2v2", &"glass", Vector2(0.0, 38.0), 12)
+	_lb_tab_2v2 = UIPalette.make_button("ĐÔI 2v2", &"glass", Vector2(0.0, 38.0), 11)
 	_lb_tab_2v2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_2v2.pressed.connect(func() -> void: _switch_lb_mode("2v2"))
 	tabs.add_child(_lb_tab_2v2)
 
-	_lb_tab_ranks = UIPalette.make_button("MỐC RANK", &"glass", Vector2(0.0, 38.0), 12)
-	UIPalette.set_button_icon(_lb_tab_ranks, &"leaderboard", 18)
+	_lb_tab_ranks = UIPalette.make_button("MỐC RANK", &"glass", Vector2(0.0, 38.0), 11)
+	UIPalette.set_button_icon(_lb_tab_ranks, &"leaderboard", 16)
 	_lb_tab_ranks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_ranks.pressed.connect(func() -> void: _switch_lb_mode("ranks"))
 	tabs.add_child(_lb_tab_ranks)
 
 	_lb_tab_ach = UIPalette.make_button("THÀNH TÍCH", &"glass", Vector2(0.0, 38.0), 11)
-	UIPalette.set_button_icon(_lb_tab_ach, &"tournament", 18)
+	UIPalette.set_button_icon(_lb_tab_ach, &"tournament", 16)
 	_lb_tab_ach.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lb_tab_ach.pressed.connect(func() -> void: _switch_lb_mode("achievements"))
 	tabs.add_child(_lb_tab_ach)
 
+	_lb_tab_history = UIPalette.make_button("LỊCH SỬ", &"glass", Vector2(0.0, 38.0), 11)
+	_lb_tab_history.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_lb_tab_history.pressed.connect(func() -> void: _switch_lb_mode("history"))
+	tabs.add_child(_lb_tab_history)
+
 	var lb_scroll := ScrollContainer.new()
 	lb_scroll.custom_minimum_size = Vector2(0.0, 330.0)
+	UIPalette.configure_touch_scroll(lb_scroll)
 	v.add_child(lb_scroll)
 
 	_lb_rows_box = VBoxContainer.new()
@@ -610,10 +734,14 @@ func _switch_lb_mode(mode_id: String) -> void:
 		UIPalette.apply_toggle_style(_lb_tab_ranks, mode_id == "ranks", UIPalette.ACCENT_AMBER)
 	if _lb_tab_ach != null:
 		UIPalette.apply_toggle_style(_lb_tab_ach, mode_id == "achievements", UIPalette.ACCENT_GOLD)
+	if _lb_tab_history != null:
+		UIPalette.apply_toggle_style(_lb_tab_history, mode_id == "history", UIPalette.ACCENT_CYAN)
 	if mode_id == "achievements":
 		_render_achievements_tab()
 	elif mode_id == "ranks":
 		_render_rank_tiers_tab()
+	elif mode_id == "history":
+		_load_match_history_tab()
 	else:
 		_load_leaderboard(mode_id)
 
@@ -673,6 +801,7 @@ func _render_rank_tiers_tab() -> void:
 		var bg := Color(t_col.r * 0.24, t_col.g * 0.24, t_col.b * 0.24, 0.88) if is_cur else Color(0.08, 0.12, 0.22, 0.78)
 		var bdr := t_col if is_cur else Color(t_col.r, t_col.g, t_col.b, 0.35)
 		row.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 12))
+		UIPalette.make_scroll_card_pass(row)
 		var rp := MarginContainer.new()
 		rp.add_theme_constant_override("margin_left", 12)
 		rp.add_theme_constant_override("margin_right", 14)
@@ -750,6 +879,7 @@ func _render_achievements_tab() -> void:
 		var bg := Color(0.10, 0.28, 0.24, 0.88) if unlocked else Color(0.08, 0.12, 0.22, 0.76)
 		var bdr := UIPalette.ACCENT_MINT if unlocked else Color(1.0, 1.0, 1.0, 0.14)
 		row.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 12))
+		UIPalette.make_scroll_card_pass(row)
 		var p := MarginContainer.new()
 		p.add_theme_constant_override("margin_left", 12)
 		p.add_theme_constant_override("margin_right", 12)
@@ -767,6 +897,81 @@ func _render_achievements_tab() -> void:
 		info.add_child(UIPalette.make_label(str(ach.get("desc", "")), 10, UIPalette.TEXT_MUTED, &"medium"))
 		var badge := UIPalette.make_label("✓ ĐÃ ĐẠT" if unlocked else "+%d XU" % int(ach.get("reward_coins", 100)), 11, UIPalette.ACCENT_MINT if unlocked else UIPalette.ACCENT_AMBER, &"extrabold")
 		h.add_child(badge)
+		_lb_rows_box.add_child(row)
+
+
+func _load_match_history_tab() -> void:
+	for c in _lb_rows_box.get_children():
+		c.queue_free()
+	if not ProfileStore.is_online:
+		var off := UIPalette.make_label("Đang ở chế độ Offline — Kết nối máy chủ để xem lịch sử đấu trên Database.", 12, UIPalette.TEXT_MUTED, &"medium")
+		off.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		off.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_lb_rows_box.add_child(off)
+		return
+	var loading := UIPalette.make_label("Đang tải lịch sử đấu từ máy chủ...", 13, UIPalette.TEXT_MUTED, &"medium")
+	loading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_lb_rows_box.add_child(loading)
+
+	var res := await BackendClient.fetch_match_history(20)
+	if not is_instance_valid(self) or _lb_mode != "history":
+		return
+	for c in _lb_rows_box.get_children():
+		c.queue_free()
+	if not res["ok"]:
+		var err := UIPalette.make_label("Không thể tải lịch sử đấu: " + str(res.get("error", "")), 12, UIPalette.ACCENT_CORAL, &"bold")
+		err.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		err.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_lb_rows_box.add_child(err)
+		return
+	var matches: Array = (res["data"] as Dictionary).get("matches", []) as Array
+	if matches.is_empty():
+		var empty := UIPalette.make_label("Chưa có trận đấu nào được ghi nhận trên hệ thống. Hãy vào thi đấu ngay!", 12, UIPalette.TEXT_MUTED, &"medium")
+		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_lb_rows_box.add_child(empty)
+		return
+	for mv in matches:
+		if not (mv is Dictionary):
+			continue
+		var m := mv as Dictionary
+		var won := bool(int(m.get("won", 0)) == 1)
+		var mode_s := str(m.get("mode_id", "1v1")).to_upper()
+		var cid := str(m.get("court_id", "indoor_maple"))
+		var cname := str(CatalogDB.get_court(cid).get("display_name", cid))
+		var sa := int(m.get("score_a", 0))
+		var sb := int(m.get("score_b", 0))
+		var mmr_d := int(m.get("mmr_delta", 0))
+		var ts := str(m.get("reported_at", "")).substr(0, 16).replace("T", " ")
+
+		var row := PanelContainer.new()
+		var bg := Color(0.08, 0.24, 0.20, 0.85) if won else Color(0.24, 0.10, 0.14, 0.82)
+		var bdr := UIPalette.ACCENT_MINT if won else UIPalette.ACCENT_CORAL
+		row.add_theme_stylebox_override("panel", _make_pill_style(bg, Color(bdr.r, bdr.g, bdr.b, 0.55), 12))
+		UIPalette.make_scroll_card_pass(row)
+		var rp := MarginContainer.new()
+		rp.add_theme_constant_override("margin_left", 12)
+		rp.add_theme_constant_override("margin_right", 12)
+		rp.add_theme_constant_override("margin_top", 7)
+		rp.add_theme_constant_override("margin_bottom", 7)
+		row.add_child(rp)
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 10)
+		rp.add_child(rh)
+		var wl := UIPalette.make_label("THẮNG" if won else "THUA", 12, bdr, &"extrabold")
+		wl.custom_minimum_size = Vector2(54.0, 0.0)
+		rh.add_child(wl)
+		var sc := UIPalette.make_label("%d - %d" % [sa, sb], 14, UIPalette.TEXT_PRIMARY, &"extrabold")
+		sc.custom_minimum_size = Vector2(56.0, 0.0)
+		rh.add_child(sc)
+		var mid := VBoxContainer.new()
+		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mid.add_child(UIPalette.make_label("%s  •  %s" % [mode_s, cname], 12, UIPalette.TEXT_PRIMARY, &"bold"))
+		mid.add_child(UIPalette.make_label(ts, 10, UIPalette.TEXT_MUTED, &"medium"))
+		rh.add_child(mid)
+		if mmr_d != 0:
+			var d_txt := ("+%d MMR" % mmr_d) if mmr_d > 0 else ("%d MMR" % mmr_d)
+			rh.add_child(UIPalette.make_label(d_txt, 12, UIPalette.ACCENT_GOLD if mmr_d > 0 else UIPalette.ACCENT_CORAL, &"extrabold"))
 		_lb_rows_box.add_child(row)
 
 
@@ -832,6 +1037,7 @@ func _make_lb_row(rank: int, pname: String, mmr: int, wins: int, losses: int, is
 	var bg := Color(0.12, 0.34, 0.32, 0.85) if is_me else Color(0.09, 0.14, 0.24, 0.78)
 	var bdr := UIPalette.ACCENT_MINT if is_me else Color(1.0, 1.0, 1.0, 0.12)
 	row_panel.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 12))
+	UIPalette.make_scroll_card_pass(row_panel)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 14)
@@ -1063,6 +1269,11 @@ func _on_data_updated() -> void:
 	_refresh_header()
 	if _backdrop != null:
 		_backdrop.refresh_loadout()
+	if _lb_overlay != null and _lb_overlay.visible:
+		if _lb_mode == "ranks":
+			_render_rank_tiers_tab()
+		elif _lb_mode == "achievements":
+			_render_achievements_tab()
 
 
 func _launch_mode(mode_id: StringName) -> void:

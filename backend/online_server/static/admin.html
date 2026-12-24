@@ -160,6 +160,12 @@
       </div>
     </div>
 
+    <div class="tabs" style="max-width:480px;margin-bottom:18px;">
+      <button id="mainTabOps" class="tab active" type="button">👥 Tài khoản &amp; Online</button>
+      <button id="mainTabDb" class="tab" type="button">🗄️ Dữ liệu Game (Database)</button>
+    </div>
+
+    <div id="opsPanel">
     <!-- USERS MANAGEMENT -->
     <div class="card" style="margin-bottom:18px;">
       <div class="toolbar">
@@ -176,12 +182,13 @@
               <th>Cấp / MMR</th>
               <th>Xu</th>
               <th>Thắng / Thua</th>
+              <th>Thành tích DB</th>
               <th>Đăng nhập cuối</th>
               <th>Thao tác</th>
             </tr>
           </thead>
           <tbody id="usersBody">
-            <tr><td colspan="7" class="muted">Đang tải dữ liệu...</td></tr>
+            <tr><td colspan="8" class="muted">Đang tải dữ liệu...</td></tr>
           </tbody>
         </table>
       </div>
@@ -227,6 +234,78 @@
             </tbody>
           </table>
         </div>
+      </div>
+    </div>
+    </div>
+
+    <!-- DATABASE LIVE CONFIG EDITOR -->
+    <div id="dbPanel" class="hidden">
+      <div class="card" style="margin-bottom:18px;">
+        <div class="toolbar">
+          <div class="section-title" style="margin:0;">🛒 Danh mục Vật phẩm trên Database (<span id="cfgVerLbl">v1</span>)</div>
+          <select id="catFilter" style="padding:8px 12px;border-radius:10px;background:#0a1222;color:var(--text);border:1px solid var(--border);font-weight:700;">
+            <option value="outfits">Nhân vật (outfits)</option>
+            <option value="rackets">Vợt (rackets)</option>
+            <option value="courts">Sân đấu (courts)</option>
+            <option value="modes">Chế độ (modes)</option>
+          </select>
+          <button id="toggleAddItemBtn" class="btn btn-primary btn-sm" type="button">➕ Thêm vật phẩm</button>
+          <button id="reloadCfgBtn" class="btn btn-ghost btn-sm" type="button">↻ Tải lại từ DB</button>
+          <button id="resetCatBtn" class="btn btn-danger btn-sm" type="button">↺ Khôi phục danh mục</button>
+        </div>
+
+        <div id="addItemBox" class="hidden" style="background:#0a1324;border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px;">
+          <div style="font-size:13px;font-weight:800;margin-bottom:10px;color:var(--cyan);">➕ Thêm vật phẩm mới vào bảng <code>catalog_items</code></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;align-items:end;">
+            <div><label>ID duy nhất (vd: cyber_racket)</label><input id="newItemId" type="text" placeholder="my_item_id" /></div>
+            <div><label>Tên hiển thị</label><input id="newItemName" type="text" placeholder="Tên vật phẩm" /></div>
+            <div><label>Độ hiếm</label><select id="newItemRarity" style="width:100%;padding:10px;border-radius:10px;background:#0a1222;color:var(--text);border:1px solid var(--border);"><option value="starter">starter</option><option value="rare">rare</option><option value="epic">epic</option><option value="legendary">legendary</option></select></div>
+            <div><label>Giá (Xu)</label><input id="newItemPrice" type="number" min="0" value="300" style="width:100%;padding:10px;border-radius:10px;background:#0a1222;color:var(--text);border:1px solid var(--border);" /></div>
+            <div><label>Mở sẵn</label><div style="padding:8px 0;"><input id="newItemDef" type="checkbox" /> Mở mặc định</div></div>
+          </div>
+          <div style="margin-top:10px;"><label>Meta JSON bổ sung (preview_texture, model_path, colors...)</label><input id="newItemMeta" type="text" value="{}" /></div>
+          <div style="margin-top:10px;display:flex;gap:8px;">
+            <button id="createItemBtn" class="btn btn-mint btn-sm" type="button">💾 Tạo vật phẩm vào DB</button>
+            <button id="cancelAddItemBtn" class="btn btn-ghost btn-sm" type="button">Hủy</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Tên hiển thị</th>
+                <th>Độ hiếm</th>
+                <th>Giá (Xu)</th>
+                <th>Mở sẵn</th>
+                <th>Bật</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="catBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <div class="section-title" style="margin:0;">⚙️ Bảng cấu hình động trên Database</div>
+          <select id="secSelect" style="padding:8px 12px;border-radius:10px;background:#0a1222;color:var(--text);border:1px solid var(--border);font-weight:700;">
+            <option value="economy">Kinh tế &amp; Thưởng Xu/XP (economy)</option>
+            <option value="tournament">Giải đấu Grand Slam (tournament)</option>
+            <option value="physics">Thông số Vật lý (physics)</option>
+            <option value="rank_tiers">Bậc Xếp Hạng (rank_tiers)</option>
+            <option value="achievement_defs">Thành tựu (achievement_defs)</option>
+            <option value="hero_skills">10 Hero &amp; Tuyệt Kỹ (hero_skills)</option>
+            <option value="quick_emotes">Biểu cảm nhanh (quick_emotes)</option>
+          </select>
+          <button id="fmtSecBtn" class="btn btn-ghost btn-sm" type="button">✨ Format JSON</button>
+          <button id="resetSecBtn" class="btn btn-danger btn-sm" type="button">↺ Khôi phục mặc định</button>
+          <button id="saveSecBtn" class="btn btn-mint btn-sm" type="button">💾 Lưu vào Database</button>
+        </div>
+        <div id="secFormWrap" class="hidden" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px;padding:12px;background:#0a1324;border:1px solid var(--border);border-radius:12px;"></div>
+        <textarea id="secEditor" rows="16" style="width:100%;padding:12px;border-radius:12px;background:#070e1c;color:#e2e8f0;border:1px solid var(--border);font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.45;"></textarea>
       </div>
     </div>
   </div>
@@ -369,7 +448,7 @@ function renderUsers(d) {
   $("stBanned").textContent = users.filter((u) => u.is_banned).length;
 
   if (!users.length) {
-    $("usersBody").innerHTML = '<tr><td colspan="7" class="muted">Chưa có tài khoản nào phù hợp.</td></tr>';
+    $("usersBody").innerHTML = '<tr><td colspan="8" class="muted">Chưa có tài khoản nào phù hợp.</td></tr>';
     return;
   }
   $("usersBody").innerHTML = users.map((u) => {
@@ -391,6 +470,7 @@ function renderUsers(d) {
         <td>LV.${u.level} · <b>${u.mmr_1v1}</b> MMR</td>
         <td><b>${Number(u.coins || 0).toLocaleString("vi-VN")}</b> Xu</td>
         <td><span style="color:var(--mint)">${u.wins}W</span> / <span style="color:var(--coral)">${u.losses}L</span></td>
+        <td>🏆 ${Number(u.trophies || 0)} · 🏅 ${Number(u.achievements_count || 0)} · 🚀 ${Number(u.peak_speed_kmh || 0)}</td>
         <td class="muted">${fmtTime(u.last_login_at)}</td>
         <td>
           <div class="actions">
@@ -500,6 +580,241 @@ $("searchInput").addEventListener("input", () => {
   clearTimeout(searchDebounce);
   searchDebounce = setTimeout(() => refreshAll(true), 280);
 });
+
+let dbConfigCache = null;
+
+function switchMainTab(tab) {
+  const isOps = tab === "ops";
+  $("mainTabOps").classList.toggle("active", isOps);
+  $("mainTabDb").classList.toggle("active", !isOps);
+  $("opsPanel").classList.toggle("hidden", !isOps);
+  $("dbPanel").classList.toggle("hidden", isOps);
+  if (!isOps) loadDbConfig();
+}
+
+$("mainTabOps").onclick = () => switchMainTab("ops");
+$("mainTabDb").onclick = () => switchMainTab("db");
+$("reloadCfgBtn").onclick = () => loadDbConfig(true);
+$("catFilter").onchange = () => renderCatalogTable();
+$("secSelect").onchange = () => renderSectionEditor();
+
+async function loadDbConfig(notify = false) {
+  try {
+    dbConfigCache = await api("/v1/admin/config");
+    $("cfgVerLbl").textContent = "v" + (dbConfigCache.version ?? 1);
+    renderCatalogTable();
+    renderSectionEditor();
+    if (notify) showToast("Đã tải cấu hình mới nhất từ Database!");
+  } catch (e) { showToast("Lỗi tải DB config: " + e.message, true); }
+}
+
+const FIELD_LABELS = {
+  guest_start_coins: "Xu khởi đầu (Khách)",
+  account_start_coins: "Xu khởi đầu (Tài khoản)",
+  casual_win_coins: "Thưởng thắng thường (Xu)",
+  casual_loss_coins: "Thưởng thua thường (Xu)",
+  casual_win_xp: "XP thắng thường",
+  casual_loss_xp: "XP thua thường",
+  ranked_win_coins: "Thưởng thắng Rank (Xu)",
+  ranked_loss_coins: "Thưởng thua Rank (Xu)",
+  ranked_win_xp: "XP thắng Rank",
+  ranked_loss_xp: "XP thua Rank",
+  xp_per_level: "XP mỗi cấp độ",
+  default_outfit_id: "Nhân vật mặc định",
+  default_racket_id: "Vợt mặc định",
+  default_court_id: "Sân mặc định",
+  elim_base_coins: "Giải đấu: Xu bị loại cơ bản",
+  elim_per_round_coins: "Giải đấu: Xu cộng thêm/vòng (bị loại)",
+  elim_base_xp: "Giải đấu: XP bị loại cơ bản",
+  elim_per_round_xp: "Giải đấu: XP cộng thêm/vòng (bị loại)",
+  advance_base_coins: "Giải đấu: Xu đi tiếp cơ bản",
+  advance_per_round_coins: "Giải đấu: Xu cộng thêm/vòng (đi tiếp)",
+  advance_base_xp: "Giải đấu: XP đi tiếp cơ bản",
+  advance_per_round_xp: "Giải đấu: XP cộng thêm/vòng (đi tiếp)",
+  champion_coins: "Giải đấu: Xu Vô Địch",
+  champion_xp: "Giải đấu: XP Vô Địch",
+  gravity: "Trọng lực cầu (gravity)",
+  shuttle_drag_x: "Lực cản ngang cầu",
+  shuttle_drag_y: "Lực cản dọc cầu",
+  shuttle_radius: "Bán kính cầu",
+  net_height: "Chiều cao lưới (m)",
+  net_thickness: "Độ dày lưới (m)",
+  move_speed: "Tốc độ chạy nhân vật",
+  sprint_mult: "Hệ số chạy nhanh",
+  jump_velocity: "Lực nhảy (jump_velocity)",
+  player_gravity: "Trọng lực nhân vật",
+  stand_hit_reach_x: "Tầm đánh ngang đứng",
+  stand_hit_reach_y: "Tầm đánh cao đứng",
+  air_hit_reach: "Tầm đánh trên không",
+  hit_cooldown: "Hồi chiêu đánh (s)",
+  hit_buffer_window: "Cửa sổ đệm đánh (s)",
+  hitstop_smash: "Khựng hình Smash (s)",
+};
+
+$("toggleAddItemBtn").onclick = () => $("addItemBox").classList.toggle("hidden");
+$("cancelAddItemBtn").onclick = () => $("addItemBox").classList.add("hidden");
+
+$("createItemBtn").onclick = async () => {
+  const cat = $("catFilter").value;
+  const id = $("newItemId").value.trim();
+  const display_name = $("newItemName").value.trim();
+  if (!id || !display_name) { showToast("Vui lòng nhập ID và Tên hiển thị", true); return; }
+  let meta = {};
+  try { meta = JSON.parse($("newItemMeta").value || "{}"); }
+  catch (e) { showToast("Meta JSON không hợp lệ: " + e.message, true); return; }
+  try {
+    const r = await api(`/v1/admin/config/catalog/${encodeURIComponent(cat)}/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        display_name,
+        rarity: $("newItemRarity").value,
+        price_coins: parseInt($("newItemPrice").value, 10) || 0,
+        is_default_unlocked: $("newItemDef").checked,
+        enabled: true,
+        meta,
+      }),
+    });
+    $("newItemId").value = "";
+    $("newItemName").value = "";
+    $("newItemMeta").value = "{}";
+    $("addItemBox").classList.add("hidden");
+    showToast(`Đã tạo vật phẩm ${cat}/${id} vào Database (v${r.version})!`);
+    loadDbConfig();
+  } catch (e) { showToast("Lỗi tạo vật phẩm: " + e.message, true); }
+};
+
+$("resetCatBtn").onclick = async () => {
+  if (!confirm("Khôi phục toàn bộ bảng catalog_items về dữ liệu mặc định?")) return;
+  try {
+    const r = await api("/v1/admin/config/reset/catalog", { method: "POST" });
+    showToast(`Đã khôi phục danh mục vật phẩm (v${r.version})!`);
+    loadDbConfig();
+  } catch (e) { showToast("Lỗi khôi phục: " + e.message, true); }
+};
+
+function renderCatalogTable() {
+  if (!dbConfigCache) return;
+  const cat = $("catFilter").value;
+  const rows = (dbConfigCache.catalog && dbConfigCache.catalog[cat]) || [];
+  $("catBody").innerHTML = rows.map((it) => {
+    const id = esc(it.id);
+    return `
+      <tr>
+        <td><b>${id}</b></td>
+        <td><input id="cn_${id}" type="text" value="${esc(it.display_name)}" style="min-width:150px;" /></td>
+        <td><input id="cr_${id}" type="text" value="${esc(it.rarity || "starter")}" style="width:96px;" /></td>
+        <td><input id="cp_${id}" type="number" min="0" value="${Number(it.price_coins || 0)}" style="width:90px;padding:8px;border-radius:8px;background:#0a1222;color:var(--text);border:1px solid var(--border);" /></td>
+        <td><input id="cd_${id}" type="checkbox" ${it.is_default_unlocked ? "checked" : ""} /></td>
+        <td><input id="ce_${id}" type="checkbox" ${it.enabled !== false ? "checked" : ""} /></td>
+        <td>
+          <div class="actions">
+            <button class="btn btn-mint btn-sm" type="button" onclick="saveCatalogItem('${cat}', '${id}')">Lưu</button>
+            <button class="btn btn-danger btn-sm" type="button" onclick="deleteCatalogItem('${cat}', '${id}')">Xóa</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+window.saveCatalogItem = async (cat, id) => {
+  try {
+    const body = {
+      display_name: $("cn_" + id).value.trim(),
+      rarity: $("cr_" + id).value.trim() || "starter",
+      price_coins: parseInt($("cp_" + id).value, 10) || 0,
+      is_default_unlocked: $("cd_" + id).checked,
+      enabled: $("ce_" + id).checked,
+      meta: {},
+    };
+    const r = await api(`/v1/admin/config/catalog/${encodeURIComponent(cat)}/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+    showToast(`Đã lưu ${cat}/${id} vào DB (config v${r.version})!`);
+    loadDbConfig();
+  } catch (e) { showToast("Lỗi lưu item: " + e.message, true); }
+};
+
+window.deleteCatalogItem = async (cat, id) => {
+  if (!confirm(`Xóa vật phẩm '${cat}/${id}' khỏi Database?`)) return;
+  try {
+    const r = await api(`/v1/admin/config/catalog/${encodeURIComponent(cat)}/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+    showToast(`Đã xóa ${cat}/${id} (config v${r.version})!`);
+    loadDbConfig();
+  } catch (e) { showToast("Lỗi xóa item: " + e.message, true); }
+};
+
+function renderSectionEditor() {
+  if (!dbConfigCache) return;
+  const sec = $("secSelect").value;
+  const val = dbConfigCache[sec];
+  $("secEditor").value = JSON.stringify(val, null, 2);
+  const fw = $("secFormWrap");
+  if (val && typeof val === "object" && !Array.isArray(val)) {
+    const scalarKeys = Object.keys(val).filter((k) => typeof val[k] === "number" || typeof val[k] === "string");
+    if (scalarKeys.length > 0) {
+      fw.classList.remove("hidden");
+      fw.style.display = "grid";
+      fw.innerHTML = scalarKeys.map((k) => {
+        const isNum = typeof val[k] === "number";
+        const lbl = FIELD_LABELS[k] || k;
+        return `<div><label style="margin-top:0;">${esc(lbl)}</label><input data-sec-key="${esc(k)}" data-is-num="${isNum ? "1" : "0"}" type="${isNum ? "number" : "text"}" step="any" value="${esc(val[k])}" style="width:100%;padding:8px 10px;border-radius:8px;background:#070e1c;color:var(--text);border:1px solid var(--border);font-size:13px;" /></div>`;
+      }).join("");
+      fw.querySelectorAll("input[data-sec-key]").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          try {
+            const cur = JSON.parse($("secEditor").value);
+            const k = inp.getAttribute("data-sec-key");
+            cur[k] = inp.getAttribute("data-is-num") === "1" ? Number(inp.value) : inp.value;
+            $("secEditor").value = JSON.stringify(cur, null, 2);
+          } catch (_) {}
+        });
+      });
+      return;
+    }
+  }
+  fw.classList.add("hidden");
+  fw.innerHTML = "";
+}
+
+$("fmtSecBtn").onclick = () => {
+  try {
+    $("secEditor").value = JSON.stringify(JSON.parse($("secEditor").value), null, 2);
+    showToast("JSON hợp lệ & đã chuẩn hóa!");
+  } catch (e) { showToast("JSON lỗi cú pháp: " + e.message, true); }
+};
+
+$("resetSecBtn").onclick = async () => {
+  const sec = $("secSelect").value;
+  if (!confirm(`Khôi phục bảng '${sec}' về giá trị mặc định ban đầu?`)) return;
+  try {
+    const r = await api(`/v1/admin/config/reset/${encodeURIComponent(sec)}`, { method: "POST" });
+    showToast(`Đã khôi phục '${sec}' (config v${r.version})!`);
+    loadDbConfig();
+  } catch (e) { showToast("Lỗi khôi phục: " + e.message, true); }
+};
+
+$("saveSecBtn").onclick = async () => {
+  const sec = $("secSelect").value;
+  let parsed;
+  try {
+    parsed = JSON.parse($("secEditor").value);
+  } catch (e) {
+    showToast("JSON không hợp lệ: " + e.message, true);
+    return;
+  }
+  try {
+    const r = await api(`/v1/admin/config/section/${encodeURIComponent(sec)}`, {
+      method: "PUT",
+      body: JSON.stringify({ data: parsed }),
+    });
+    showToast(`Đã lưu bảng '${sec}' vào Database (config v${r.version})!`);
+    loadDbConfig();
+  } catch (e) { showToast("Lỗi lưu bảng: " + e.message, true); }
+};
 
 (async () => {
   if (sessionStorage.getItem("bp_admin_token")) {
