@@ -53,6 +53,7 @@ func _setup_shared_menu_backdrop() -> void:
 	add_child(_shared_svc)
 
 	_shared_vp = SubViewport.new()
+	_shared_vp.own_world_3d = true
 	_shared_vp.handle_input_locally = false
 	_shared_vp.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
 	_shared_vp.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
@@ -87,6 +88,8 @@ func acquire_shared_backdrop(mode: StringName) -> Dictionary:
 		return {}
 	_shared_svc.visible = true
 	_shared_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_shared_backdrop.visible = true
+	_shared_backdrop.process_mode = Node.PROCESS_MODE_INHERIT
 	_shared_backdrop.set_process(true)
 	_shared_backdrop.set_framing(mode)
 	_shared_backdrop.refresh_loadout()
@@ -99,6 +102,8 @@ func _set_shared_backdrop_active(active: bool) -> void:
 	if _shared_vp != null:
 		_shared_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
 	if _shared_backdrop != null:
+		_shared_backdrop.visible = active
+		_shared_backdrop.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 		_shared_backdrop.set_process(active)
 
 
@@ -197,7 +202,11 @@ func _on_return_to_title() -> void:
 
 func _swap_scene(next_scene: Node, is_match: bool = false) -> void:
 	if _current_scene != null:
-		_current_scene.queue_free()
+		var old_scene := _current_scene
+		_current_scene = null
+		if old_scene.get_parent() == self:
+			remove_child(old_scene)
+		old_scene.queue_free()
 	_set_shared_backdrop_active(not is_match)
 	_current_scene = next_scene
 	add_child(_current_scene)

@@ -20,7 +20,6 @@ var _arc_ink_mat: StandardMaterial3D
 var _arc_outer_mat: StandardMaterial3D
 var _arc_core_mat: StandardMaterial3D
 var _arc_spin_z: float = 0.0
-var _arc_flip_x: float = 1.0
 
 var _flash_orb: MeshInstance3D
 var _flash_mat: StandardMaterial3D
@@ -59,14 +58,17 @@ static func _get_crescent_mesh(
 	ang_start: float,
 	ang_end: float,
 	z_cup: float,
+	side: float,
 	segs: int
 ) -> ArrayMesh:
-	var key := "cr_%d_%d_%d_%d_%d_%d" % [
+	var s_key := -1 if side < 0.0 else 1
+	var key := "cr_%d_%d_%d_%d_%d_%d_%d" % [
 		int(round(r_in * 1000.0)),
 		int(round(r_out * 1000.0)),
 		int(round(ang_start * 1000.0)),
 		int(round(ang_end * 1000.0)),
 		int(round(z_cup * 1000.0)),
+		s_key,
 		segs,
 	]
 	if _mesh_cache.has(key):
@@ -76,7 +78,7 @@ static func _get_crescent_mesh(
 	for i: int in range(segs + 1):
 		var f := float(i) / float(segs)
 		var ang := lerpf(ang_start, ang_end, f)
-		var cx := cos(ang)
+		var cx := cos(ang) * side
 		var cy := sin(ang)
 		var taper := pow(sin(f * PI), 1.05)
 		var ro := lerpf(r_in, r_out, taper)
@@ -362,11 +364,9 @@ func _build_arc(color: Color, is_backhand: bool) -> void:
 	_max_life = 0.26 if _is_smash else 0.17
 	_life = _max_life
 	var side := -1.0 if is_backhand else 1.0
-	_arc_flip_x = side
 	_arc_spin_z = (3.6 if _is_smash else 2.5) * side
 
 	_arc_pivot = Node3D.new()
-	_arc_pivot.scale = Vector3(side, 1.0, 1.0)
 	add_child(_arc_pivot)
 
 	var r_in := 0.88 if _is_smash else 0.56
@@ -377,17 +377,17 @@ func _build_arc(color: Color, is_backhand: bool) -> void:
 
 	var ink_col := Color(0.16, 0.04, 0.06, 0.88) if _is_smash else Color(0.08, 0.14, 0.22, 0.50)
 	_arc_ink_mat = _make_cel_mat(ink_col, true, 1, 1.0)
-	var ink_inst := _make_mi(_get_crescent_mesh(r_in - 0.025, r_out + 0.045, ang_start, ang_end, z_cup - 0.04, 24), _arc_ink_mat)
+	var ink_inst := _make_mi(_get_crescent_mesh(r_in - 0.025, r_out + 0.045, ang_start, ang_end, z_cup - 0.04, side, 24), _arc_ink_mat)
 	_arc_pivot.add_child(ink_inst)
 
 	var main_col := Color(color.r, color.g, color.b, 0.96)
 	_arc_outer_mat = _make_cel_mat(main_col, true, 2, 1.65 if _is_smash else 1.18)
-	var outer_inst := _make_mi(_get_crescent_mesh(r_in, r_out, ang_start, ang_end, z_cup, 22), _arc_outer_mat)
+	var outer_inst := _make_mi(_get_crescent_mesh(r_in, r_out, ang_start, ang_end, z_cup, side, 22), _arc_outer_mat)
 	_arc_pivot.add_child(outer_inst)
 
 	var core_col := Color(1.0, 0.96, 0.42, 0.98) if _is_smash else Color(1.0, 1.0, 1.0, 0.96)
 	_arc_core_mat = _make_cel_mat(core_col, true, 3, 1.9 if _is_smash else 1.25)
-	var core_inst := _make_mi(_get_crescent_mesh(lerpf(r_in, r_out, 0.36), lerpf(r_in, r_out, 0.82), ang_start + 0.12, ang_end - 0.10, z_cup + 0.04, 20), _arc_core_mat)
+	var core_inst := _make_mi(_get_crescent_mesh(lerpf(r_in, r_out, 0.36), lerpf(r_in, r_out, 0.82), ang_start + 0.12, ang_end - 0.10, z_cup + 0.04, side, 20), _arc_core_mat)
 	_arc_pivot.add_child(core_inst)
 
 
@@ -709,7 +709,7 @@ func _process(_delta: float) -> void:
 	if _arc_pivot != null:
 		_arc_pivot.rotate_z(_arc_spin_z * real_dt)
 		var arc_sc := lerpf(0.86, 1.24, ease_out)
-		_arc_pivot.scale = Vector3(arc_sc * _arc_flip_x, arc_sc, arc_sc)
+		_arc_pivot.scale = Vector3(arc_sc, arc_sc, arc_sc)
 		if _arc_ink_mat != null:
 			_arc_ink_mat.albedo_color.a = clampf(1.0 - prog * 1.65, 0.0, 1.0) * 0.88
 		if _arc_outer_mat != null:
@@ -733,7 +733,7 @@ func _process(_delta: float) -> void:
 				_particle_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(dust_sc), p))
 			elif _kind == Kind.CONTACT or _kind == Kind.FLOOR_SLAM or _kind == Kind.SKILL_BLAST:
 				var b := _orient_basis_to_dir(v) if v.length_squared() > 0.04 else Basis.IDENTITY
-				_particle_mm.set_instance_transform(i, Transform3D(b.scaled(hit_sc), p))
+				_particle_mm.set_instance_transform(i, Transform3D(b.scaled_local(hit_sc), p))
 			elif _kind == Kind.TAKEOFF or _kind == Kind.SKILL_AURA:
 				_particle_mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(aura_sc), p))
 			else:

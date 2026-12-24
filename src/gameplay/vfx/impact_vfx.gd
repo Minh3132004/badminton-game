@@ -95,4 +95,4 @@ func _process(delta: float) -> void:
 	var dist := lerpf(0.18, _max_scale * 0.85, ease_out)
 	var sc := Vector3(1.0 - t * 0.6, 1.0 - t * 0.6, 1.0 - t * 0.5)
 	for i: int in range(_spark_dirs.size()):
-		_spark_mm.set_instance_transform(i, Transform3D(_spark_bases[i].scaled(sc), _spark_dirs[i] * dist))
+		_spark_mm.set_instance_transform(i, Transform3D(_spark_bases[i].scaled_local(sc), _spark_dirs[i] * dist))

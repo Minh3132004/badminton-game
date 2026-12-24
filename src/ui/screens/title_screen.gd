@@ -122,12 +122,14 @@ func _apply_mobile_safe_area() -> void:
 
 
 func _process(delta: float) -> void:
+	if is_queued_for_deletion():
+		return
 	if _notice_timer > 0.0:
 		_notice_timer = maxf(0.0, _notice_timer - delta)
 		if _notice_timer <= 0.0 and _notice_panel != null:
 			_notice_panel.visible = false
 	# Save battery & thermals on Mobile by pausing 3D backdrop ONLY when a full modal covers the screen!
-	if PlatformProfile.is_mobile() and _sub_vp != null:
+	if PlatformProfile.is_mobile() and _sub_vp != null and (_backdrop == null or _backdrop.visible):
 		var modal_open := (
 			(_settings_modal != null and _settings_modal.visible)
 			or (_guide_modal != null and _guide_modal.visible)
@@ -156,6 +158,7 @@ func _build_layout() -> void:
 		add_child(svc)
 
 		var sv := SubViewport.new()
+		sv.own_world_3d = true
 		sv.handle_input_locally = false
 		sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
 		sv.scaling_3d_scale = UserSettings.get_mobile_3d_scale()

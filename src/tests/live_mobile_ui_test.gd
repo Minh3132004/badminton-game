@@ -386,6 +386,46 @@ func _run_suite() -> void:
 		"OnlineManager throttles local_reconnecting_changed to 1Hz integer ticks (emits=%s over 90 frames)" % str(rec_emits))
 	OnlineManager.disconnect_all(true)
 
+	# 8. AppRoot Shared MenuBackdrop3D World3D Isolation Regression Check (prevents ghost menu hero/court inside matches!)
+	var app := (load("res://src/app/app_root.tscn") as PackedScene).instantiate() as AppRoot
+	add_child(app)
+	await get_tree().process_frame
+	_assert(app._shared_vp != null and app._shared_vp.own_world_3d,
+		"AppRoot shared SubViewport sets own_world_3d = true so MenuBackdrop3D never bleeds into match World3D")
+	_assert(app._shared_vp.find_world_3d() != get_viewport().find_world_3d(),
+		"AppRoot shared MenuBackdrop3D uses an isolated World3D distinct from the main Viewport World3D")
+	app._on_start_match(&"1v1")
+	await get_tree().process_frame
+	var active_match := app._current_scene as MatchController
+	_assert(active_match != null and app._shared_backdrop.get_world_3d() != active_match.get_world_3d(),
+		"Active MatchController World3D is completely isolated from MenuBackdrop3D World3D")
+	_assert(not app._shared_svc.visible and not app._shared_backdrop.visible and app._shared_backdrop.process_mode == Node.PROCESS_MODE_DISABLED and app._shared_vp.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+		"AppRoot hides & suspends shared MenuBackdrop3D subtree completely while in a match")
+	app._on_return_to_title()
+	await get_tree().process_frame
+	_assert(app._shared_svc.visible and app._shared_backdrop.visible and app._shared_backdrop.process_mode == Node.PROCESS_MODE_INHERIT and app._shared_vp.render_target_update_mode == SubViewport.UPDATE_ALWAYS,
+		"AppRoot cleanly restores shared MenuBackdrop3D when returning from match to Title")
+	app.queue_free()
+	await get_tree().process_frame
+
+	# 9. SwingVFX Backhand Arc Transform Stability Check (prevents negative-scale 180-deg strobing/flickering!)
+	var vfx_host := Node3D.new()
+	add_child(vfx_host)
+	SwingVFX.spawn_racket_arc(vfx_host, Vector3.ZERO, 0.0, Color(1.0, 0.45, 0.12), true, true)
+	var bh_arc := vfx_host.get_child(0) as SwingVFX
+	var arc_ok := bh_arc != null and bh_arc._arc_pivot != null
+	var prev_z := 0.0
+	for _af: int in range(6):
+		bh_arc._last_usec = Time.get_ticks_usec() - 16000
+		bh_arc._process(0.016)
+		if bh_arc._arc_pivot != null:
+			if bh_arc._arc_pivot.basis.determinant() <= 0.0 or absf(bh_arc._arc_pivot.rotation.y) > 0.02 or bh_arc._arc_pivot.rotation.z >= prev_z:
+				arc_ok = false
+			prev_z = bh_arc._arc_pivot.rotation.z
+	_assert(arc_ok, "Backhand Smash SwingVFX arc rotates smoothly with positive determinant & zero 180-deg flip oscillation")
+	vfx_host.queue_free()
+	await get_tree().process_frame
+
 	# Restore original UserSettings without dirtying user's local cfg
 	UserSettings.mobile_btn_scale = orig_sc
 	UserSettings.graphics_quality = orig_gfx

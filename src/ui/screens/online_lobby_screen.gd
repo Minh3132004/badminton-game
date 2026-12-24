@@ -255,6 +255,7 @@ func _build_layout() -> void:
 		add_child(svc)
 
 		var sv := SubViewport.new()
+		sv.own_world_3d = true
 		sv.handle_input_locally = false
 		sv.msaa_3d = Viewport.MSAA_DISABLED if UserSettings.is_smooth_graphics() else Viewport.MSAA_2X
 		sv.scaling_3d_scale = UserSettings.get_mobile_3d_scale()
