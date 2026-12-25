@@ -3,139 +3,225 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="theme-color" content="#060d1a" />
-  <meta name="description" content="Badminton Pro — Game cầu lông 3D phong cách anime chibi. Chơi ngay trên trình duyệt, tải bản Windows PC hoặc Android APK." />
-  <meta property="og:title" content="Badminton Pro — Cầu lông 3D Online" />
-  <meta property="og:description" content="Đấu đơn 1v1, đánh đôi 2v2 và so tài Online cùng bạn bè trên Android, PC và trình duyệt." />
-  <meta property="og:image" content="/portal-assets/court_hero.jpg__VER_Q__" />
+  <meta name="theme-color" content="#7BD3FF" />
+  <meta name="description" content="Badminton Pro — Game cầu lông 3D phong cách anime chibi dễ thương. Chơi ngay trên trình duyệt, tải bản Windows PC (.EXE) hoặc Android (.APK)." />
+  <meta property="og:title" content="Badminton Pro — Cầu Lông 3D Chibi Online" />
+  <meta property="og:description" content="Đấu đơn 1v1, đánh đôi 2v2 và so tài Online cùng dàn nhân vật chibi siêu dễ thương trên Android, PC và trình duyệt." />
+  <meta property="og:image" content="/portal-assets/chibi_arena_bg.jpg__VER_Q__" />
   <link rel="icon" type="image/png" href="/portal-assets/logo.png__VER_Q__" />
   <link rel="apple-touch-icon" href="/portal-assets/logo.png__VER_Q__" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
-  <title>Badminton Pro — Chơi &amp; Tải Game</title>
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <title>Badminton Pro — Chơi &amp; Tải Game Chibi 3D</title>
   <style>
     :root {
-      --bg: #060d1a;
-      --bg-elev: rgba(12, 23, 42, 0.72);
-      --border: rgba(255, 255, 255, 0.10);
-      --border-hi: rgba(255, 255, 255, 0.20);
-      --text: #f5f9ff;
-      --muted: #9eb3cc;
-      --mint: #24f0a8;
-      --cyan: #22d3ee;
-      --gold: #fbbf24;
+      --ink: #2D2345;
+      --muted: #5C4E7A;
+      --cream: #FFFBF3;
+      --cream-soft: #FFF5E4;
+      --sky-pale: #EAF6FF;
+      --sky: #3899FA;
+      --sky-deep: #1E6FD0;
+      --mint: #22D6A0;
+      --mint-deep: #12916B;
+      --gold: #FFCA3A;
+      --gold-deep: #C98B10;
+      --sakura: #F57AAD;
+      --sakura-deep: #C9467C;
+      --coral: #F25C7A;
+      --border: 3px solid var(--ink);
+      --border-sm: 2.5px solid var(--ink);
+      --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
       --ease: cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     *, *::before, *::after { box-sizing: border-box; }
+
     html, body {
       margin: 0;
       padding: 0;
       width: 100%;
       max-width: 100%;
       overflow-x: clip;
-      background: var(--bg);
-      color: var(--text);
+      background: #D8F3FF;
+      color: var(--ink);
     }
 
     body {
-      font-family: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-family: "Baloo 2", "Segoe UI", system-ui, -apple-system, sans-serif;
       min-height: 100svh;
       display: flex;
       flex-direction: column;
-      overflow-x: hidden;
       -webkit-font-smoothing: antialiased;
       position: relative;
       background:
-        radial-gradient(64% 52% at 78% 18%, rgba(36, 240, 168, 0.16), transparent 68%),
-        radial-gradient(52% 46% at 14% 82%, rgba(34, 211, 238, 0.12), transparent 70%),
-        radial-gradient(38% 36% at 88% 82%, rgba(251, 191, 36, 0.08), transparent 72%),
-        linear-gradient(160deg, #071122 0%, #050b16 55%, #071426 100%);
+        radial-gradient(62% 48% at 14% 12%, rgba(255, 255, 255, 0.85), transparent 68%),
+        radial-gradient(56% 52% at 88% 14%, rgba(255, 226, 152, 0.55), transparent 65%),
+        radial-gradient(55% 48% at 82% 88%, rgba(245, 122, 173, 0.24), transparent 70%),
+        radial-gradient(52% 46% at 12% 86%, rgba(34, 214, 160, 0.22), transparent 70%),
+        linear-gradient(175deg, #9AD9FF 0%, #D9F3FF 44%, #FFF5EB 100%);
     }
 
-    /* Subtle stadium court diagonal light lines */
-    .arena-bg {
+    /* Soft pastel chibi stadium panorama wash + floating sparkles & petals */
+    .sky-backdrop {
       position: fixed;
       inset: 0;
       pointer-events: none;
       overflow: hidden;
       z-index: 0;
     }
-    .arena-bg::before {
+    .sky-backdrop::before {
       content: "";
       position: absolute;
-      inset: -18%;
-      background:
-        linear-gradient(118deg, transparent 49.4%, rgba(36, 240, 168, 0.055) 49.8%, rgba(36, 240, 168, 0.055) 50.2%, transparent 50.6%),
-        linear-gradient(28deg, transparent 49.5%, rgba(255, 255, 255, 0.03) 49.9%, rgba(255, 255, 255, 0.03) 50.1%, transparent 50.5%);
-      mask-image: radial-gradient(ellipse 75% 65% at 54% 48%, #000 10%, transparent 78%);
-      -webkit-mask-image: radial-gradient(ellipse 75% 65% at 54% 48%, #000 10%, transparent 78%);
+      inset: 0;
+      background: url("/portal-assets/chibi_arena_bg.jpg__VER_Q__") center / cover no-repeat;
+      opacity: 0.20;
+      filter: saturate(1.12) blur(1.5px);
     }
+    .sky-backdrop::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(circle at 20% 25%, rgba(255, 251, 243, 0.55) 0%, transparent 45%),
+        linear-gradient(180deg, rgba(160, 222, 255, 0.36) 0%, rgba(255, 251, 243, 0.72) 68%, rgba(255, 244, 232, 0.90) 100%);
+    }
+
+    .deco-petal, .deco-star {
+      position: fixed;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.75;
+    }
+    .deco-petal {
+      width: 16px;
+      height: 11px;
+      border-radius: 70% 30% 70% 30%;
+      background: linear-gradient(135deg, #FFC2DC, #F57AAD);
+      border: 1.5px solid rgba(45, 35, 69, 0.28);
+      animation: floatPetal 9s ease-in-out infinite;
+    }
+    .p1 { top: 14%; left: 6%; animation-delay: 0s; }
+    .p2 { top: 24%; right: 7%; animation-delay: -2.8s; width: 14px; height: 10px; }
+    .p3 { bottom: 24%; left: 10%; animation-delay: -5.2s; }
+    .p4 { bottom: 18%; right: 12%; animation-delay: -7.1s; width: 18px; height: 12px; }
+
+    .deco-star {
+      color: #FFCA3A;
+      font-size: 20px;
+      text-shadow: 0 2px 0 rgba(45, 35, 69, 0.22);
+      animation: twinkle 3.6s ease-in-out infinite;
+    }
+    .s1 { top: 11%; left: 46%; animation-delay: 0s; }
+    .s2 { top: 56%; left: 3.5%; font-size: 16px; color: #3899FA; animation-delay: -1.4s; }
+    .s3 { top: 44%; right: 3.5%; font-size: 18px; color: #F57AAD; animation-delay: -2.3s; }
 
     .shell {
       position: relative;
       z-index: 1;
       width: 100%;
-      max-width: 1180px;
+      max-width: 1200px;
       margin: 0 auto;
-      padding: 26px clamp(20px, 4.5vw, 48px) 28px;
+      padding: 20px clamp(18px, 4vw, 44px) 26px;
       flex: 1;
       display: flex;
       flex-direction: column;
     }
 
-    /* Clean minimalist brand header */
+    /* Chibi Brand Header */
     header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
+      flex-wrap: wrap;
     }
+
     .brand {
       display: inline-flex;
       align-items: center;
       gap: 12px;
+      padding: 6px 16px 6px 8px;
+      border-radius: 999px;
+      background: var(--cream);
+      border: var(--border-sm);
+      box-shadow: 0 4px 0 rgba(45, 35, 69, 0.16), 0 8px 20px rgba(45, 35, 69, 0.08);
       text-decoration: none;
-      color: var(--text);
+      color: var(--ink);
+      transition: transform 0.24s var(--ease-pop);
     }
+    .brand:hover { transform: translateY(-2px) rotate(-0.8deg); }
+
     .brand-logo {
       width: 42px;
       height: 42px;
-      border-radius: 12px;
+      border-radius: 13px;
       display: block;
-      box-shadow: 0 8px 24px -4px rgba(36, 240, 168, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.14);
-      transition: transform 0.25s var(--ease);
+      border: 2px solid var(--ink);
+      background: #EAF6FF;
     }
-    .brand:hover .brand-logo { transform: translateY(-1px) scale(1.04); }
+
     .brand-name {
-      font-size: 18px;
-      font-weight: 900;
-      letter-spacing: -0.025em;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
       line-height: 1;
     }
     .brand-name span {
-      background: linear-gradient(120deg, var(--mint), var(--cyan));
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
+      color: #F05285;
     }
 
-    /* Hero 2-column showcase */
+    .header-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 6px 15px 6px 9px;
+      border-radius: 999px;
+      background: var(--cream);
+      border: var(--border-sm);
+      box-shadow: 0 4px 0 rgba(45, 35, 69, 0.14);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+      text-decoration: none;
+      transition: transform 0.22s var(--ease-pop), background 0.18s ease;
+    }
+    .header-pill:hover {
+      transform: translateY(-2px);
+      background: #FFF3D4;
+    }
+    .header-pill img {
+      width: 28px;
+      height: 28px;
+      display: block;
+      object-fit: contain;
+    }
+    .live-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--mint);
+      border: 1.5px solid var(--ink);
+      box-shadow: 0 0 0 3px rgba(34, 214, 160, 0.26);
+      flex-shrink: 0;
+    }
+
+    /* Main 2-Column Hero */
     main {
       flex: 1;
       display: grid;
-      grid-template-columns: minmax(0, 1.04fr) minmax(0, 1.06fr);
-      gap: clamp(28px, 4.4vw, 56px);
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.08fr);
+      gap: clamp(24px, 4vw, 48px);
       align-items: center;
-      padding: clamp(24px, 5.5vh, 56px) 0;
+      padding: clamp(18px, 3.6vh, 36px) 0 24px;
     }
 
     .copy {
       display: flex;
       flex-direction: column;
       align-items: flex-start;
-      gap: 20px;
+      gap: 16px;
       min-width: 0;
       width: 100%;
     }
@@ -143,68 +229,73 @@
     .reveal {
       opacity: 0;
       transform: translateY(16px);
-      animation: rise 0.7s var(--ease) forwards;
+      animation: rise 0.65s var(--ease) forwards;
     }
-    .d1 { animation-delay: 0.05s; }
-    .d2 { animation-delay: 0.12s; }
-    .d3 { animation-delay: 0.20s; }
-    .d4 { animation-delay: 0.28s; }
+    .d1 { animation-delay: 0.04s; }
+    .d2 { animation-delay: 0.11s; }
+    .d3 { animation-delay: 0.18s; }
+    .d4 { animation-delay: 0.25s; }
+    .d5 { animation-delay: 0.32s; }
 
     .eyebrow {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 6px 14px;
+      padding: 6px 14px 6px 10px;
       border-radius: 999px;
-      background: rgba(36, 240, 168, 0.10);
-      border: 1px solid rgba(36, 240, 168, 0.28);
-      color: #82fbd0;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
+      background: #FFE5F0;
+      border: var(--border-sm);
+      box-shadow: 0 3px 0 rgba(201, 70, 124, 0.28);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.01em;
     }
-    .eyebrow-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--mint);
-      box-shadow: 0 0 10px var(--mint);
+    .eyebrow img {
+      width: 24px;
+      height: 24px;
+      display: block;
+      object-fit: contain;
+      animation: wiggle 2.6s ease-in-out infinite;
     }
 
     h1 {
       margin: 0;
-      font-size: clamp(34px, 3.85vw, 50px);
-      line-height: 1.10;
-      letter-spacing: -0.03em;
-      font-weight: 900;
+      font-size: clamp(34px, 4.1vw, 52px);
+      line-height: 1.08;
+      letter-spacing: -0.025em;
+      font-weight: 800;
+      color: var(--ink);
       text-wrap: balance;
+      text-shadow: 0 3px 0 rgba(255, 255, 255, 0.85);
     }
     h1 .hl {
-      background: linear-gradient(115deg, #3cf5b5 0%, #22d3ee 58%, #ffd15c 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
+      display: inline-block;
+      color: #E83E78;
+      text-shadow: 0 3px 0 #FFFBF3, 0 5px 14px rgba(232, 62, 120, 0.22);
     }
 
     .lead {
       margin: 0;
-      max-width: 46ch;
-      font-size: clamp(15px, 1.2vw, 16.5px);
-      line-height: 1.65;
+      max-width: 48ch;
+      font-size: clamp(15.5px, 1.25vw, 17px);
+      line-height: 1.55;
       color: var(--muted);
-      font-weight: 500;
+      font-weight: 600;
       text-wrap: pretty;
     }
 
-    /* Action Buttons */
+    /* Candy Jelly CTA Buttons */
     .cta-group {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(212px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 13px;
       width: 100%;
       max-width: 540px;
-      margin-top: 6px;
+      margin-top: 4px;
+    }
+    .cta-group .btn:nth-child(3):last-child {
+      grid-column: 1 / -1;
     }
 
     .btn {
@@ -212,257 +303,555 @@
       overflow: hidden;
       display: inline-flex;
       align-items: center;
-      gap: 11px;
-      min-height: 60px;
+      gap: 12px;
+      min-height: 64px;
       min-width: 0;
       padding: 11px 16px;
-      border-radius: 16px;
+      border-radius: 20px;
+      border: var(--border);
       text-decoration: none;
       cursor: pointer;
-      transition: transform 0.24s var(--ease), box-shadow 0.24s var(--ease), border-color 0.2s ease, background 0.2s ease;
+      transition: transform 0.22s var(--ease-pop), box-shadow 0.2s ease, background 0.18s ease;
     }
-    .btn:active { transform: translateY(0) scale(0.985); }
+    .btn::before {
+      content: "";
+      position: absolute;
+      top: 4px;
+      left: 12px;
+      right: 12px;
+      height: 11px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0));
+      pointer-events: none;
+    }
 
     .btn-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 11px;
+      width: 40px;
+      height: 40px;
+      border-radius: 13px;
+      border: 2px solid var(--ink);
       display: grid;
       place-items: center;
       flex-shrink: 0;
+      position: relative;
+      z-index: 1;
     }
     .btn-text {
       display: flex;
       flex-direction: column;
-      gap: 2px;
+      gap: 1px;
       text-align: left;
+      position: relative;
+      z-index: 1;
+      min-width: 0;
     }
     .btn-title {
-      font-size: 15.5px;
+      font-size: 16.5px;
       font-weight: 800;
       letter-spacing: -0.01em;
-      line-height: 1.2;
+      line-height: 1.15;
     }
     .btn-meta {
-      font-size: 12px;
-      font-weight: 600;
-      opacity: 0.78;
+      font-size: 12.5px;
+      font-weight: 700;
+      opacity: 0.82;
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
 
+    /* Primary Candy Mint Button */
     .btn-primary {
-      background: linear-gradient(135deg, #2df5b0 0%, #15d497 100%);
-      color: #041913;
-      border: 1px solid rgba(255, 255, 255, 0.35);
-      box-shadow: 0 14px 36px -10px rgba(36, 240, 168, 0.52), 0 1px 0 rgba(255, 255, 255, 0.45) inset;
+      background: linear-gradient(180deg, #57F5C7 0%, #22D6A0 100%);
+      color: var(--ink);
+      box-shadow: 0 5px 0 var(--mint-deep), 0 12px 26px rgba(18, 145, 107, 0.28);
     }
     .btn-primary .btn-icon {
-      background: rgba(4, 25, 19, 0.12);
-      color: #041913;
+      background: #FFFBF3;
+      color: var(--mint-deep);
     }
     .btn-primary::after {
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, 0.48) 50%, transparent 78%);
-      transform: translateX(-130%);
+      background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, 0.55) 50%, transparent 78%);
+      transform: translateX(-135%);
       transition: transform 0.65s var(--ease);
       pointer-events: none;
     }
     .btn-primary:hover {
-      transform: translateY(-3px);
-      box-shadow: 0 20px 44px -10px rgba(36, 240, 168, 0.68), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
+      transform: translateY(-3px) scale(1.015);
+      box-shadow: 0 8px 0 var(--mint-deep), 0 18px 34px rgba(18, 145, 107, 0.34);
     }
-    .btn-primary:hover::after { transform: translateX(130%); }
+    .btn-primary:hover::after { transform: translateX(135%); }
+    .btn-primary:active {
+      transform: translateY(2px) scale(0.985);
+      box-shadow: 0 2px 0 var(--mint-deep), 0 6px 14px rgba(18, 145, 107, 0.24);
+    }
 
+    /* Secondary Cream Plush Buttons */
     .btn-secondary {
-      background: var(--bg-elev);
-      color: var(--text);
-      border: 1px solid var(--border-hi);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
-      box-shadow: 0 12px 30px -14px rgba(0, 0, 0, 0.65);
-    }
-    .btn-secondary .btn-icon {
-      background: rgba(34, 211, 238, 0.14);
-      color: var(--cyan);
-      border: 1px solid rgba(34, 211, 238, 0.25);
+      background: var(--cream);
+      color: var(--ink);
+      box-shadow: 0 5px 0 #C5B9DC, 0 10px 22px rgba(45, 35, 69, 0.12);
     }
     .btn-secondary:hover {
-      transform: translateY(-3px);
-      border-color: rgba(36, 240, 168, 0.58);
-      background: rgba(18, 34, 60, 0.88);
-      box-shadow: 0 18px 36px -14px rgba(34, 211, 238, 0.30);
+      transform: translateY(-3px) scale(1.015);
+      background: #FFFFFF;
+      box-shadow: 0 8px 0 #B3A4D1, 0 16px 30px rgba(45, 35, 69, 0.16);
     }
-    .btn-android .btn-icon {
-      background: rgba(36, 240, 168, 0.14);
-      color: var(--mint);
-      border: 1px solid rgba(36, 240, 168, 0.28);
-    }
-    .btn-primary.btn-android .btn-icon {
-      background: rgba(4, 25, 19, 0.12);
-      color: #041913;
-      border: none;
+    .btn-secondary:active {
+      transform: translateY(2px) scale(0.985);
+      box-shadow: 0 2px 0 #C5B9DC, 0 5px 12px rgba(45, 35, 69, 0.12);
     }
 
-    .alt-links {
+    .btn-secondary.btn-win .btn-icon {
+      background: #D9F0FF;
+      color: var(--sky-deep);
+    }
+    .btn-secondary.btn-android {
+      box-shadow: 0 5px 0 #9DD7C5, 0 10px 22px rgba(45, 35, 69, 0.11);
+    }
+    .btn-secondary.btn-android:hover {
+      box-shadow: 0 8px 0 #82CCB6, 0 16px 30px rgba(34, 214, 160, 0.22);
+    }
+    .btn-secondary.btn-android .btn-icon {
+      background: #D7FAEE;
+      color: var(--mint-deep);
+    }
+    .btn-secondary.btn-web {
+      background: linear-gradient(180deg, #FFF5CF 0%, #FFE48A 100%);
+      box-shadow: 0 5px 0 var(--gold-deep), 0 10px 22px rgba(201, 139, 16, 0.22);
+    }
+    .btn-secondary.btn-web:hover {
+      background: linear-gradient(180deg, #FFF8DD 0%, #FFDC6B 100%);
+      box-shadow: 0 8px 0 var(--gold-deep), 0 16px 30px rgba(201, 139, 16, 0.28);
+    }
+    .btn-secondary.btn-web .btn-icon {
+      background: var(--cream);
+      color: #E06B14;
+    }
+
+    /* Chibi Game Mode Sticker Strip */
+    .mode-strip {
       display: flex;
       flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 4px;
+      width: 100%;
+    }
+    .mode-chip {
+      display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 7px;
+      padding: 6px 12px 6px 8px;
+      border-radius: 15px;
+      background: rgba(255, 251, 243, 0.92);
+      border: 2px solid var(--ink);
+      box-shadow: 0 3px 0 rgba(45, 35, 69, 0.14);
       font-size: 13px;
-      color: var(--muted);
+      font-weight: 800;
+      color: var(--ink);
+      transition: transform 0.22s var(--ease-pop);
     }
-    .text-link {
-      color: #c2d6ea;
-      text-decoration: none;
-      border-bottom: 1px solid rgba(194, 214, 234, 0.26);
-      padding-bottom: 1px;
-      transition: color 0.18s ease, border-color 0.18s ease;
+    .mode-chip:hover {
+      transform: translateY(-2px) rotate(-1.2deg);
+      background: #FFFFFF;
     }
-    .text-link:hover {
-      color: var(--mint);
-      border-color: var(--mint);
+    .mode-chip img {
+      width: 26px;
+      height: 26px;
+      display: block;
+      object-fit: contain;
     }
-    .dot-sep { opacity: 0.35; }
 
-    /* Visual Stage Showcase */
-    .stage-wrap {
-      position: relative;
-      perspective: 1200px;
+    /* Right Column: Chibi Visual Showcase + Character Roster */
+    .stage-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
       min-width: 0;
       width: 100%;
     }
-    .stage-aura {
-      position: absolute;
-      inset: -16px 0;
-      border-radius: 36px;
-      background: radial-gradient(ellipse at 50% 50%, rgba(36, 240, 168, 0.24), rgba(34, 211, 238, 0.14) 45%, transparent 72%);
-      filter: blur(32px);
-      pointer-events: none;
-      z-index: 0;
+
+    .stage-wrap {
+      position: relative;
+      perspective: 1200px;
+      width: 100%;
     }
+
     .stage-card {
       position: relative;
       z-index: 1;
-      border-radius: 24px;
-      padding: 1px;
-      background: linear-gradient(145deg, rgba(69, 255, 190, 0.45), rgba(34, 211, 238, 0.22) 48%, rgba(251, 191, 36, 0.34));
-      box-shadow: 0 32px 72px -22px rgba(0, 0, 0, 0.82);
+      border-radius: 28px;
+      padding: 10px;
+      background: var(--cream);
+      border: var(--border);
+      box-shadow: 0 10px 0 rgba(45, 35, 69, 0.18), 0 24px 52px rgba(45, 35, 69, 0.16);
       transform-style: preserve-3d;
       will-change: transform;
-      transition: transform 0.36s var(--ease), box-shadow 0.36s var(--ease);
+      transition: transform 0.34s var(--ease), box-shadow 0.34s var(--ease);
     }
-    .stage-card:hover {
-      box-shadow: 0 38px 82px -20px rgba(0, 0, 0, 0.88), 0 0 42px -12px rgba(36, 240, 168, 0.28);
-    }
+
     .stage-inner {
       position: relative;
-      border-radius: 23px;
+      border-radius: 20px;
       overflow: hidden;
-      background: #081221;
+      border: 2.5px solid var(--ink);
+      background: linear-gradient(180deg, #8FD8FF, #D8F5FF);
+      aspect-ratio: 16 / 10;
     }
-    .stage-inner img {
-      display: block;
+
+    .stage-scene {
+      position: absolute;
+      inset: 0;
+      transition: opacity 0.3s ease, transform 0.35s var(--ease);
+    }
+    .stage-scene.hidden {
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(1.03);
+    }
+
+    .scene-bg {
       width: 100%;
-      height: auto;
-      aspect-ratio: 16 / 9;
+      height: 100%;
       object-fit: cover;
+      display: block;
     }
+
+    .scene-logo {
+      position: absolute;
+      top: 12px;
+      left: 14px;
+      width: clamp(138px, 34%, 212px);
+      height: auto;
+      filter: drop-shadow(0 5px 0 rgba(45, 35, 69, 0.22));
+      animation: floatGentle 4.2s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .scene-hero {
+      position: absolute;
+      right: 4%;
+      bottom: -3%;
+      width: clamp(150px, 42%, 238px);
+      height: auto;
+      filter: drop-shadow(0 10px 14px rgba(45, 35, 69, 0.26));
+      animation: heroBounce 3.1s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .scene-shuttle {
+      position: absolute;
+      left: 38%;
+      top: 15%;
+      width: clamp(64px, 16%, 92px);
+      height: auto;
+      filter: drop-shadow(0 6px 10px rgba(45, 35, 69, 0.24));
+      animation: shuttleArc 3.4s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .scene-mascot-bubble {
+      position: absolute;
+      left: 14px;
+      bottom: 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 13px 6px 7px;
+      border-radius: 18px;
+      background: rgba(255, 251, 243, 0.96);
+      border: 2.5px solid var(--ink);
+      box-shadow: 0 4px 0 rgba(45, 35, 69, 0.20);
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+    .scene-mascot-bubble img {
+      width: 38px;
+      height: 38px;
+      display: block;
+      object-fit: contain;
+    }
+
+    .stage-live-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
     .stage-fallback {
       width: 100%;
-      aspect-ratio: 16 / 9;
-      background: radial-gradient(circle at 50% 42%, #136954, #081221);
+      height: 100%;
+      background: linear-gradient(135deg, #8FD8FF, #A6F5DA);
     }
+
     .stage-sheen {
       position: absolute;
       inset: 0;
       pointer-events: none;
       opacity: 0;
-      background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.18), transparent 60%);
-      transition: opacity 0.28s ease;
+      background: radial-gradient(380px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.34), transparent 58%);
+      transition: opacity 0.26s ease;
     }
     .stage-card:hover .stage-sheen { opacity: 1; }
 
-    /* Minimal Footer */
-    footer {
-      margin-top: auto;
-      padding-top: 18px;
-      border-top: 1px solid var(--border);
+    /* Stage View Switcher Pills */
+    .stage-tabs {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 10px;
+      margin-top: 10px;
+      padding: 0 2px;
+      flex-wrap: wrap;
+    }
+    .tab-group {
+      display: inline-flex;
+      gap: 6px;
+      background: var(--sky-pale);
+      padding: 4px;
+      border-radius: 14px;
+      border: 2px solid var(--ink);
+    }
+    .stage-tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
       font-size: 12.5px;
-      color: #7c93ad;
+      font-weight: 800;
+      padding: 5px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.18s ease, color 0.18s ease, transform 0.18s var(--ease-pop);
+    }
+    .stage-tab.active {
+      background: var(--gold);
+      color: var(--ink);
+      box-shadow: 0 0 0 2px var(--ink);
+    }
+    .stage-tab:hover:not(.active) {
+      color: var(--ink);
+    }
+    .stage-badge {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--muted);
+    }
+
+    /* Chibi Hero Roster Sticker Card */
+    .roster-card {
+      border-radius: 24px;
+      padding: 13px 16px 14px;
+      background: rgba(255, 251, 243, 0.94);
+      border: var(--border);
+      box-shadow: 0 7px 0 rgba(45, 35, 69, 0.14), 0 16px 32px rgba(45, 35, 69, 0.08);
+    }
+    .roster-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .roster-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .roster-caption {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #D9487B;
+      background: #FFE8F1;
+      border: 1.5px solid rgba(217, 72, 123, 0.35);
+      padding: 2px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+
+    .roster-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 9px;
+    }
+    .hero-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      font-family: inherit;
+      transition: transform 0.22s var(--ease-pop);
+    }
+    .hero-btn:hover { transform: translateY(-4px) scale(1.05); }
+    .hero-frame {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      border-radius: 15px;
+      overflow: hidden;
+      border: 2.5px solid var(--ink);
+      background: #FFF;
+      box-shadow: 0 3px 0 rgba(45, 35, 69, 0.18);
+      transition: box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .hero-btn.active .hero-frame {
+      box-shadow: 0 0 0 3px var(--gold), 0 4px 0 var(--ink);
+    }
+    .hero-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .hero-name {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--ink);
+      line-height: 1;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: auto;
+      padding: 13px 18px;
+      border-radius: 18px;
+      background: rgba(255, 251, 243, 0.85);
+      border: 2px solid rgba(45, 35, 69, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--muted);
+      flex-wrap: wrap;
     }
     .foot-links {
       display: inline-flex;
       align-items: center;
-      gap: 14px;
+      gap: 16px;
+      flex-wrap: wrap;
     }
     .foot-links a {
-      color: #9eb3cc;
+      color: var(--ink);
       text-decoration: none;
       transition: color 0.16s ease;
     }
-    .foot-links a:hover { color: var(--mint); }
+    .foot-links a:hover { color: #E84B80; }
 
-    a:focus-visible {
-      outline: 2px solid var(--mint);
+    a:focus-visible, button:focus-visible {
+      outline: 3px solid var(--sky);
       outline-offset: 3px;
     }
 
     @keyframes rise {
       to { opacity: 1; transform: translateY(0); }
     }
+    @keyframes floatGentle {
+      0%, 100% { transform: translateY(0) rotate(-1deg); }
+      50% { transform: translateY(-6px) rotate(1deg); }
+    }
+    @keyframes heroBounce {
+      0%, 100% { transform: translateY(0) rotate(0deg); }
+      50% { transform: translateY(-10px) rotate(-1.5deg); }
+    }
+    @keyframes shuttleArc {
+      0%, 100% { transform: translate(0, 0) rotate(-12deg); }
+      50% { transform: translate(-10px, -11px) rotate(10deg); }
+    }
+    @keyframes wiggle {
+      0%, 100% { transform: rotate(-6deg); }
+      50% { transform: rotate(8deg); }
+    }
+    @keyframes floatPetal {
+      0%, 100% { transform: translate(0, 0) rotate(0deg); }
+      50% { transform: translate(14px, 18px) rotate(42deg); }
+    }
+    @keyframes twinkle {
+      0%, 100% { opacity: 0.45; transform: scale(0.9); }
+      50% { opacity: 0.95; transform: scale(1.18); }
+    }
 
-    @media (max-width: 900px) {
-      .shell { padding: 16px 18px 24px; }
+    @media (max-width: 940px) {
+      .shell { padding: 14px 14px 22px; }
+      header { gap: 8px; }
+      .brand { padding: 5px 12px 5px 6px; gap: 8px; }
+      .brand-logo { width: 34px; height: 34px; border-radius: 10px; }
+      .brand-name { font-size: 16px; }
+      .header-pill { padding: 5px 11px 5px 7px; gap: 6px; font-size: 12px; }
+      .header-pill img { width: 22px; height: 22px; }
       main {
         grid-template-columns: minmax(0, 1fr);
-        gap: 24px;
-        padding: 16px 0 24px;
+        gap: 20px;
+        padding: 14px 0 20px;
       }
-      .stage-wrap { order: -1; }
-      .copy { align-items: flex-start; gap: 15px; }
-      h1 { font-size: clamp(27px, 7.2vw, 38px); }
-      .lead { max-width: 100%; font-size: 14.5px; }
+      .stage-col { order: -1; }
+      .copy { align-items: flex-start; gap: 14px; }
+      h1 { font-size: clamp(28px, 7.4vw, 38px); }
+      .lead { max-width: 100%; font-size: 15px; }
       .cta-group { grid-template-columns: 1fr; max-width: 100%; gap: 11px; }
-      .btn, .btn-primary, .btn-secondary {
-        min-width: 0;
-        width: 100%;
-      }
+      .cta-group .btn:nth-child(3):last-child { grid-column: auto; }
+      .btn { width: 100%; min-width: 0; }
+      .roster-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+      .roster-caption { max-width: 100%; }
     }
 
     @media (prefers-reduced-motion: reduce) {
       .reveal { opacity: 1; transform: none; animation: none; }
-      .btn, .btn-primary::after, .stage-card, .stage-sheen, .brand-logo { transition: none; }
+      .scene-logo, .scene-hero, .scene-shuttle, .eyebrow img, .deco-petal, .deco-star { animation: none; }
+      .btn, .btn-primary::after, .stage-card, .stage-sheen, .brand, .hero-btn, .mode-chip { transition: none; }
     }
   </style>
 </head>
 <body>
-  <div class="arena-bg" aria-hidden="true"></div>
+  <div class="sky-backdrop" aria-hidden="true"></div>
+  <span class="deco-petal p1" aria-hidden="true"></span>
+  <span class="deco-petal p2" aria-hidden="true"></span>
+  <span class="deco-petal p3" aria-hidden="true"></span>
+  <span class="deco-petal p4" aria-hidden="true"></span>
+  <span class="deco-star s1" aria-hidden="true">✦</span>
+  <span class="deco-star s2" aria-hidden="true">✦</span>
+  <span class="deco-star s3" aria-hidden="true">✦</span>
+
   <div class="shell">
     <header>
       <a class="brand" href="/">
-        <img class="brand-logo" src="/portal-assets/logo.png__VER_Q__" alt="Badminton Pro" width="44" height="44" />
+        <img class="brand-logo" src="/portal-assets/logo.png__VER_Q__" alt="Badminton Pro" width="42" height="42" />
         <span class="brand-name">BADMINTON <span>PRO</span></span>
+      </a>
+      <a class="header-pill" href="/">
+        <span class="live-dot" aria-hidden="true"></span>
+        <img src="/portal-assets/mascot_wave.png__VER_Q__" alt="" width="28" height="28" />
+        <span>Chơi Online ngay ▸</span>
       </a>
     </header>
 
     <main>
       <section class="copy">
         <span class="eyebrow reveal d1">
-          <span class="eyebrow-dot" aria-hidden="true"></span>
-          Cầu lông 3D · 1v1 &amp; 2v2 Online
+          <img src="/portal-assets/mascot_cheer.png__VER_Q__" alt="" width="24" height="24" />
+          Cầu Lông 3D · Phong Cách Chibi Cute
         </span>
 
-        <h1 class="reveal d2">Vào sân đập cầu,<br /><span class="hl">so tài cùng bạn bè.</span></h1>
+        <h1 class="reveal d2">Vào sân đập cầu,<br /><span class="hl">so tài siêu dễ thương!</span></h1>
 
         <p class="lead reveal d3">
-          Game cầu lông 3D phong cách anime chibi với 10 đấu thủ và hệ thống tuyệt kỹ riêng. Chơi ngay trên trình duyệt, tải bản Android (.APK) hoặc Windows PC để trải nghiệm mượt mà nhất.
+          Hóa thân thành 10 đấu thủ anime chibi đáng yêu với tuyệt kỹ riêng biệt. Chơi ngay trên trình duyệt, hoặc tải bản Windows PC &amp; Android (.APK) siêu mượt để đấu Online cùng bạn bè!
         </p>
 
         <div class="cta-group reveal d4" id="cta-group">
@@ -471,33 +860,106 @@
 
           <a class="btn __WEB_BTN_CLASS__" id="cta-web" href="/">
             <span class="btn-icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor">
                 <polygon points="7 4 20 12 7 20 7 4"/>
               </svg>
             </span>
             <span class="btn-text">
               <span class="btn-title">Chơi ngay trên Web</span>
-              <span class="btn-meta">Không cần cài đặt</span>
+              <span class="btn-meta">Mở là chơi · Không cần cài</span>
             </span>
           </a>
         </div>
 
-        __ALT_ROW__
+        <div class="mode-strip reveal d5" aria-label="Chế độ chơi nổi bật">
+          <span class="mode-chip">
+            <img src="/portal-assets/ui_mode_1v1.png__VER_Q__" alt="" width="26" height="26" />
+            Đấu Đơn 1v1
+          </span>
+          <span class="mode-chip">
+            <img src="/portal-assets/ui_mode_2v2.png__VER_Q__" alt="" width="26" height="26" />
+            Đánh Đôi 2v2
+          </span>
+          <span class="mode-chip">
+            <img src="/portal-assets/ui_online_pvp.png__VER_Q__" alt="" width="26" height="26" />
+            Đấu Online
+          </span>
+          <span class="mode-chip">
+            <img src="/portal-assets/ui_tournament.png__VER_Q__" alt="" width="26" height="26" />
+            Giải Vô Địch
+          </span>
+        </div>
       </section>
 
-      <div class="stage-wrap reveal d2">
-        <div class="stage-aura" aria-hidden="true"></div>
-        <div class="stage-card" id="stage-card">
-          <div class="stage-inner">
-            __HERO_MEDIA__
-            <div class="stage-sheen" aria-hidden="true"></div>
+      <div class="stage-col reveal d2">
+        <div class="stage-wrap">
+          <div class="stage-card" id="stage-card">
+            <div class="stage-inner">
+              <div class="stage-scene" id="scene-chibi">
+                <img class="scene-bg" src="/portal-assets/chibi_arena_bg.jpg__VER_Q__" alt="Sân cầu lông pastel chibi Badminton Pro" width="1280" height="720" loading="eager" decoding="async" />
+                <img class="scene-logo" src="/portal-assets/chibi_logo.png__VER_Q__" alt="Logo Badminton Pro Chibi" width="560" height="360" />
+                <img class="scene-shuttle" src="/portal-assets/chibi_shuttle.png__VER_Q__" alt="" width="220" height="220" />
+                <img class="scene-hero" src="/portal-assets/chibi_hero.png__VER_Q__" alt="Đấu thủ chibi Badminton Pro" width="440" height="440" />
+                <div class="scene-mascot-bubble">
+                  <img src="/portal-assets/mascot_win.png__VER_Q__" alt="" width="38" height="38" />
+                  <span>Đập cầu thôiii!</span>
+                </div>
+              </div>
+
+              <div class="stage-scene hidden" id="scene-live">
+                __HERO_MEDIA__
+              </div>
+
+              <div class="stage-sheen" aria-hidden="true"></div>
+            </div>
+
+            <div class="stage-tabs">
+              <div class="tab-group" role="tablist" aria-label="Xem trước sân đấu">
+                <button class="stage-tab active" type="button" role="tab" aria-selected="true" data-scene="chibi">✨ Sân Chibi</button>
+                <button class="stage-tab" type="button" role="tab" aria-selected="false" data-scene="live">🎮 Ảnh Đấu 3D</button>
+              </div>
+              <span class="stage-badge">PC · Android · Web</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="roster-card reveal d4">
+          <div class="roster-head">
+            <span class="roster-title">🌟 Dàn Đấu Thủ Chibi</span>
+            <span class="roster-caption" id="roster-caption">Yuna · Tia Nắng Đập Cầu ☀️</span>
+          </div>
+          <div class="roster-grid" id="roster-grid">
+            <button class="hero-btn active" type="button" data-bio="Yuna · Tia Nắng Đập Cầu ☀️">
+              <span class="hero-frame"><img src="/portal-assets/hero_yuna.jpg__VER_Q__" alt="Yuna" width="192" height="192" /></span>
+              <span class="hero-name">Yuna</span>
+            </button>
+            <button class="hero-btn" type="button" data-bio="Mei · Bão Cánh Hoa Anh Đào 🌸">
+              <span class="hero-frame"><img src="/portal-assets/hero_mei.jpg__VER_Q__" alt="Mei" width="192" height="192" /></span>
+              <span class="hero-name">Mei</span>
+            </button>
+            <button class="hero-btn" type="button" data-bio="Kai · Tay Vợt Lốc Xoáy 💨">
+              <span class="hero-frame"><img src="/portal-assets/hero_kai.jpg__VER_Q__" alt="Kai" width="192" height="192" /></span>
+              <span class="hero-name">Kai</span>
+            </button>
+            <button class="hero-btn" type="button" data-bio="Yuki · Đóng Băng Sân Đấu ❄️">
+              <span class="hero-frame"><img src="/portal-assets/hero_yuki.jpg__VER_Q__" alt="Yuki" width="192" height="192" /></span>
+              <span class="hero-name">Yuki</span>
+            </button>
+            <button class="hero-btn" type="button" data-bio="Raiden · Sấm Sét Thần Tốc ⚡">
+              <span class="hero-frame"><img src="/portal-assets/hero_raiden.jpg__VER_Q__" alt="Raiden" width="192" height="192" /></span>
+              <span class="hero-name">Raiden</span>
+            </button>
+            <button class="hero-btn" type="button" data-bio="Hana · Ảo Ảnh Tốc Độ 🌙">
+              <span class="hero-frame"><img src="/portal-assets/hero_hana.jpg__VER_Q__" alt="Hana" width="192" height="192" /></span>
+              <span class="hero-name">Hana</span>
+            </button>
           </div>
         </div>
       </div>
     </main>
 
     <footer>
-      <span>Badminton Pro</span>
+      <span>Badminton Pro · Cầu Lông 3D Chibi</span>
       <div class="foot-links">
         <a href="/">Chơi trên Web</a>
         __FOOT_ANDROID_LINK__
@@ -519,17 +981,48 @@
       if (group) {
         if (isAndroid && btnAndroid) {
           btnAndroid.className = "btn btn-primary btn-android";
-          if (btnWin) btnWin.className = "btn btn-secondary";
-          if (btnWeb) btnWeb.className = "btn btn-secondary";
+          if (btnWin) btnWin.className = "btn btn-secondary btn-win";
+          if (btnWeb) btnWeb.className = "btn btn-secondary btn-web";
           group.insertBefore(btnAndroid, group.firstChild);
         } else if (!isWin && btnWeb) {
-          btnWeb.className = "btn btn-primary";
-          if (btnWin) btnWin.className = "btn btn-secondary";
+          btnWeb.className = "btn btn-primary btn-web";
+          if (btnWin) btnWin.className = "btn btn-secondary btn-win";
           if (btnAndroid) btnAndroid.className = "btn btn-secondary btn-android";
           group.insertBefore(btnWeb, group.firstChild);
         }
       }
 
+      /* Stage Scene Switcher (Chibi Scene vs Live 3D Match) */
+      var tabs = document.querySelectorAll(".stage-tab");
+      var sceneChibi = document.getElementById("scene-chibi");
+      var sceneLive = document.getElementById("scene-live");
+      tabs.forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          var target = tab.getAttribute("data-scene");
+          tabs.forEach(function (t) {
+            var active = t === tab;
+            t.classList.toggle("active", active);
+            t.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          if (sceneChibi && sceneLive) {
+            sceneChibi.classList.toggle("hidden", target !== "chibi");
+            sceneLive.classList.toggle("hidden", target !== "live");
+          }
+        });
+      });
+
+      /* Chibi Hero Roster Interactive Selection */
+      var heroBtns = document.querySelectorAll(".hero-btn");
+      var caption = document.getElementById("roster-caption");
+      heroBtns.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          heroBtns.forEach(function (b) { b.classList.remove("active"); });
+          btn.classList.add("active");
+          if (caption) caption.textContent = btn.getAttribute("data-bio") || "";
+        });
+      });
+
+      /* Gentle 3D Card Tilt on Desktop Pointer */
       var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       var card = document.getElementById("stage-card");
       if (card && !reduce) {
@@ -541,8 +1034,8 @@
           var py = (e.clientY - r.top) / r.height;
           if (raf) cancelAnimationFrame(raf);
           raf = requestAnimationFrame(function () {
-            var rx = (0.5 - py) * 5.0;
-            var ry = (px - 0.5) * 6.0;
+            var rx = (0.5 - py) * 4.2;
+            var ry = (px - 0.5) * 5.0;
             card.style.transform = "rotateX(" + rx.toFixed(2) + "deg) rotateY(" + ry.toFixed(2) + "deg)";
             card.style.setProperty("--mx", (px * 100).toFixed(1) + "%");
             card.style.setProperty("--my", (py * 100).toFixed(1) + "%");

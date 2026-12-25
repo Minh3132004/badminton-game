@@ -2430,8 +2430,8 @@ def web_app_manifest() -> JSONResponse:
             "scope": "/",
             "display": "fullscreen",
             "orientation": "landscape",
-            "background_color": "#060d1a",
-            "theme_color": "#060d1a",
+            "background_color": "#EAF6FF",
+            "theme_color": "#7BD3FF",
             "icons": [
                 {"src": "/index.144x144.png", "sizes": "144x144", "type": "image/png"},
                 {"src": "/index.180x180.png", "sizes": "180x180", "type": "image/png"},
@@ -2460,6 +2460,24 @@ PORTAL_ASSET_TYPES: dict[str, str] = {
     "court_hero.jpg": "image/jpeg",
     "logo.svg": "image/svg+xml",
     "logo.png": "image/png",
+    "chibi_logo.png": "image/png",
+    "chibi_arena_bg.jpg": "image/jpeg",
+    "chibi_hero.png": "image/png",
+    "chibi_shuttle.png": "image/png",
+    "mascot_wave.png": "image/png",
+    "mascot_cheer.png": "image/png",
+    "mascot_win.png": "image/png",
+    "mascot_sleep.png": "image/png",
+    "ui_mode_1v1.png": "image/png",
+    "ui_mode_2v2.png": "image/png",
+    "ui_online_pvp.png": "image/png",
+    "ui_tournament.png": "image/png",
+    "hero_yuna.jpg": "image/jpeg",
+    "hero_mei.jpg": "image/jpeg",
+    "hero_kai.jpg": "image/jpeg",
+    "hero_yuki.jpg": "image/jpeg",
+    "hero_raiden.jpg": "image/jpeg",
+    "hero_hana.jpg": "image/jpeg",
 }
 
 
@@ -2504,27 +2522,23 @@ def download_portal() -> HTMLResponse:
             ver_tag = ""
     vq = f"?v={ver_tag}" if ver_tag else ""
 
-    has_exe = _resolve_release_file("BadmintonPro.exe") is not None
-    has_zip = _resolve_release_file("BadmintonPro-Windows-PC.zip") is not None or bool(RELEASES_BASE_URL)
+    has_exe = _resolve_release_file("BadmintonPro.exe") is not None or bool(RELEASES_BASE_URL)
     has_apk = _resolve_release_file("BadmintonPro-Android.apk") is not None or bool(RELEASES_BASE_URL)
     has_hero = (PORTAL_STATIC_DIR / "court_hero.jpg").exists()
 
     exe_sz = _mb("BadmintonPro.exe", "108&nbsp;MB")
-    zip_sz = _mb("BadmintonPro-Windows-PC.zip", "44&nbsp;MB")
     apk_sz = _mb("BadmintonPro-Android.apk", "39.3&nbsp;MB")
 
     if has_exe:
-        win_href, win_label, win_sub = f"/download/BadmintonPro.exe{vq}", "Tải cho Windows", f"Windows PC · {exe_sz}"
-    elif has_zip:
-        win_href, win_label, win_sub = f"/download/BadmintonPro-Windows-PC.zip{vq}", "Tải cho Windows", f"File nén .ZIP · {zip_sz}"
+        win_href, win_label, win_sub = f"/download/BadmintonPro.exe{vq}", "Tải cho Windows", f"Windows PC (.EXE) · {exe_sz}"
     else:
         win_href, win_label, win_sub = "", "", ""
 
     if win_href:
         win_cta = (
-            f'<a class="btn btn-primary" id="cta-win" href="{win_href}">'
+            f'<a class="btn btn-primary btn-win" id="cta-win" href="{win_href}">'
             '<span class="btn-icon" aria-hidden="true">'
-            '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">'
             '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'
             '</svg></span>'
             f'<span class="btn-text"><span class="btn-title">{win_label}</span>'
@@ -2552,14 +2566,10 @@ def download_portal() -> HTMLResponse:
         android_cta = ""
         foot_android_link = ""
 
-    web_btn_class = "btn-secondary" if (win_href or has_apk) else "btn-primary"
+    web_btn_class = "btn-secondary btn-web" if (win_href or has_apk) else "btn-primary btn-web"
 
-    alt_links: list[str] = []
-    if has_exe and has_zip:
-        alt_links.append(f'<a class="text-link" href="/download/BadmintonPro-Windows-PC.zip{vq}">Tải bản nén .ZIP ({zip_sz})</a>')
-    alt_row = f'<div class="alt-links reveal d4">{"<span class=dot-sep aria-hidden=true>·</span>".join(alt_links)}</div>' if alt_links else ""
     hero_media = (
-        f'<img src="/portal-assets/court_hero.jpg{vq}" alt="Trận đấu cầu lông 3D Badminton Pro" width="1280" height="720" loading="eager" decoding="async" />'
+        f'<img class="stage-live-img" src="/portal-assets/court_hero.jpg{vq}" alt="Trận đấu cầu lông 3D Badminton Pro" width="1280" height="720" loading="lazy" decoding="async" />'
         if has_hero
         else '<div class="stage-fallback" aria-hidden="true"></div>'
     )
@@ -2575,7 +2585,6 @@ def download_portal() -> HTMLResponse:
         "__WEB_BTN_CLASS__": web_btn_class,
         "__FOOT_WIN_LINK__": foot_win_link,
         "__FOOT_ANDROID_LINK__": foot_android_link,
-        "__ALT_ROW__": alt_row,
         "__HERO_MEDIA__": hero_media,
     }
     for k, v in replacements.items():
@@ -3591,12 +3600,14 @@ class PrecompressedStaticFiles(StaticFiles):
 
     _SPLASH_DL_PILL = (
         '\n\t\t\t<a id="bp-dl-pill" href="/download" title="Tải Badminton Pro cho Android (.apk) & Windows PC (.exe)" '
-        'style="position:fixed;right:20px;top:18px;z-index:20;'
-        'display:inline-flex;align-items:center;gap:7px;padding:10px 18px;border-radius:999px;'
-        'background:linear-gradient(135deg,#ffd65c,#f5b942);color:#141824;'
-        'font:800 13px/1 system-ui,-apple-system,Segoe UI,sans-serif;text-decoration:none;'
-        'box-shadow:0 8px 24px rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.45)">'
-        '&#8595; Tải App (PC / Android)</a>'
+        'style="position:fixed;right:20px;top:18px;z-index:35;'
+        'display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:999px;'
+        'background:linear-gradient(180deg,#FFE270 0%,#FFCA3A 100%);color:#2D2345;'
+        'font:800 13.5px/1 \'Baloo 2\',system-ui,-apple-system,Segoe UI,sans-serif;text-decoration:none;'
+        'border:2.5px solid #2D2345;'
+        'box-shadow:0 4px 0 #C78C14,0 10px 24px rgba(45,35,69,0.18)">'
+        '<img src="/portal-assets/mascot_wave.png" alt="" width="22" height="22" style="display:block;flex-shrink:0">'
+        'Tải App (PC / Android)</a>'
     )
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:

@@ -3,13 +3,17 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-		<meta name="theme-color" content="#060d1a">
+		<meta name="theme-color" content="#7BD3FF">
 		<meta name="apple-mobile-web-app-capable" content="yes">
 		<meta name="mobile-web-app-capable" content="yes">
-		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+		<meta name="apple-mobile-web-app-status-bar-style" content="default">
 		<meta name="apple-mobile-web-app-title" content="Badminton Pro">
 		<link rel="icon" type="image/png" href="/portal-assets/logo.png">
+		<link rel="apple-touch-icon" href="/portal-assets/logo.png">
 		<link rel="manifest" href="/manifest.webmanifest">
+		<link rel="preconnect" href="https://fonts.googleapis.com">
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+		<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&display=swap" rel="stylesheet">
 		<title>$GODOT_PROJECT_NAME</title>
 		<style>
 :root {
@@ -17,6 +21,15 @@
 	--safe-right: env(safe-area-inset-right, 0px);
 	--safe-bottom: env(safe-area-inset-bottom, 0px);
 	--safe-left: env(safe-area-inset-left, 0px);
+	--ink: #2D2345;
+	--muted: #5C4E7A;
+	--cream: #FFFBF3;
+	--sky: #3899FA;
+	--mint: #22D6A0;
+	--mint-deep: #12916B;
+	--gold: #FFCA3A;
+	--gold-deep: #C78C14;
+	--sakura: #F57AAD;
 }
 
 *, *::before, *::after {
@@ -34,15 +47,15 @@ html, body, #canvas {
 
 html, body {
 	height: 100dvh;
-	color: #f4f8ff;
-	background: #060d1a;
+	color: var(--ink);
+	background: #D8F3FF;
 	overflow: hidden;
 	overscroll-behavior: none;
 	touch-action: none;
 	user-select: none;
 	-webkit-user-select: none;
 	-webkit-touch-callout: none;
-	font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	font-family: "Baloo 2", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
 #canvas {
@@ -69,7 +82,7 @@ html, body {
 	visibility: hidden;
 }
 
-/* Sports-Arcade Loading Overlay */
+/* Sunny Pastel Candy Chibi Loading Overlay */
 #status {
 	position: fixed;
 	inset: 0;
@@ -78,83 +91,147 @@ html, body {
 	flex-direction: column;
 	justify-content: center;
 	align-items: center;
-	padding: max(20px, var(--safe-top)) max(20px, var(--safe-right)) max(20px, var(--safe-bottom)) max(20px, var(--safe-left));
+	padding: max(18px, var(--safe-top)) max(18px, var(--safe-right)) max(18px, var(--safe-bottom)) max(18px, var(--safe-left));
 	background:
-		radial-gradient(65% 55% at 50% 25%, rgba(36, 240, 168, 0.16), transparent 70%),
-		radial-gradient(50% 45% at 80% 80%, rgba(34, 211, 238, 0.14), transparent 70%),
-		linear-gradient(160deg, #071122 0%, #050b16 60%, #071426 100%);
+		radial-gradient(62% 52% at 50% 18%, rgba(255, 251, 243, 0.72), transparent 68%),
+		radial-gradient(50% 45% at 85% 84%, rgba(245, 122, 173, 0.24), transparent 70%),
+		linear-gradient(175deg, #9AD9FF 0%, #D9F3FF 48%, #FFF5EB 100%);
 	opacity: 1;
-	transition: opacity 0.24s ease-out;
+	transition: opacity 0.26s ease-out;
 	visibility: hidden;
+	overflow: hidden;
+}
+
+#status::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: url("/portal-assets/chibi_arena_bg.jpg") center / cover no-repeat;
+	opacity: 0.28;
+	pointer-events: none;
 }
 
 #status-splash {
 	display: none;
 }
 
-.loader-logo {
+.loader-stage {
+	position: relative;
+	z-index: 1;
+	width: min(468px, 92vw);
+}
+
+.loader-mascot-left {
+	position: absolute;
+	top: -30px;
+	left: -18px;
+	width: 78px;
+	height: 78px;
+	object-fit: contain;
+	z-index: 3;
+	filter: drop-shadow(0 5px 0 rgba(45, 35, 69, 0.20));
+	animation: chibiFloatLeft 2.8s ease-in-out infinite;
+	pointer-events: none;
+}
+
+.loader-mascot-right {
+	position: absolute;
+	top: -26px;
+	right: -14px;
 	width: 74px;
 	height: 74px;
-	margin: 0 auto 12px;
-	display: block;
-	border-radius: 18px;
-	filter: drop-shadow(0 8px 20px rgba(34, 211, 238, 0.34));
+	object-fit: contain;
+	z-index: 3;
+	filter: drop-shadow(0 5px 0 rgba(45, 35, 69, 0.20));
+	animation: chibiFloatRight 3.1s ease-in-out infinite;
+	pointer-events: none;
 }
 
 .loader-card {
-	width: min(440px, 90vw);
-	padding: 26px 24px 22px;
-	border-radius: 22px;
-	background: rgba(10, 18, 34, 0.88);
-	border: 1px solid rgba(56, 224, 255, 0.28);
-	box-shadow: 0 20px 54px rgba(0, 0, 0, 0.55);
+	position: relative;
+	z-index: 2;
+	width: 100%;
+	padding: 22px 24px 20px;
+	border-radius: 28px;
+	background: rgba(255, 251, 243, 0.96);
+	border: 3px solid var(--ink);
+	box-shadow: 0 9px 0 rgba(45, 35, 69, 0.18), 0 22px 48px rgba(45, 35, 69, 0.16);
 	text-align: center;
 }
 
-.loader-badge {
-	display: inline-block;
-	padding: 4px 12px;
-	border-radius: 999px;
-	font-size: 11px;
-	font-weight: 800;
-	letter-spacing: 0.1em;
-	color: #24f0a8;
-	background: rgba(36, 240, 168, 0.12);
-	border: 1px solid rgba(36, 240, 168, 0.35);
-	margin-bottom: 10px;
+.loader-logo {
+	width: min(215px, 60vw);
+	height: auto;
+	margin: -4px auto 6px;
+	display: block;
+	filter: drop-shadow(0 4px 0 rgba(45, 35, 69, 0.16));
 }
 
-.loader-title {
-	margin: 0 0 6px;
-	font-size: clamp(24px, 5vw, 32px);
-	font-weight: 900;
-	letter-spacing: 0.04em;
-	color: #ffffff;
-	text-shadow: 0 4px 18px rgba(34, 211, 238, 0.35);
+.loader-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 13px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 800;
+	letter-spacing: 0.03em;
+	color: var(--ink);
+	background: #FFE5F0;
+	border: 2px solid var(--ink);
+	box-shadow: 0 2px 0 rgba(201, 70, 124, 0.28);
+	margin-bottom: 8px;
 }
 
 .loader-sub {
-	margin: 0 0 18px;
-	font-size: 13px;
-	color: #9cb4d0;
+	margin: 0 0 14px;
+	font-size: 14.5px;
+	font-weight: 700;
+	color: var(--muted);
 }
+
+/* Mini Chibi Avatar Strip inside Loader */
+.loader-avatars {
+	display: flex;
+	justify-content: center;
+	gap: 8px;
+	margin: 0 auto 14px;
+}
+.loader-avatars img {
+	width: 38px;
+	height: 38px;
+	border-radius: 12px;
+	object-fit: cover;
+	border: 2px solid var(--ink);
+	box-shadow: 0 3px 0 rgba(45, 35, 69, 0.16);
+	animation: avatarHop 2.2s ease-in-out infinite;
+}
+.loader-avatars img:nth-child(2) { animation-delay: 0.18s; }
+.loader-avatars img:nth-child(3) { animation-delay: 0.36s; }
+.loader-avatars img:nth-child(4) { animation-delay: 0.54s; }
 
 .progress-track {
 	width: 100%;
-	height: 11px;
+	height: 16px;
 	border-radius: 999px;
-	background: rgba(255, 255, 255, 0.09);
+	background: #E6F4FF;
 	overflow: hidden;
-	border: 1px solid rgba(255, 255, 255, 0.12);
+	border: 2.5px solid var(--ink);
+	box-shadow: inset 0 2px 4px rgba(45, 35, 69, 0.12);
 }
 
 .progress-fill {
 	height: 100%;
-	width: 6%;
+	width: 8%;
 	border-radius: 999px;
-	background: linear-gradient(90deg, #18aefc 0%, #24f0a8 55%, #ffd65c 100%);
-	box-shadow: 0 0 14px rgba(36, 240, 168, 0.55);
-	transition: width 0.16s ease-out;
+	background: repeating-linear-gradient(
+		-45deg,
+		rgba(255, 255, 255, 0.24) 0px,
+		rgba(255, 255, 255, 0.24) 8px,
+		transparent 8px,
+		transparent 16px
+	), linear-gradient(90deg, #3899FA 0%, #22D6A0 50%, #FFCA3A 82%, #F57AAD 100%);
+	transition: width 0.18s ease-out;
 }
 
 #status-progress {
@@ -162,28 +239,46 @@ html, body {
 }
 
 #progress-meta {
-	margin-top: 10px;
-	font-size: 12px;
-	font-weight: 700;
-	color: #d6e8ff;
+	margin-top: 9px;
+	font-size: 13.5px;
+	font-weight: 800;
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
 }
 
 .loader-tip {
-	margin-top: 14px;
-	font-size: 11.5px;
-	color: #8ca4c4;
+	margin-top: 12px;
+	padding: 8px 12px;
+	border-radius: 14px;
+	background: #FFF3D6;
+	border: 2px solid rgba(45, 35, 69, 0.18);
+	font-size: 12.5px;
+	font-weight: 700;
+	color: var(--muted);
+	line-height: 1.35;
 }
 
 #status-notice {
 	display: none;
-	margin-top: 14px;
-	padding: 12px 14px;
-	border-radius: 12px;
-	background: rgba(155, 42, 62, 0.32);
-	border: 1px solid rgba(255, 92, 114, 0.55);
-	color: #ffdce2;
+	margin-top: 12px;
+	padding: 11px 14px;
+	border-radius: 14px;
+	background: #FFE5EC;
+	border: 2px solid #E5486D;
+	color: #7A1A36;
 	font-size: 13px;
-	line-height: 1.45;
+	font-weight: 700;
+	line-height: 1.4;
+}
+
+#bp-dl-pill {
+	transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.18s ease;
+}
+#bp-dl-pill:hover {
+	transform: translateY(-2px) scale(1.03);
+}
+#bp-dl-pill:active {
+	transform: translateY(2px) scale(0.98);
 }
 
 /* Portrait Rotate-to-Landscape Overlay (Mobile Touch Only) */
@@ -195,10 +290,9 @@ html, body {
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: 14px;
-	padding: 28px;
+	padding: 24px;
 	text-align: center;
-	background: rgba(5, 10, 20, 0.94);
+	background: linear-gradient(175deg, rgba(154, 217, 255, 0.94), rgba(255, 245, 235, 0.96));
 	backdrop-filter: blur(8px);
 	-webkit-backdrop-filter: blur(8px);
 }
@@ -207,10 +301,30 @@ html, body {
 	display: flex;
 }
 
+.dialog-card {
+	width: min(360px, 90vw);
+	padding: 24px 22px 22px;
+	border-radius: 26px;
+	background: var(--cream);
+	border: 3px solid var(--ink);
+	box-shadow: 0 8px 0 rgba(45, 35, 69, 0.16), 0 18px 40px rgba(45, 35, 69, 0.16);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+}
+
+.dialog-mascot {
+	width: 84px;
+	height: 84px;
+	object-fit: contain;
+	filter: drop-shadow(0 4px 0 rgba(45, 35, 69, 0.16));
+}
+
 .phone-icon {
-	width: 72px;
-	height: 72px;
-	color: #24f0a8;
+	width: 48px;
+	height: 48px;
+	color: var(--sky);
 	animation: rotateHint 2.2s ease-in-out infinite;
 }
 
@@ -222,28 +336,32 @@ html, body {
 
 .rotate-title {
 	margin: 0;
-	font-size: 20px;
+	font-size: 21px;
 	font-weight: 800;
-	color: #ffffff;
+	color: var(--ink);
+	line-height: 1.2;
 }
 
 .rotate-desc {
 	margin: 0;
 	max-width: 300px;
-	font-size: 13.5px;
+	font-size: 14px;
+	font-weight: 600;
 	line-height: 1.45;
-	color: #9cb4d0;
+	color: var(--muted);
 }
 
 .rotate-skip {
 	margin-top: 6px;
-	padding: 9px 16px;
+	padding: 9px 18px;
 	border-radius: 999px;
-	border: 1px solid rgba(255, 255, 255, 0.22);
-	background: rgba(255, 255, 255, 0.08);
-	color: #c8d8ee;
-	font-size: 12px;
-	font-weight: 700;
+	border: 2.5px solid var(--ink);
+	background: #EAF6FF;
+	box-shadow: 0 3px 0 rgba(45, 35, 69, 0.16);
+	color: var(--ink);
+	font-family: inherit;
+	font-size: 13px;
+	font-weight: 800;
 	cursor: pointer;
 }
 
@@ -257,14 +375,15 @@ html, body {
 	display: none;
 	align-items: center;
 	gap: 8px;
-	padding: 6px 11px 6px 13px;
+	padding: 6px 10px 6px 14px;
 	border-radius: 999px;
-	background: rgba(8, 16, 32, 0.88);
-	border: 1px solid rgba(36, 240, 168, 0.55);
-	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-	color: #eff7ff;
-	font-size: 12px;
+	background: var(--cream);
+	border: 2.5px solid var(--ink);
+	box-shadow: 0 4px 0 rgba(45, 35, 69, 0.18), 0 10px 24px rgba(45, 35, 69, 0.18);
+	color: var(--ink);
+	font-size: 13px;
 	font-weight: 800;
+	white-space: nowrap;
 }
 
 #fs-pill.visible {
@@ -272,23 +391,26 @@ html, body {
 }
 
 #fs-action {
-	border: 0;
-	background: linear-gradient(135deg, #24f0a8, #18c2e8);
-	color: #06141a;
-	font-weight: 900;
-	font-size: 12px;
-	padding: 6px 12px;
+	border: 2px solid var(--ink);
+	background: linear-gradient(180deg, #57F5C7, #22D6A0);
+	box-shadow: 0 2px 0 var(--mint-deep);
+	color: var(--ink);
+	font-family: inherit;
+	font-weight: 800;
+	font-size: 12.5px;
+	padding: 5px 12px;
 	border-radius: 999px;
 	cursor: pointer;
 }
 
 #fs-close {
-	border: 0;
-	background: rgba(255, 255, 255, 0.12);
-	color: #d6e4f5;
-	width: 26px;
-	height: 26px;
+	border: 2px solid var(--ink);
+	background: #FFE5F0;
+	color: var(--ink);
+	width: 28px;
+	height: 28px;
 	border-radius: 999px;
+	font-family: inherit;
 	font-weight: 800;
 	font-size: 12px;
 	cursor: pointer;
@@ -303,10 +425,9 @@ html, body {
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: 14px;
-	padding: 28px;
+	padding: 24px;
 	text-align: center;
-	background: rgba(5, 10, 20, 0.94);
+	background: linear-gradient(175deg, rgba(154, 217, 255, 0.94), rgba(255, 245, 235, 0.96));
 	backdrop-filter: blur(8px);
 	-webkit-backdrop-filter: blur(8px);
 }
@@ -319,12 +440,34 @@ html, body {
 	margin-top: 6px;
 	padding: 11px 22px;
 	border-radius: 999px;
-	border: 0;
-	background: linear-gradient(135deg, #24f0a8, #18c2e8);
-	color: #06141a;
-	font-size: 14px;
-	font-weight: 900;
+	border: 2.5px solid var(--ink);
+	background: linear-gradient(180deg, #57F5C7, #22D6A0);
+	box-shadow: 0 4px 0 var(--mint-deep);
+	color: var(--ink);
+	font-family: inherit;
+	font-size: 14.5px;
+	font-weight: 800;
 	cursor: pointer;
+}
+
+@keyframes chibiFloatLeft {
+	0%, 100% { transform: translateY(0) rotate(-6deg); }
+	50% { transform: translateY(-7px) rotate(4deg); }
+}
+@keyframes chibiFloatRight {
+	0%, 100% { transform: translateY(0) rotate(6deg); }
+	50% { transform: translateY(-8px) rotate(-5deg); }
+}
+@keyframes avatarHop {
+	0%, 100% { transform: translateY(0); }
+	35% { transform: translateY(-4px); }
+}
+
+@media (max-width: 520px) {
+	.loader-card { padding: 18px 18px 16px; border-radius: 24px; }
+	.loader-mascot-left, .loader-mascot-right { width: 62px; height: 62px; top: -22px; }
+	.loader-mascot-left { left: -8px; }
+	.loader-mascot-right { right: -6px; }
 }
 
 /* Hide Windows .exe splash button injected by server.py when opened on touch mobile phones */
@@ -349,29 +492,41 @@ html, body {
 
 		<div id="status">
 			<img id="status-splash" class="$GODOT_SPLASH_CLASSES" src="$GODOT_SPLASH" alt="">
-			<div class="loader-card">
-				<img class="loader-logo" src="/portal-assets/logo.png" alt="Badminton Pro" width="74" height="74">
-				<div class="loader-badge">3D BADMINTON ARENA</div>
-				<h1 class="loader-title">BADMINTON PRO</h1>
-				<p class="loader-sub">Đang tải sân đấu, nhân vật &amp; âm thanh...</p>
-				<div class="progress-track">
-					<div id="progress-fill" class="progress-fill"></div>
+			<div class="loader-stage">
+				<img class="loader-mascot-left" src="/portal-assets/mascot_cheer.png" alt="" width="78" height="78">
+				<img class="loader-mascot-right" src="/portal-assets/chibi_shuttle.png" alt="" width="74" height="74">
+				<div class="loader-card">
+					<img class="loader-logo" src="/portal-assets/chibi_logo.png" alt="Badminton Pro" width="215" height="138">
+					<div class="loader-badge">✨ SÂN CẦU LÔNG 3D CHIBI ✨</div>
+					<p class="loader-sub">Đang gọi các đấu thủ chibi ra sân &amp; chuẩn bị vợt...</p>
+					<div class="loader-avatars" aria-hidden="true">
+						<img src="/portal-assets/hero_yuna.jpg" alt="" width="38" height="38">
+						<img src="/portal-assets/hero_mei.jpg" alt="" width="38" height="38">
+						<img src="/portal-assets/hero_kai.jpg" alt="" width="38" height="38">
+						<img src="/portal-assets/hero_yuki.jpg" alt="" width="38" height="38">
+					</div>
+					<div class="progress-track">
+						<div id="progress-fill" class="progress-fill"></div>
+					</div>
+					<progress id="status-progress"></progress>
+					<div id="progress-meta">Đang khởi tạo sân đấu...</div>
+					<div class="loader-tip">💡 Mẹo: Xoay ngang điện thoại &amp; bật Toàn màn hình để đập cầu siêu mượt!</div>
+					<div id="status-notice"></div>
 				</div>
-				<progress id="status-progress"></progress>
-				<div id="progress-meta">Đang khởi tạo...</div>
-				<div class="loader-tip">Mẹo Mobile: Xoay ngang điện thoại &amp; bật Toàn màn hình để chơi mượt nhất!</div>
-				<div id="status-notice"></div>
 			</div>
 		</div>
 
 		<div id="rotate-overlay" role="dialog" aria-modal="true">
-			<svg class="phone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-				<rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect>
-				<line x1="10.5" y1="18.5" x2="13.5" y2="18.5"></line>
-			</svg>
-			<h2 class="rotate-title">Xoay ngang điện thoại để chơi</h2>
-			<p class="rotate-desc">Badminton Pro được tối ưu cho màn hình ngang giúp bạn nhìn trọn sân cầu và thao tác 2 ngón cái dễ dàng nhất.</p>
-			<button id="rotate-skip-btn" class="rotate-skip" type="button">Vẫn tiếp tục màn hình dọc</button>
+			<div class="dialog-card">
+				<img class="dialog-mascot" src="/portal-assets/mascot_wave.png" alt="" width="84" height="84">
+				<svg class="phone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+					<rect x="6" y="2.5" width="12" height="19" rx="2.5"></rect>
+					<line x1="10.5" y1="18.5" x2="13.5" y2="18.5"></line>
+				</svg>
+				<h2 class="rotate-title">Xoay ngang điện thoại nhé!</h2>
+				<p class="rotate-desc">Badminton Pro được tối ưu cho màn hình ngang giúp bạn nhìn trọn sân cầu và điều khiển 2 ngón cái dễ dàng nhất.</p>
+				<button id="rotate-skip-btn" class="rotate-skip" type="button">Vẫn tiếp tục màn hình dọc</button>
+			</div>
 		</div>
 
 		<div id="fs-pill">
@@ -381,9 +536,12 @@ html, body {
 		</div>
 
 		<div id="webgl-lost-overlay" role="alertdialog" aria-modal="true">
-			<h2 class="rotate-title">Đồ họa 3D tạm bị gián đoạn</h2>
-			<p class="rotate-desc">Trình duyệt vừa giải phóng bộ nhớ đồ họa WebGL khi chuyển tab hoặc khóa màn hình. Chạm nút bên dưới để khôi phục trận đấu ngay.</p>
-			<button id="webgl-reload-btn" class="webgl-reload-btn" type="button">↻ Khôi phục ngay</button>
+			<div class="dialog-card">
+				<img class="dialog-mascot" src="/portal-assets/mascot_sleep.png" alt="" width="84" height="84">
+				<h2 class="rotate-title">Sân 3D tạm ngủ gật xíu</h2>
+				<p class="rotate-desc">Trình duyệt vừa giải phóng bộ nhớ đồ họa WebGL khi chuyển tab hoặc khóa màn hình. Chạm nút bên dưới để khôi phục trận đấu ngay nhé!</p>
+				<button id="webgl-reload-btn" class="webgl-reload-btn" type="button">↻ Khôi phục sân đấu</button>
+			</div>
 		</div>
 
 		<script src="$GODOT_URL"></script>
@@ -755,14 +913,14 @@ html, body {
 					var pct = Math.min(100, Math.round((current / total) * 100));
 					var curMb = (current / (1024 * 1024)).toFixed(1);
 					var totMb = (total / (1024 * 1024)).toFixed(1);
-					if (progressFill) progressFill.style.width = Math.max(6, pct) + '%';
+					if (progressFill) progressFill.style.width = Math.max(8, pct) + '%';
 					if (progressMeta) progressMeta.textContent = pct + '%  •  ' + curMb + ' / ' + totMb + ' MB';
 					if (statusProgress) {
 						statusProgress.value = current;
 						statusProgress.max = total;
 					}
 				} else {
-					if (progressMeta) progressMeta.textContent = 'Đang giải nén tài nguyên...';
+					if (progressMeta) progressMeta.textContent = 'Đang giải nén tài nguyên chibi...';
 				}
 			},
 		}).then(() => {

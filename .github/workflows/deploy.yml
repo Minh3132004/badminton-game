@@ -139,7 +139,7 @@ jobs:
           progressive_web_app/offline_page=""
           progressive_web_app/display=1
           progressive_web_app/orientation=1
-          progressive_web_app/background_color=Color(0.0235, 0.051, 0.102, 1)
+          progressive_web_app/background_color=Color(0.847, 0.953, 1.0, 1)
 
           [preset.2]
 
