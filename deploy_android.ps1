@@ -32,6 +32,11 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $apkPath)) {
     exit 1
 }
 
+# Sync APK into releases/ so the Web Download Portal (/download) serves the latest Android APK immediately!
+$releasesDir = Join-Path $PSScriptRoot "releases"
+New-Item -ItemType Directory -Force -Path $releasesDir | Out-Null
+Copy-Item -Path $apkPath -Destination (Join-Path $releasesDir "BadmintonPro-Android.apk") -Force
+
 # 4. Install onto connected Android device via ADB
 Write-Host "[2/3] Dang cai APK len dien thoai qua ADB..." -ForegroundColor Cyan
 $devices = adb devices | Select-String "\tdevice$"

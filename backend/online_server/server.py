@@ -2343,6 +2343,7 @@ def health() -> dict[str, Any]:
         "queue_ranked_2v2": len(hub.queues["ranked:2v2"]),
         "web_client_ready": (WEB_DIST_DIR / "index.html").exists(),
         "windows_exe_ready": (RELEASES_DIR / "BadmintonPro.exe").exists(),
+        "android_apk_ready": _resolve_release_file("BadmintonPro-Android.apk") is not None,
         "auth_enabled": True,
     }
 
@@ -2432,11 +2433,22 @@ def portal_asset(filename: str):
     return FileResponse(path=str(target), media_type=media_type, headers={"Cache-Control": "public, max-age=86400"})
 
 
+def _resolve_release_file(filename: str) -> Optional[Path]:
+    p = RELEASES_DIR / filename
+    if p.is_file():
+        return p
+    if filename == "BadmintonPro-Android.apk":
+        alt = _REPO_ROOT / "dist" / "android" / "BadmintonMobile.apk"
+        if alt.is_file():
+            return alt
+    return None
+
+
 @app.get("/download", response_class=HTMLResponse)
 def download_portal() -> HTMLResponse:
     def _mb(name: str, fallback: str) -> str:
-        p = RELEASES_DIR / name
-        return f"{p.stat().st_size / 1048576:.1f}&nbsp;MB" if p.exists() else fallback
+        p = _resolve_release_file(name)
+        return f"{p.stat().st_size / 1048576:.1f}&nbsp;MB" if p is not None else fallback
 
     ver_tag = ""
     vf = RELEASES_DIR / "version.json"
@@ -2447,9 +2459,9 @@ def download_portal() -> HTMLResponse:
             ver_tag = ""
     vq = f"?v={ver_tag}" if ver_tag else ""
 
-    has_exe = (RELEASES_DIR / "BadmintonPro.exe").exists()
-    has_zip = (RELEASES_DIR / "BadmintonPro-Windows-PC.zip").exists() or bool(RELEASES_BASE_URL)
-    has_apk = (RELEASES_DIR / "BadmintonPro-Android.apk").exists() or bool(RELEASES_BASE_URL)
+    has_exe = _resolve_release_file("BadmintonPro.exe") is not None
+    has_zip = _resolve_release_file("BadmintonPro-Windows-PC.zip") is not None or bool(RELEASES_BASE_URL)
+    has_apk = _resolve_release_file("BadmintonPro-Android.apk") is not None or bool(RELEASES_BASE_URL)
     has_hero = (PORTAL_STATIC_DIR / "court_hero.jpg").exists()
 
     exe_sz = _mb("BadmintonPro.exe", "108&nbsp;MB")
@@ -2473,18 +2485,33 @@ def download_portal() -> HTMLResponse:
             f'<span class="btn-text"><span class="btn-title">{win_label}</span>'
             f'<span class="btn-meta">{win_sub}</span></span></a>'
         )
-        web_btn_class = "btn-secondary"
         foot_win_link = f'<a href="{win_href}">Tải Windows</a>'
     else:
         win_cta = ""
-        web_btn_class = "btn-primary"
         foot_win_link = ""
+
+    if has_apk:
+        apk_href = f"/download/BadmintonPro-Android.apk{vq}"
+        apk_btn_class = "btn-secondary btn-android" if win_href else "btn-primary btn-android"
+        android_cta = (
+            f'<a class="btn {apk_btn_class}" id="cta-android" href="{apk_href}" download="BadmintonPro-Android.apk">'
+            '<span class="btn-icon" aria-hidden="true">'
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">'
+            '<path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85a.637.637 0 0 0-.83.22l-1.88 3.24a11.46 11.46 0 0 0-8.94 0L5.65 5.67a.643.643 0 0 0-.87-.2c-.28.18-.37.54-.22.83L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/>'
+            '</svg></span>'
+            f'<span class="btn-text"><span class="btn-title">Tải cho Android</span>'
+            f'<span class="btn-meta">File cài .APK · {apk_sz}</span></span></a>'
+        )
+        foot_android_link = f'<a href="{apk_href}" download="BadmintonPro-Android.apk">Tải Android (.APK)</a>'
+    else:
+        android_cta = ""
+        foot_android_link = ""
+
+    web_btn_class = "btn-secondary" if (win_href or has_apk) else "btn-primary"
 
     alt_links: list[str] = []
     if has_exe and has_zip:
         alt_links.append(f'<a class="text-link" href="/download/BadmintonPro-Windows-PC.zip{vq}">Tải bản nén .ZIP ({zip_sz})</a>')
-    if has_apk:
-        alt_links.append(f'<a class="text-link" href="/download/BadmintonPro-Android.apk">Tải Android .APK ({apk_sz})</a>')
     alt_row = f'<div class="alt-links reveal d4">{"<span class=dot-sep aria-hidden=true>·</span>".join(alt_links)}</div>' if alt_links else ""
     hero_media = (
         f'<img src="/portal-assets/court_hero.jpg{vq}" alt="Trận đấu cầu lông 3D Badminton Pro" width="1280" height="720" loading="eager" decoding="async" />'
@@ -2499,8 +2526,10 @@ def download_portal() -> HTMLResponse:
     replacements = {
         "__VER_Q__": vq,
         "__WIN_CTA__": win_cta,
+        "__ANDROID_CTA__": android_cta,
         "__WEB_BTN_CLASS__": web_btn_class,
         "__FOOT_WIN_LINK__": foot_win_link,
+        "__FOOT_ANDROID_LINK__": foot_android_link,
         "__ALT_ROW__": alt_row,
         "__HERO_MEDIA__": hero_media,
     }
@@ -2513,8 +2542,8 @@ def download_portal() -> HTMLResponse:
 def download_release_file(filename: str):
     if filename not in ALLOWED_DOWNLOADS:
         raise HTTPException(status_code=404, detail="File not found")
-    target = RELEASES_DIR / filename
-    if target.exists():
+    target = _resolve_release_file(filename)
+    if target is not None:
         if filename.endswith(".exe"):
             media = "application/octet-stream"
         elif filename.endswith(".apk"):
@@ -3516,13 +3545,13 @@ class PrecompressedStaticFiles(StaticFiles):
     }
 
     _SPLASH_DL_PILL = (
-        '\n\t\t\t<a id="bp-dl-pill" href="/download" title="Tải Badminton Pro (.exe / .zip) cho Windows PC" '
+        '\n\t\t\t<a id="bp-dl-pill" href="/download" title="Tải Badminton Pro cho Android (.apk) & Windows PC (.exe)" '
         'style="position:fixed;right:20px;top:18px;z-index:20;'
         'display:inline-flex;align-items:center;gap:7px;padding:10px 18px;border-radius:999px;'
         'background:linear-gradient(135deg,#ffd65c,#f5b942);color:#141824;'
         'font:800 13px/1 system-ui,-apple-system,Segoe UI,sans-serif;text-decoration:none;'
         'box-shadow:0 8px 24px rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.45)">'
-        '&#8595; Tải App PC (.exe)</a>'
+        '&#8595; Tải App (PC / Android)</a>'
     )
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:

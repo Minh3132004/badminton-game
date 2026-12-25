@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="theme-color" content="#060d1a" />
-  <meta name="description" content="Badminton Pro — Game cầu lông 3D phong cách anime chibi. Chơi ngay trên trình duyệt hoặc tải bản Windows PC." />
+  <meta name="description" content="Badminton Pro — Game cầu lông 3D phong cách anime chibi. Chơi ngay trên trình duyệt, tải bản Windows PC hoặc Android APK." />
   <meta property="og:title" content="Badminton Pro — Cầu lông 3D Online" />
-  <meta property="og:description" content="Đấu đơn 1v1, đánh đôi 2v2 và so tài Online cùng bạn bè trên PC và trình duyệt." />
+  <meta property="og:description" content="Đấu đơn 1v1, đánh đôi 2v2 và so tài Online cùng bạn bè trên Android, PC và trình duyệt." />
   <meta property="og:image" content="/portal-assets/court_hero.jpg__VER_Q__" />
   <link rel="icon" type="image/png" href="/portal-assets/logo.png__VER_Q__" />
   <link rel="apple-touch-icon" href="/portal-assets/logo.png__VER_Q__" />
@@ -203,7 +203,7 @@
       grid-template-columns: repeat(auto-fit, minmax(212px, 1fr));
       gap: 12px;
       width: 100%;
-      max-width: 500px;
+      max-width: 540px;
       margin-top: 6px;
     }
 
@@ -294,6 +294,16 @@
       border-color: rgba(36, 240, 168, 0.58);
       background: rgba(18, 34, 60, 0.88);
       box-shadow: 0 18px 36px -14px rgba(34, 211, 238, 0.30);
+    }
+    .btn-android .btn-icon {
+      background: rgba(36, 240, 168, 0.14);
+      color: var(--mint);
+      border: 1px solid rgba(36, 240, 168, 0.28);
+    }
+    .btn-primary.btn-android .btn-icon {
+      background: rgba(4, 25, 19, 0.12);
+      color: #041913;
+      border: none;
     }
 
     .alt-links {
@@ -452,11 +462,12 @@
         <h1 class="reveal d2">Vào sân đập cầu,<br /><span class="hl">so tài cùng bạn bè.</span></h1>
 
         <p class="lead reveal d3">
-          Game cầu lông 3D phong cách anime chibi với 10 đấu thủ và hệ thống tuyệt kỹ riêng. Chơi ngay trên trình duyệt hoặc tải bản Windows PC để trải nghiệm mượt mà nhất.
+          Game cầu lông 3D phong cách anime chibi với 10 đấu thủ và hệ thống tuyệt kỹ riêng. Chơi ngay trên trình duyệt, tải bản Android (.APK) hoặc Windows PC để trải nghiệm mượt mà nhất.
         </p>
 
         <div class="cta-group reveal d4" id="cta-group">
           __WIN_CTA__
+          __ANDROID_CTA__
 
           <a class="btn __WEB_BTN_CLASS__" id="cta-web" href="/">
             <span class="btn-icon" aria-hidden="true">
@@ -489,6 +500,7 @@
       <span>Badminton Pro</span>
       <div class="foot-links">
         <a href="/">Chơi trên Web</a>
+        __FOOT_ANDROID_LINK__
         __FOOT_WIN_LINK__
       </div>
     </footer>
@@ -497,14 +509,25 @@
   <script>
     (function () {
       var ua = navigator.userAgent || "";
+      var isAndroid = /Android/i.test(ua);
       var isWin = /Windows/i.test(ua);
       var group = document.getElementById("cta-group");
       var btnWin = document.getElementById("cta-win");
+      var btnAndroid = document.getElementById("cta-android");
       var btnWeb = document.getElementById("cta-web");
-      if (!isWin && group && btnWin && btnWeb && btnWin.getAttribute("href") !== "/") {
-        btnWeb.className = "btn btn-primary";
-        btnWin.className = "btn btn-secondary";
-        group.insertBefore(btnWeb, btnWin);
+
+      if (group) {
+        if (isAndroid && btnAndroid) {
+          btnAndroid.className = "btn btn-primary btn-android";
+          if (btnWin) btnWin.className = "btn btn-secondary";
+          if (btnWeb) btnWeb.className = "btn btn-secondary";
+          group.insertBefore(btnAndroid, group.firstChild);
+        } else if (!isWin && btnWeb) {
+          btnWeb.className = "btn btn-primary";
+          if (btnWin) btnWin.className = "btn btn-secondary";
+          if (btnAndroid) btnAndroid.className = "btn btn-secondary btn-android";
+          group.insertBefore(btnWeb, group.firstChild);
+        }
       }
 
       var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
