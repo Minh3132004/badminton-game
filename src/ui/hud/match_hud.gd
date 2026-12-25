@@ -326,6 +326,11 @@ func _process(_delta: float) -> void:
 		_skill_bar_panel.modulate = Color.WHITE
 
 
+func _on_pause_layout_editor_closed() -> void:
+	if _pause_overlay != null:
+		_pause_overlay.visible = true
+
+
 func is_settings_open() -> bool:
 	return _settings_modal != null and _settings_modal.visible
 
@@ -1256,6 +1261,18 @@ func _apply_mobile_safe_area() -> void:
 	refresh_mobile_controls_config()
 
 
+func _place_pad_top_left_center(pad: TouchActionPad, center_px: Vector2, dia: float) -> void:
+	if pad == null:
+		return
+	var r := dia * 0.5
+	pad.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	pad.offset_left = center_px.x - r
+	pad.offset_right = center_px.x + r
+	pad.offset_top = center_px.y - r
+	pad.offset_bottom = center_px.y + r
+	pad.queue_redraw()
+
+
 func refresh_mobile_controls_config() -> void:
 	if not PlatformProfile.is_mobile() or _touch_container == null:
 		return
@@ -1270,6 +1287,76 @@ func refresh_mobile_controls_config() -> void:
 	var vp := get_viewport()
 	var vp_sz := vp.get_visible_rect().size if vp != null else Vector2(1280.0, 720.0)
 
+	# Check if the user has saved a custom PUBG-style mobile button layout for the active slot!
+	var active_layout: Dictionary = {}
+	if us != null and us.has_method("get_active_mobile_layout"):
+		active_layout = us.call("get_active_mobile_layout")
+	if bool(active_layout.get("custom", false)):
+		var ctrls: Dictionary = active_layout.get("controls", {})
+		var safe_rect := Rect2(sl, st, maxf(100.0, vp_sz.x - sl - sr), maxf(100.0, vp_sz.y - st - sb))
+
+		# 1. Custom Joystick (Floating or Fixed)
+		var j_cfg: Dictionary = ctrls.get("joystick", {}) if ctrls.get("joystick", {}) is Dictionary else {}
+		var j_sc := clampf(float(j_cfg.get("scale", 1.0)), 0.60, 1.60) * sc
+		var j_op := clampf(float(j_cfg.get("opacity", op)), 0.25, 1.0)
+		var j_floating := str(j_cfg.get("mode", "floating")) != "fixed"
+		var j_cx := safe_rect.position.x + clampf(float(j_cfg.get("nx", 0.13)), 0.04, 0.96) * safe_rect.size.x
+		var j_cy := safe_rect.position.y + clampf(float(j_cfg.get("ny", 0.78)), 0.08, 0.94) * safe_rect.size.y
+		if move_stick != null:
+			if j_floating:
+				var stick_left := sl + 10.0
+				var stick_right := clampf(maxf(vp_sz.x * 0.44, j_cx + TouchJoystick.BASE_RADIUS * j_sc + 40.0), 340.0 + sl, vp_sz.x - sr - 10.0)
+				var stick_top := 82.0 + st
+				var stick_bottom := vp_sz.y - sb - 10.0
+				move_stick.set_anchors_preset(Control.PRESET_TOP_LEFT)
+				move_stick.offset_left = stick_left
+				move_stick.offset_right = stick_right
+				move_stick.offset_top = stick_top
+				move_stick.offset_bottom = stick_bottom
+				var rest_local := Vector2(j_cx - stick_left, j_cy - stick_bottom)
+				move_stick.configure_style(true, j_sc, j_op, rest_local)
+			else:
+				var box_half := TouchJoystick.BASE_RADIUS * j_sc * 1.25
+				move_stick.set_anchors_preset(Control.PRESET_TOP_LEFT)
+				move_stick.offset_left = j_cx - box_half
+				move_stick.offset_right = j_cx + box_half
+				move_stick.offset_top = j_cy - box_half
+				move_stick.offset_bottom = j_cy + box_half
+				move_stick.configure_style(false, j_sc, j_op)
+
+		# 2. Custom Action Pads (per-button position, scale, opacity)
+		for pad: TouchActionPad in [_mobile_clear_pad, _mobile_drop_pad, _mobile_skill_pad]:
+			if pad != null:
+				pad.fire_on_press = true
+		if _mobile_jump_pad != null:
+			_mobile_jump_pad.roll_release = false
+			_mobile_jump_pad.visible = true
+
+		var pad_specs := [
+			["clear", _mobile_clear_pad, 116.0],
+			["drop",  _mobile_drop_pad,  108.0],
+			["dash",  _mobile_dash_pad,   84.0],
+			["jump",  _mobile_jump_pad,   96.0],
+			["skill", _mobile_skill_pad,  96.0],
+		]
+		for spec in pad_specs:
+			var cid: String = spec[0]
+			var pad: TouchActionPad = spec[1]
+			var base_dia: float = spec[2]
+			if pad == null:
+				continue
+			var cfg: Dictionary = ctrls.get(cid, {}) if ctrls.get(cid, {}) is Dictionary else {}
+			var dia := base_dia * clampf(float(cfg.get("scale", 1.0)), 0.60, 1.60) * sc
+			pad.control_opacity = clampf(float(cfg.get("opacity", op)), 0.25, 1.0)
+			var cx := safe_rect.position.x + clampf(float(cfg.get("nx", 0.5)), 0.04, 0.96) * safe_rect.size.x
+			var cy := safe_rect.position.y + clampf(float(cfg.get("ny", 0.5)), 0.08, 0.94) * safe_rect.size.y
+			_place_pad_top_left_center(pad, Vector2(cx, cy), dia)
+
+		_mobile_skill_was_ready = _skill_pct >= 100.0
+		_refresh_mobile_action_labels()
+		return
+
+	# Default ergonomic layout (when active slot has not been customized)
 	# 1. Floating Bottom-Left Joystick (Dynamic Origin-Follow across lower-left zone) + Left NHẢY cleanly above it!
 	var joy_r := TouchJoystick.BASE_RADIUS * sc
 	var joy_rest_from_bl := Vector2(24.0 + joy_r + 12.0, -(24.0 + joy_r + 8.0))
@@ -1486,6 +1573,17 @@ func _build_pause_modal(root: Control) -> void:
 			camera_cycle_requested.emit()
 		)
 		v.add_child(b_cam)
+
+		var b_layout := UIPalette.make_button("🎛 TÙY CHỈNH NÚT", &"gold", Vector2(0.0, 42.0), 14)
+		b_layout.pressed.connect(func() -> void:
+			if _settings_modal != null and _settings_modal._layout_editor != null:
+				_pause_overlay.visible = false
+				var ed := _settings_modal._layout_editor
+				if not ed.closed.is_connected(_on_pause_layout_editor_closed):
+					ed.closed.connect(_on_pause_layout_editor_closed, CONNECT_ONE_SHOT)
+				ed.open_editor()
+		)
+		v.add_child(b_layout)
 
 		_pause_reset_point_btn = UIPalette.make_button("↻ ĐẶT LẠI PHA CẦU", &"glass", Vector2(0.0, 42.0), 14)
 		_pause_reset_point_btn.pressed.connect(func() -> void:
