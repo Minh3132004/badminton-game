@@ -91,7 +91,7 @@ func open_modal(initial_tab: String = "") -> void:
 		else:
 			var avail_w := vps.x - 48.0
 			var avail_h := vps.y - 48.0
-			_card.custom_minimum_size = Vector2(clampf(avail_w, 580.0, 680.0), clampf(avail_h, 420.0, 548.0))
+			_card.custom_minimum_size = Vector2(clampf(avail_w, 580.0, 680.0), clampf(avail_h, 440.0, 578.0))
 	if initial_tab != "" and _tab_panels.has(initial_tab):
 		_select_tab(initial_tab)
 	if _content_scroll != null:
@@ -140,7 +140,7 @@ func _input(event: InputEvent) -> void:
 func _build_ui() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.05, 0.11, 0.68)
+	dim.color = UIPalette.DIM_PASTEL
 	add_child(dim)
 
 	var center := CenterContainer.new()
@@ -149,8 +149,8 @@ func _build_ui() -> void:
 
 	var is_mob := PlatformProfile.is_mobile()
 	_card = PanelContainer.new()
-	_card.custom_minimum_size = Vector2(680.0, 448.0) if is_mob else Vector2(680.0, 548.0)
-	_card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.24, 0.90, 0.72, 0.55), 22))
+	_card.custom_minimum_size = Vector2(680.0, 448.0) if is_mob else Vector2(680.0, 568.0)
+	_card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 26, 6))
 	center.add_child(_card)
 
 	var pad := MarginContainer.new()
@@ -212,12 +212,7 @@ func _build_ui() -> void:
 	var content_card := PanelContainer.new()
 	content_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var c_st := StyleBoxFlat.new()
-	c_st.bg_color = Color(0.045, 0.075, 0.145, 0.78)
-	c_st.set_corner_radius_all(16)
-	c_st.set_border_width_all(1)
-	c_st.border_color = Color(1.0, 1.0, 1.0, 0.12)
-	content_card.add_theme_stylebox_override("panel", c_st)
+	content_card.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_SKY, Color(0.74, 0.82, 0.92, 1.0), 18))
 	body.add_child(content_card)
 
 	var c_pad := MarginContainer.new()
@@ -279,10 +274,10 @@ func _make_tab_container(parent: Control, tab_id: String, heading: String) -> VB
 	v.add_theme_constant_override("separation", 12)
 	v.visible = false
 	parent.add_child(v)
-	v.add_child(UIPalette.make_label(heading, 15, UIPalette.ACCENT_CYAN, &"extrabold"))
+	v.add_child(UIPalette.make_label(heading, 15, UIPalette.ACCENT_BLUE, &"extrabold"))
 	var sep := ColorRect.new()
-	sep.custom_minimum_size = Vector2(0.0, 1.0)
-	sep.color = Color(1.0, 1.0, 1.0, 0.10)
+	sep.custom_minimum_size = Vector2(0.0, 2.0)
+	sep.color = Color(0.80, 0.86, 0.94, 0.95)
 	v.add_child(sep)
 	_tab_panels[tab_id] = v
 	return v
@@ -615,7 +610,7 @@ func _build_account_tab(parent: Control) -> void:
 	var v := _make_tab_container(parent, "account", "TÀI KHOẢN")
 
 	var info_card := PanelContainer.new()
-	info_card.add_theme_stylebox_override("panel", UIPalette.make_pill_box(Color(0.07, 0.12, 0.22, 0.90), Color(1.0, 1.0, 1.0, 0.14), 14))
+	info_card.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_PEACH, UIPalette.ACCENT_PINK, 16))
 	v.add_child(info_card)
 	var ip := MarginContainer.new()
 	ip.add_theme_constant_override("margin_left", 14)

@@ -26,6 +26,12 @@ var move_stick: TouchJoystick
 var _score_wrap: VBoxContainer
 var _score_home_lbl: Label
 var _score_away_lbl: Label
+var _score_home_av_frame: PanelContainer
+var _score_away_av_frame: PanelContainer
+var _score_home_av: TextureRect
+var _score_away_av: TextureRect
+var _last_score_home: int = 0
+var _last_score_away: int = 0
 var _set_lbl: Label
 var _opp_skill_fill: ColorRect
 var _practice_banner: PanelContainer
@@ -163,6 +169,7 @@ var _pause_online_warn_lbl: Label
 var _pause_reset_point_btn: Button
 var _is_online_match_ui: bool = false
 var _result_overlay: Control
+var _res_mascot: TextureRect
 var _res_title_lbl: Label
 var _res_score_lbl: Label
 var _res_stats_lbl: Label
@@ -493,66 +500,77 @@ func _build_ui() -> void:
 	# 4b. Zone Focus Bullet-Time Edge Glow + Instant Replay Broadcast Banner + Esports VS Intro!
 	_build_broadcast_overlays(root)
 
-	# 5. Top-center BWF Scoreboard + Opponent Skill Meter + Practice Banner
+	# 5. Top-center Cute Chibi Scoreboard (with flanking Hero Mini-Avatars!) + Opponent Skill Meter + Practice Banner
 	var is_mob_top := PlatformProfile.is_mobile()
 	_score_wrap = VBoxContainer.new()
 	_score_wrap.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_score_wrap.offset_left = -104.0 if is_mob_top else -124.0
-	_score_wrap.offset_right = 104.0 if is_mob_top else 124.0
+	_score_wrap.offset_left = -134.0 if is_mob_top else -164.0
+	_score_wrap.offset_right = 134.0 if is_mob_top else 164.0
 	_score_wrap.offset_top = 8.0 if is_mob_top else 12.0
-	_score_wrap.offset_bottom = 76.0 if is_mob_top else 98.0
+	_score_wrap.offset_bottom = 82.0 if is_mob_top else 104.0
 	_score_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-	_score_wrap.add_theme_constant_override("separation", 2 if is_mob_top else 4)
+	_score_wrap.add_theme_constant_override("separation", 3 if is_mob_top else 4)
 	_score_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_score_wrap)
 
 	var score_panel := PanelContainer.new()
-	score_panel.custom_minimum_size = Vector2(188.0, 36.0) if is_mob_top else Vector2(228.0, 46.0)
-	var sb_st := StyleBoxFlat.new()
-	sb_st.bg_color = Color(0.07, 0.10, 0.16, 0.90)
-	sb_st.set_corner_radius_all(18 if is_mob_top else 22)
-	sb_st.set_border_width_all(2)
-	sb_st.border_color = Color(1.0, 1.0, 1.0, 0.18)
-	score_panel.add_theme_stylebox_override("panel", sb_st)
+	score_panel.custom_minimum_size = Vector2(236.0, 42.0) if is_mob_top else Vector2(292.0, 52.0)
+	score_panel.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 22 if is_mob_top else 26, 4))
 	_score_wrap.add_child(score_panel)
+
+	var sb_pad := MarginContainer.new()
+	sb_pad.add_theme_constant_override("margin_left", 8 if is_mob_top else 12)
+	sb_pad.add_theme_constant_override("margin_right", 8 if is_mob_top else 12)
+	sb_pad.add_theme_constant_override("margin_top", 2)
+	sb_pad.add_theme_constant_override("margin_bottom", 2)
+	score_panel.add_child(sb_pad)
 
 	var sr := HBoxContainer.new()
 	sr.alignment = BoxContainer.ALIGNMENT_CENTER
-	sr.add_theme_constant_override("separation", 14 if is_mob_top else 18)
-	score_panel.add_child(sr)
+	sr.add_theme_constant_override("separation", 10 if is_mob_top else 14)
+	sb_pad.add_child(sr)
 
-	_score_home_lbl = UIPalette.make_label("0", 23 if is_mob_top else 28, Color(0.26, 0.92, 0.64), &"extrabold")
-	var dash := UIPalette.make_label("—", 16 if is_mob_top else 20, Color(0.65, 0.72, 0.82), &"extrabold")
-	_score_away_lbl = UIPalette.make_label("0", 23 if is_mob_top else 28, Color(0.98, 0.42, 0.64), &"extrabold")
+	var av_px := 28.0 if is_mob_top else 34.0
+	_score_home_av_frame = UIPalette.make_sticker_avatar(null, av_px, UIPalette.ACCENT_MINT, 10)
+	_score_home_av = _score_home_av_frame.get_node("AvatarTex") as TextureRect
+	_score_home_av_frame.visible = false
+	sr.add_child(_score_home_av_frame)
+
+	_score_home_lbl = UIPalette.make_label("0", 24 if is_mob_top else 29, UIPalette.ACCENT_MINT, &"extrabold")
+	var dash := UIPalette.make_label("—", 16 if is_mob_top else 20, UIPalette.TEXT_MUTED, &"extrabold")
+	_score_away_lbl = UIPalette.make_label("0", 24 if is_mob_top else 29, UIPalette.ACCENT_CORAL, &"extrabold")
 	sr.add_child(_score_home_lbl)
 	sr.add_child(dash)
 	sr.add_child(_score_away_lbl)
 
+	_score_away_av_frame = UIPalette.make_sticker_avatar(null, av_px, UIPalette.ACCENT_CORAL, 10)
+	_score_away_av = _score_away_av_frame.get_node("AvatarTex") as TextureRect
+	_score_away_av_frame.visible = false
+	sr.add_child(_score_away_av_frame)
+
 	var sub_pill := PanelContainer.new()
 	sub_pill.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var sub_st := StyleBoxFlat.new()
-	sub_st.bg_color = Color(0.08, 0.10, 0.15, 0.84)
-	sub_st.set_corner_radius_all(10)
-	sub_st.content_margin_left = 8 if is_mob_top else 10
-	sub_st.content_margin_right = 8 if is_mob_top else 10
-	sub_st.content_margin_top = 1 if is_mob_top else 2
-	sub_st.content_margin_bottom = 1 if is_mob_top else 2
+	var sub_st := UIPalette.make_soft_subcard(UIPalette.BG_SOFT_SKY, UIPalette.INK_OUTLINE, 999)
+	sub_st.content_margin_left = 10 if is_mob_top else 12
+	sub_st.content_margin_right = 10 if is_mob_top else 12
+	sub_st.content_margin_top = 1
+	sub_st.content_margin_bottom = 1
 	sub_pill.add_theme_stylebox_override("panel", sub_st)
 	_score_wrap.add_child(sub_pill)
 
-	_set_lbl = UIPalette.make_label("SET 1  •  0 - 0  •  ĐƠN", 9 if is_mob_top else 10, Color(0.84, 0.90, 0.96), &"extrabold")
+	_set_lbl = UIPalette.make_label("SET 1  •  0 - 0  •  ĐƠN", 10 if is_mob_top else 11, UIPalette.INK_OUTLINE, &"extrabold")
 	sub_pill.add_child(_set_lbl)
 
 	var opp_bg := ColorRect.new()
-	opp_bg.custom_minimum_size = Vector2(104.0 if is_mob_top else 120.0, 3.0 if is_mob_top else 4.0)
+	opp_bg.custom_minimum_size = Vector2(114.0 if is_mob_top else 132.0, 5.0 if is_mob_top else 6.0)
 	opp_bg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	opp_bg.color = Color(0.10, 0.14, 0.22, 0.75)
+	opp_bg.color = Color(0.92, 0.90, 0.96, 0.92)
 	_score_wrap.add_child(opp_bg)
 	_opp_skill_fill = ColorRect.new()
 	_opp_skill_fill.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	_opp_skill_fill.anchor_right = 0.0
 	_opp_skill_fill.offset_right = 0.0
-	_opp_skill_fill.color = Color(0.98, 0.36, 0.56, 0.95)
+	_opp_skill_fill.color = UIPalette.ACCENT_CORAL
 	opp_bg.add_child(_opp_skill_fill)
 
 	# Practice mode quick-tip banner + clickable Drill selector (top-center)
@@ -648,7 +666,7 @@ func _build_ui() -> void:
 	_emote_bubble_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_emote_bubble_icon.visible = false
 	er.add_child(_emote_bubble_icon)
-	_emote_bubble_lbl = UIPalette.make_label("Yuna: ĐỈNH CAO!", 14, Color(1.0, 0.94, 0.60), &"extrabold")
+	_emote_bubble_lbl = UIPalette.make_label("Yuna: ĐỈNH CAO!", 14, UIPalette.INK_OUTLINE, &"extrabold")
 	er.add_child(_emote_bubble_lbl)
 
 	# Top-left Pause / Menu button
@@ -789,10 +807,10 @@ func _build_ui() -> void:
 	_rally_pill.offset_top = 66.0 if is_mob else 62.0
 	_rally_pill.offset_bottom = 98.0 if is_mob else 94.0
 	_rally_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rally_pill.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 0.72, 0.18, 0.70), 12))
+	_rally_pill.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_SOFT_LEMON, UIPalette.ACCENT_AMBER, 16, 4))
 	_rally_pill.visible = false
 	root.add_child(_rally_pill)
-	_rally_lbl = UIPalette.make_label("5 HITS 🔥", 13, Color(1.0, 0.88, 0.30), &"extrabold")
+	_rally_lbl = UIPalette.make_label("5 HITS 🔥", 14, UIPalette.ACCENT_GOLD, &"extrabold")
 	_rally_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_rally_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_rally_pill.add_child(_rally_lbl)
@@ -914,15 +932,15 @@ func _build_cutin_banner(root: Control) -> void:
 	_cutin_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cutin_panel.visible = false
 	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.04, 0.07, 0.14, 0.94)
-	st.set_corner_radius_all(18)
-	st.border_width_left = 7
-	st.border_width_bottom = 4
-	st.border_width_top = 2
-	st.border_width_right = 2
-	st.border_color = Color(1.0, 0.62, 0.16, 1.0)
-	st.shadow_color = Color(0.0, 0.0, 0.0, 0.65)
-	st.shadow_size = 28
+	st.bg_color = UIPalette.BG_CREAM
+	st.set_corner_radius_all(22)
+	st.border_width_left = 8
+	st.border_width_bottom = 6
+	st.border_width_top = 3
+	st.border_width_right = 3
+	st.border_color = UIPalette.INK_OUTLINE
+	st.shadow_color = Color(0.18, 0.14, 0.27, 0.36)
+	st.shadow_size = 20
 	_cutin_panel.add_theme_stylebox_override("panel", st)
 	root.add_child(_cutin_panel)
 
@@ -937,23 +955,19 @@ func _build_cutin_banner(root: Control) -> void:
 	row.add_theme_constant_override("separation", 16)
 	pad.add_child(row)
 
-	_cutin_portrait = TextureRect.new()
-	_cutin_portrait.custom_minimum_size = Vector2(114.0, 130.0)
-	_cutin_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_cutin_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	row.add_child(_cutin_portrait)
+	var ci_av := UIPalette.make_sticker_avatar(null, 114.0, UIPalette.ACCENT_AMBER, 18)
+	_cutin_portrait = ci_av.get_node("AvatarTex") as TextureRect
+	row.add_child(ci_av)
 
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 4)
+	col.add_theme_constant_override("separation", 3)
 	row.add_child(col)
 
-	_cutin_hero_lbl = UIPalette.make_label("SUNNY YUNA • TUYỆT KỸ", 12, UIPalette.ACCENT_AMBER, &"extrabold")
-	_cutin_title_lbl = UIPalette.make_label("SOLAR METEOR", 30, UIPalette.TEXT_PRIMARY, &"extrabold")
-	_cutin_title_lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.06, 0.12, 0.96))
-	_cutin_title_lbl.add_theme_constant_override("outline_size", 7)
-	_cutin_sub_lbl = UIPalette.make_label("Thiên Thạch Thái Dương", 14, Color(0.92, 0.96, 1.0, 0.92), &"bold")
+	_cutin_hero_lbl = UIPalette.make_label("SUNNY YUNA • TUYỆT KỸ", 12, UIPalette.ACCENT_GOLD, &"extrabold")
+	_cutin_title_lbl = UIPalette.make_outlined_label("SOLAR METEOR", 28, UIPalette.TEXT_LIGHT, UIPalette.INK_OUTLINE, 6)
+	_cutin_sub_lbl = UIPalette.make_label("Thiên Thạch Thái Dương", 14, UIPalette.TEXT_PRIMARY, &"extrabold")
 	col.add_child(_cutin_hero_lbl)
 	col.add_child(_cutin_title_lbl)
 	col.add_child(_cutin_sub_lbl)
@@ -1004,8 +1018,8 @@ func _build_skill_gauge(root: Control) -> void:
 	head.add_child(_skill_prompt_lbl)
 
 	var track := ColorRect.new()
-	track.custom_minimum_size = Vector2(0.0, 10.0)
-	track.color = Color(0.05, 0.08, 0.14, 0.85)
+	track.custom_minimum_size = Vector2(0.0, 11.0)
+	track.color = Color(0.88, 0.91, 0.97, 0.96)
 	v.add_child(track)
 
 	_skill_bar_fill = ColorRect.new()
@@ -1024,10 +1038,10 @@ func _build_skill_gauge(root: Control) -> void:
 	dash_row.add_child(_dash_lbl)
 
 	var d_track := ColorRect.new()
-	d_track.custom_minimum_size = Vector2(0.0, 7.0)
+	d_track.custom_minimum_size = Vector2(0.0, 8.0)
 	d_track.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d_track.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	d_track.color = Color(0.05, 0.08, 0.14, 0.85)
+	d_track.color = Color(0.88, 0.91, 0.97, 0.96)
 	dash_row.add_child(d_track)
 
 	_dash_fill = ColorRect.new()
@@ -1051,17 +1065,15 @@ func _build_pc_controls_hint(root: Control) -> void:
 	_pc_hint_pill.offset_top = -44.0
 	_pc_hint_pill.offset_bottom = -14.0
 	_pc_hint_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.06, 0.09, 0.16, 0.66)
-	st.set_corner_radius_all(12)
+	var st := UIPalette.make_chibi_card(Color(1.0, 0.99, 0.96, 0.88), UIPalette.INK_OUTLINE, 14, 3)
 	st.content_margin_left = 12
 	st.content_margin_right = 12
-	st.content_margin_top = 4
-	st.content_margin_bottom = 4
+	st.content_margin_top = 3
+	st.content_margin_bottom = 3
 	_pc_hint_pill.add_theme_stylebox_override("panel", st)
 	root.add_child(_pc_hint_pill)
 
-	_pc_hint_lbl = UIPalette.make_label("", 10, Color(0.84, 0.90, 0.96, 0.72), &"medium")
+	_pc_hint_lbl = UIPalette.make_label("", 11, UIPalette.TEXT_MUTED, &"bold")
 	_pc_hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_pc_hint_pill.add_child(_pc_hint_lbl)
 	refresh_pc_controls_hint()
@@ -1123,9 +1135,9 @@ func refresh_pc_controls_hint() -> void:
 		return
 	if _serve_hint_active:
 		_pc_hint_lbl.text = "GIAO CẦU: Chuột trái (Cao) · Chuột phải (Ngắn) · SPACE (Vẩy nhanh)"
-		_pc_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.45, 0.96))
+		_pc_hint_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD)
 		return
-	_pc_hint_lbl.add_theme_color_override("font_color", Color(0.84, 0.90, 0.96, 0.72))
+	_pc_hint_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
 	var us := get_node_or_null("/root/UserSettings")
 	var dkl: String = str(us.call("get_dash_key_label")) if (us != null and us.has_method("get_dash_key_label")) else "SHIFT"
 	_pc_hint_lbl.text = "WASD Chạy · %s Lướt · SPACE Nhảy · Chuột Đánh · Q Tuyệt Kỹ · F Tập Trung · H Mẹo" % dkl
@@ -1523,7 +1535,7 @@ func _build_pause_modal(root: Control) -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.03, 0.06, 0.12, 0.62)
+	dim.color = UIPalette.DIM_PASTEL
 	_pause_overlay.add_child(dim)
 
 	var center := CenterContainer.new()
@@ -1531,20 +1543,24 @@ func _build_pause_modal(root: Control) -> void:
 	_pause_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(360.0, 0.0)
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.24, 0.90, 0.72, 0.55), 22))
+	card.custom_minimum_size = Vector2(376.0, 0.0)
+	card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 26, 6))
 	center.add_child(card)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 24)
 	pad.add_theme_constant_override("margin_right", 24)
-	pad.add_theme_constant_override("margin_top", 22)
-	pad.add_theme_constant_override("margin_bottom", 22)
+	pad.add_theme_constant_override("margin_top", 18)
+	pad.add_theme_constant_override("margin_bottom", 20)
 	card.add_child(pad)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 10)
 	pad.add_child(v)
+
+	var p_mwrap := CenterContainer.new()
+	p_mwrap.add_child(UIPalette.make_mascot_rect(&"sleep", 74.0))
+	v.add_child(p_mwrap)
 
 	_pause_title_lbl = UIPalette.make_label("TẠM DỪNG", 24, UIPalette.TEXT_PRIMARY, &"extrabold")
 	_pause_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1623,7 +1639,7 @@ func _build_result_modal(root: Control) -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.05, 0.10, 0.56)
+	dim.color = UIPalette.DIM_PASTEL
 	_result_overlay.add_child(dim)
 
 	var center := CenterContainer.new()
@@ -1631,22 +1647,27 @@ func _build_result_modal(root: Control) -> void:
 	_result_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(440.0, 0.0)
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 0.80, 0.24, 0.72), 24))
+	card.custom_minimum_size = Vector2(460.0, 0.0)
+	card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 28, 6))
 	center.add_child(card)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 28)
 	pad.add_theme_constant_override("margin_right", 28)
-	pad.add_theme_constant_override("margin_top", 24)
-	pad.add_theme_constant_override("margin_bottom", 24)
+	pad.add_theme_constant_override("margin_top", 18)
+	pad.add_theme_constant_override("margin_bottom", 22)
 	card.add_child(pad)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 10)
 	pad.add_child(v)
 
-	_res_title_lbl = UIPalette.make_label("CHIẾN THẮNG!", 34, UIPalette.ACCENT_MINT, &"extrabold")
+	var res_mwrap := CenterContainer.new()
+	_res_mascot = UIPalette.make_mascot_rect(&"win", 92.0)
+	res_mwrap.add_child(_res_mascot)
+	v.add_child(res_mwrap)
+
+	_res_title_lbl = UIPalette.make_label("CHIẾN THẮNG!", 32, UIPalette.ACCENT_MINT, &"extrabold")
 	_res_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_res_title_lbl)
 
@@ -1654,11 +1675,20 @@ func _build_result_modal(root: Control) -> void:
 	_res_score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_res_score_lbl)
 
-	_res_stats_lbl = UIPalette.make_label("", 13, Color(0.86, 0.92, 0.98), &"bold")
+	var stat_box := PanelContainer.new()
+	stat_box.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_SKY, Color(0.76, 0.84, 0.94, 1.0), 16))
+	v.add_child(stat_box)
+	var st_pad := MarginContainer.new()
+	st_pad.add_theme_constant_override("margin_left", 14)
+	st_pad.add_theme_constant_override("margin_right", 14)
+	st_pad.add_theme_constant_override("margin_top", 8)
+	st_pad.add_theme_constant_override("margin_bottom", 8)
+	stat_box.add_child(st_pad)
+	_res_stats_lbl = UIPalette.make_label("", 13, UIPalette.TEXT_PRIMARY, &"bold")
 	_res_stats_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_res_stats_lbl)
+	st_pad.add_child(_res_stats_lbl)
 
-	_res_reward_lbl = UIPalette.make_label("+75 XU  •  +95 XP", 16, UIPalette.ACCENT_AMBER, &"extrabold")
+	_res_reward_lbl = UIPalette.make_label("+75 XU  •  +95 XP", 17, UIPalette.ACCENT_GOLD, &"extrabold")
 	_res_reward_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_res_reward_lbl)
 
@@ -1702,6 +1732,8 @@ func show_match_result(summary: Dictionary) -> void:
 	var is_tour := bool(summary.get("is_tournament", false))
 	var is_onl := bool(summary.get("is_online", false))
 	var is_spec := bool(summary.get("is_spectator", false))
+	if _res_mascot != null:
+		_res_mascot.texture = UIPalette.get_mascot_tex(&"win" if (won or is_champ or is_spec) else &"lose")
 	if is_spec:
 		var w_name := str(summary.get("winner_name", "ĐỘI THẮNG")).to_upper()
 		_res_title_lbl.text = "🏆 %s THẮNG!" % w_name
@@ -1807,6 +1839,11 @@ func configure_hero_skill(skill_cfg: Dictionary) -> void:
 		_skill_name_lbl.text = str(skill_cfg.get("title", "SOLAR METEOR")) if itex != null else str(skill_cfg.get("badge", "⚡ SOLAR METEOR"))
 	if _skill_bar_panel != null:
 		_skill_bar_panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(_skill_primary.r, _skill_primary.g, _skill_primary.b, 0.72), 14))
+	if _score_home_av != null and _score_home_av_frame != null:
+		var htex := _load_hud_tex(str(skill_cfg.get("portrait", "")))
+		if htex != null:
+			_score_home_av.texture = htex
+			_score_home_av_frame.visible = true
 	if _mobile_skill_pad != null:
 		_mobile_skill_pad.accent_color = _skill_primary
 		_mobile_skill_pad.queue_redraw()
@@ -1821,7 +1858,7 @@ func update_skill_gauges(my_pct: float, opp_pct: float) -> void:
 	if _skill_prompt_lbl != null:
 		if _skill_pct >= 100.0:
 			_skill_prompt_lbl.text = "SẴN SÀNG! [Q]" if PlatformProfile.is_pc() else "SẴN SÀNG!"
-			_skill_prompt_lbl.add_theme_color_override("font_color", _skill_accent)
+			_skill_prompt_lbl.add_theme_color_override("font_color", UIPalette.readable_accent_on_cream(_skill_primary))
 		else:
 			_skill_prompt_lbl.text = "%d%%" % int(_skill_pct)
 			_skill_prompt_lbl.add_theme_color_override("font_color", UIPalette.TEXT_MUTED)
@@ -1891,13 +1928,15 @@ func show_skill_cutin(skill_cfg: Dictionary, is_human_team: bool) -> void:
 	if _cutin_panel != null:
 		var st := _cutin_panel.get_theme_stylebox("panel") as StyleBoxFlat
 		if st != null:
-			st.border_color = acc
+			st.border_color = UIPalette.INK_OUTLINE
+			st.bg_color = UIPalette.BG_CREAM.lerp(Color(prim.r, prim.g, prim.b, 0.98), 0.16)
 	if _cutin_hero_lbl != null:
 		var side_txt := "TUYỆT KỸ" if is_human_team else "ĐỐI THỦ RA ĐÒN"
 		_cutin_hero_lbl.text = "%s  •  %s" % [str(skill_cfg.get("hero_name", "HERO")).to_upper(), side_txt]
-		_cutin_hero_lbl.add_theme_color_override("font_color", acc)
+		_cutin_hero_lbl.add_theme_color_override("font_color", UIPalette.readable_accent_on_cream(prim))
 	if _cutin_title_lbl != null:
 		_cutin_title_lbl.text = str(skill_cfg.get("title", "SOLAR METEOR"))
+		_cutin_title_lbl.add_theme_color_override("font_color", acc.lightened(0.12))
 	if _cutin_sub_lbl != null:
 		var arch := str(skill_cfg.get("archetype_tag", ""))
 		var sub := str(skill_cfg.get("subtitle", ""))
@@ -2018,11 +2057,30 @@ func show_emote_bubble(sender_name: String, text: String, is_my_team: bool, icon
 	_emote_timer = 2.6
 
 
+func _pop_score_avatar(frame: PanelContainer) -> void:
+	if frame == null or not frame.visible or DisplayServer.get_name() == "headless" or not frame.is_inside_tree():
+		return
+	frame.pivot_offset = frame.size * 0.5
+	var tw := frame.create_tween()
+	tw.set_trans(Tween.TRANS_BACK)
+	tw.set_ease(Tween.EASE_OUT)
+	tw.tween_property(frame, "scale", Vector2(1.24, 1.24), 0.14)
+	tw.tween_property(frame, "scale", Vector2.ONE, 0.20)
+
+
 func update_scoreboard(rules: MatchRules, viewer_team: int = 0) -> void:
 	var my_idx := clampi(viewer_team, 0, 1)
 	var opp_idx := 1 - my_idx
-	_score_home_lbl.text = str(rules.scores[my_idx])
-	_score_away_lbl.text = str(rules.scores[opp_idx])
+	var new_h := int(rules.scores[my_idx])
+	var new_a := int(rules.scores[opp_idx])
+	if new_h > _last_score_home:
+		_pop_score_avatar(_score_home_av_frame)
+	if new_a > _last_score_away:
+		_pop_score_avatar(_score_away_av_frame)
+	_last_score_home = new_h
+	_last_score_away = new_a
+	_score_home_lbl.text = str(new_h)
+	_score_away_lbl.text = str(new_a)
 	var mtag := "ĐÔI" if rules.mode.is_doubles() else "ĐƠN"
 	_set_lbl.text = "SET %d  •  %d - %d  •  %s" % [rules.current_set, rules.sets[my_idx], rules.sets[opp_idx], mtag]
 
@@ -2098,10 +2156,10 @@ func _build_broadcast_overlays(root: Control) -> void:
 	_drama_pill.offset_top = 128.0
 	_drama_pill.offset_bottom = 156.0
 	_drama_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_drama_pill.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 0.78, 0.16, 0.85), 12))
+	_drama_pill.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_SOFT_LEMON, UIPalette.ACCENT_AMBER, 14, 4))
 	_drama_pill.visible = false
 	root.add_child(_drama_pill)
-	_drama_lbl = UIPalette.make_label("🏆 MATCH POINT!", 13, Color(1.0, 0.90, 0.28), &"extrabold")
+	_drama_lbl = UIPalette.make_label("🏆 MATCH POINT!", 13, UIPalette.ACCENT_GOLD, &"extrabold")
 	_drama_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_drama_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_drama_pill.add_child(_drama_lbl)
@@ -2172,12 +2230,10 @@ func _build_broadcast_overlays(root: Control) -> void:
 	vs_row.add_theme_constant_override("separation", 18)
 	vsv.add_child(vs_row)
 
-	# Left Fighter
-	_vs_left_portrait = TextureRect.new()
-	_vs_left_portrait.custom_minimum_size = Vector2(96.0, 96.0)
-	_vs_left_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_vs_left_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	vs_row.add_child(_vs_left_portrait)
+	# Left Fighter (with cute Chibi Sticker Polaroid Frame!)
+	var l_av := UIPalette.make_sticker_avatar(null, 92.0, UIPalette.ACCENT_MINT, 18)
+	_vs_left_portrait = l_av.get_node("AvatarTex") as TextureRect
+	vs_row.add_child(l_av)
 
 	var lv := VBoxContainer.new()
 	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2191,16 +2247,22 @@ func _build_broadcast_overlays(root: Control) -> void:
 	_vs_left_skill_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_vs_left_skill_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_vs_left_skill_icon.visible = false
-	_vs_left_skill = UIPalette.make_label("SOLAR METEOR", 12, UIPalette.ACCENT_AMBER, &"bold")
+	_vs_left_skill = UIPalette.make_label("SOLAR METEOR", 12, UIPalette.ACCENT_GOLD, &"extrabold")
 	l_sk_row.add_child(_vs_left_skill_icon)
 	l_sk_row.add_child(_vs_left_skill)
 	lv.add_child(_vs_left_name)
 	lv.add_child(l_sk_row)
 
-	var vs_lbl := UIPalette.make_label("VS", 38, UIPalette.ACCENT_AMBER, &"extrabold")
-	vs_lbl.add_theme_color_override("font_outline_color", Color(0.06, 0.08, 0.14, 0.96))
-	vs_lbl.add_theme_constant_override("outline_size", 8)
-	vs_row.add_child(vs_lbl)
+	var vs_col := VBoxContainer.new()
+	vs_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	vs_col.add_theme_constant_override("separation", 0)
+	var vs_m := CenterContainer.new()
+	vs_m.add_child(UIPalette.make_mascot_rect(&"cheer", 46.0))
+	vs_col.add_child(vs_m)
+	var vs_lbl := UIPalette.make_outlined_label("VS", 36, Color(1.0, 0.84, 0.28), UIPalette.INK_OUTLINE, 7)
+	vs_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vs_col.add_child(vs_lbl)
+	vs_row.add_child(vs_col)
 
 	# Right Fighter
 	var rv2 := VBoxContainer.new()
@@ -2212,7 +2274,7 @@ func _build_broadcast_overlays(root: Control) -> void:
 	var r_sk_row := HBoxContainer.new()
 	r_sk_row.alignment = BoxContainer.ALIGNMENT_END
 	r_sk_row.add_theme_constant_override("separation", 5)
-	_vs_right_skill = UIPalette.make_label("IMPERIAL PHOENIX", 12, UIPalette.ACCENT_AMBER, &"bold")
+	_vs_right_skill = UIPalette.make_label("IMPERIAL PHOENIX", 12, UIPalette.ACCENT_GOLD, &"extrabold")
 	_vs_right_skill.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_vs_right_skill_icon = TextureRect.new()
 	_vs_right_skill_icon.custom_minimum_size = Vector2(20.0, 20.0)
@@ -2224,11 +2286,9 @@ func _build_broadcast_overlays(root: Control) -> void:
 	rv2.add_child(_vs_right_name)
 	rv2.add_child(r_sk_row)
 
-	_vs_right_portrait = TextureRect.new()
-	_vs_right_portrait.custom_minimum_size = Vector2(96.0, 96.0)
-	_vs_right_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_vs_right_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	vs_row.add_child(_vs_right_portrait)
+	var r_av := UIPalette.make_sticker_avatar(null, 92.0, UIPalette.ACCENT_CORAL, 18)
+	_vs_right_portrait = r_av.get_node("AvatarTex") as TextureRect
+	vs_row.add_child(r_av)
 
 	# 6. Official BWF Umpire Callout Pill (Left-side above net/referee view!)
 	_umpire_pill = PanelContainer.new()
@@ -2304,8 +2364,8 @@ func show_umpire_call(call_text: String, accent_col: Color = Color(1.0, 0.86, 0.
 	if _umpire_pill == null or _umpire_lbl == null:
 		return
 	_umpire_lbl.text = "👨‍⚖️ TRỌNG TÀI: %s" % call_text
-	_umpire_lbl.add_theme_color_override("font_color", accent_col)
-	_tint_panel_border(_umpire_pill, accent_col)
+	_umpire_lbl.add_theme_color_override("font_color", UIPalette.readable_accent_on_cream(accent_col))
+	_tint_panel_border(_umpire_pill, UIPalette.INK_OUTLINE.lerp(accent_col, 0.35))
 	_umpire_pill.modulate.a = 1.0
 	_umpire_pill.visible = true
 	_umpire_timer = 2.4
@@ -2321,11 +2381,11 @@ func show_commentary(line: String, hype: bool = false, duration: float = 3.8, sp
 	_blv_lbl.text = "%s %s: %s" % [icon, speaker, line]
 	var col: Color
 	if is_female:
-		col = Color(1.0, 0.44, 0.76) if hype else Color(0.95, 0.56, 0.86)
+		col = UIPalette.ACCENT_PINK if hype else Color(0.86, 0.36, 0.64)
 	else:
-		col = UIPalette.ACCENT_AMBER if hype else UIPalette.ACCENT_CYAN
-	_blv_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.82) if hype else UIPalette.TEXT_PRIMARY)
-	_tint_panel_border(_blv_bar, col)
+		col = UIPalette.ACCENT_AMBER if hype else UIPalette.ACCENT_BLUE
+	_blv_lbl.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD if hype else UIPalette.TEXT_PRIMARY)
+	_tint_panel_border(_blv_bar, UIPalette.INK_OUTLINE.lerp(col, 0.40))
 	for b: ColorRect in _blv_eq_bars:
 		b.color = col
 	_blv_bar.modulate.a = 1.0
@@ -2338,8 +2398,9 @@ func show_radar_speed(kmh: int, is_ultimate: bool, accent_col: Color = Color(1.0
 		return
 	_radar_tag_lbl.text = "ULTIMATE RADAR" if is_ultimate else ("JUMP SMASH RADAR" if kmh >= 330 else "SMASH RADAR")
 	_radar_val_lbl.text = "%d KM/H ⚡" % kmh
-	_radar_val_lbl.add_theme_color_override("font_color", accent_col if is_ultimate else (Color(1.0, 0.42, 0.16) if kmh >= 360 else UIPalette.ACCENT_AMBER))
-	_tint_panel_border(_radar_pill, accent_col if is_ultimate else UIPalette.ACCENT_AMBER)
+	var r_col := UIPalette.readable_accent_on_cream(accent_col) if is_ultimate else (UIPalette.ACCENT_CORAL if kmh >= 360 else UIPalette.ACCENT_GOLD)
+	_radar_val_lbl.add_theme_color_override("font_color", r_col)
+	_tint_panel_border(_radar_pill, UIPalette.INK_OUTLINE.lerp(r_col, 0.35))
 	_radar_pill.modulate.a = 1.0
 	_radar_pill.visible = true
 	_radar_timer = 2.6
@@ -2352,8 +2413,9 @@ func set_drama_badge(text: String, col: Color = Color(1.0, 0.86, 0.24)) -> void:
 		_drama_pill.visible = false
 		return
 	_drama_lbl.text = text
-	_drama_lbl.add_theme_color_override("font_color", col)
-	_tint_panel_border(_drama_pill, col)
+	var d_col := UIPalette.readable_accent_on_cream(col)
+	_drama_lbl.add_theme_color_override("font_color", d_col)
+	_tint_panel_border(_drama_pill, UIPalette.INK_OUTLINE.lerp(d_col, 0.35))
 	_drama_pill.visible = true
 
 
@@ -2393,22 +2455,28 @@ func show_vs_intro(left_sk: Dictionary, right_sk: Dictionary, left_name: String,
 		_vs_left_skill_icon.texture = l_itex
 		_vs_left_skill_icon.visible = l_itex != null
 	_vs_left_skill.text = "%s  •  %s" % [str(left_sk.get("hero_name", "")), str(left_sk.get("title", "")) if l_itex != null else str(left_sk.get("badge", ""))]
-	_vs_left_skill.add_theme_color_override("font_color", left_sk.get("accent_color", UIPalette.ACCENT_AMBER) as Color)
+	_vs_left_skill.add_theme_color_override("font_color", UIPalette.readable_accent_on_cream(left_sk.get("accent_color", UIPalette.ACCENT_GOLD) as Color))
 	_vs_right_name.text = right_name.to_upper()
 	var r_itex := _load_hud_tex(str(right_sk.get("icon", "")))
 	if _vs_right_skill_icon != null:
 		_vs_right_skill_icon.texture = r_itex
 		_vs_right_skill_icon.visible = r_itex != null
 	_vs_right_skill.text = "%s  •  %s" % [str(right_sk.get("hero_name", "")), str(right_sk.get("title", "")) if r_itex != null else str(right_sk.get("badge", ""))]
-	_vs_right_skill.add_theme_color_override("font_color", right_sk.get("accent_color", UIPalette.ACCENT_AMBER) as Color)
+	_vs_right_skill.add_theme_color_override("font_color", UIPalette.readable_accent_on_cream(right_sk.get("accent_color", UIPalette.ACCENT_GOLD) as Color))
 	var lp := str(left_sk.get("portrait", ""))
 	var ltex := _load_hud_tex(lp)
 	if ltex != null:
 		_vs_left_portrait.texture = ltex
+		if _score_home_av != null and _score_home_av_frame != null:
+			_score_home_av.texture = ltex
+			_score_home_av_frame.visible = true
 	var rp := str(right_sk.get("portrait", ""))
 	var rtex := _load_hud_tex(rp)
 	if rtex != null:
 		_vs_right_portrait.texture = rtex
+		if _score_away_av != null and _score_away_av_frame != null:
+			_score_away_av.texture = rtex
+			_score_away_av_frame.visible = true
 	_vs_max = duration
 	_vs_timer = duration
 	_vs_overlay.modulate.a = 1.0

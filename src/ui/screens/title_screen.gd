@@ -35,6 +35,10 @@ var _notice_panel: PanelContainer
 var _notice_lbl: Label
 var _notice_timer: float = 0.0
 var _chime_played: bool = false
+var _chibi_logo_tex: TextureRect
+var _title_mascot_tex: TextureRect
+var _title_card: PanelContainer
+var _bob_time: float = 0.0
 
 var _lb_overlay: Control
 var _lb_rows_box: VBoxContainer
@@ -124,6 +128,18 @@ func _apply_mobile_safe_area() -> void:
 func _process(delta: float) -> void:
 	if is_queued_for_deletion():
 		return
+	_bob_time += delta
+	if _chibi_logo_tex != null:
+		_chibi_logo_tex.pivot_offset = _chibi_logo_tex.size * 0.5
+		var l_sc := 1.0 + sin(_bob_time * 2.6) * 0.018
+		_chibi_logo_tex.scale = Vector2(l_sc, l_sc)
+	if _title_mascot_tex != null and _title_card != null:
+		_title_mascot_tex.size = Vector2(96.0, 96.0)
+		_title_mascot_tex.pivot_offset = Vector2(48.0, 48.0)
+		_title_mascot_tex.rotation = sin(_bob_time * 3.2) * 0.10
+		var c_pos := _title_card.global_position
+		var c_sz := _title_card.size
+		_title_mascot_tex.position = Vector2(c_pos.x + c_sz.x - 56.0, c_pos.y - 36.0 + sin(_bob_time * 4.2) * 4.5)
 	if _notice_timer > 0.0:
 		_notice_timer = maxf(0.0, _notice_timer - delta)
 		if _notice_timer <= 0.0 and _notice_panel != null:
@@ -191,24 +207,22 @@ func _build_layout() -> void:
 	root_v.add_child(top_bar)
 
 	var profile_pill := PanelContainer.new()
-	profile_pill.add_theme_stylebox_override("panel", UIPalette.make_pill_box(Color(0.048, 0.078, 0.145, 0.88), Color(1.0, 1.0, 1.0, 0.16), 18))
+	profile_pill.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 22, 4))
 	top_bar.add_child(profile_pill)
 
 	var p_row := HBoxContainer.new()
-	p_row.add_theme_constant_override("separation", 11)
+	p_row.add_theme_constant_override("separation", 10)
 	var p_pad := MarginContainer.new()
 	p_pad.add_theme_constant_override("margin_left", 10)
 	p_pad.add_theme_constant_override("margin_right", 16)
-	p_pad.add_theme_constant_override("margin_top", 6)
-	p_pad.add_theme_constant_override("margin_bottom", 6)
+	p_pad.add_theme_constant_override("margin_top", 5)
+	p_pad.add_theme_constant_override("margin_bottom", 5)
 	profile_pill.add_child(p_pad)
 	p_pad.add_child(p_row)
 
-	_avatar_tex = TextureRect.new()
-	_avatar_tex.custom_minimum_size = Vector2(30.0, 30.0)
-	_avatar_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_avatar_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	p_row.add_child(_avatar_tex)
+	var av_frame := UIPalette.make_sticker_avatar(null, 30.0, UIPalette.ACCENT_PINK, 10)
+	_avatar_tex = av_frame.get_node("AvatarTex") as TextureRect
+	p_row.add_child(av_frame)
 
 	_rank_icon = TextureRect.new()
 	_rank_icon.custom_minimum_size = Vector2(26.0, 26.0)
@@ -217,19 +231,28 @@ func _build_layout() -> void:
 	_rank_icon.visible = false
 	p_row.add_child(_rank_icon)
 
-	_player_lbl = UIPalette.make_label("Khách", 13, UIPalette.TEXT_PRIMARY, &"extrabold")
-	_coins_lbl = UIPalette.make_label("200 XU", 13, UIPalette.ACCENT_GOLD, &"extrabold")
+	_player_lbl = UIPalette.make_label("Khách", 14, UIPalette.TEXT_PRIMARY, &"extrabold")
+	_coins_lbl = UIPalette.make_label("200 XU", 14, UIPalette.ACCENT_GOLD, &"extrabold")
 	p_row.add_child(_player_lbl)
 	var p_div := ColorRect.new()
-	p_div.custom_minimum_size = Vector2(1.0, 18.0)
-	p_div.color = Color(1.0, 1.0, 1.0, 0.18)
+	p_div.custom_minimum_size = Vector2(2.0, 18.0)
+	p_div.color = Color(0.82, 0.78, 0.88, 0.90)
 	p_row.add_child(p_div)
+	var coin_pill := PanelContainer.new()
+	coin_pill.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_LEMON, UIPalette.ACCENT_AMBER, 12))
+	var cp_m := MarginContainer.new()
+	cp_m.add_theme_constant_override("margin_left", 7)
+	cp_m.add_theme_constant_override("margin_right", 9)
+	cp_m.add_theme_constant_override("margin_top", 1)
+	cp_m.add_theme_constant_override("margin_bottom", 1)
+	coin_pill.add_child(cp_m)
 	var coin_row := HBoxContainer.new()
 	coin_row.add_theme_constant_override("separation", 5)
 	coin_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	coin_row.add_child(UIPalette.make_icon_rect(&"coin", 22.0))
 	coin_row.add_child(_coins_lbl)
-	p_row.add_child(coin_row)
+	cp_m.add_child(coin_row)
+	p_row.add_child(coin_pill)
 
 	_auth_btn = UIPalette.make_button("🔐 ĐĂNG NHẬP", &"mint", Vector2(126.0, 44.0) if is_mob else Vector2(138.0, 38.0), 12)
 	_auth_btn.pressed.connect(func() -> void:
@@ -299,69 +322,96 @@ func _build_layout() -> void:
 		card_host = card_inner
 
 	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.18), 24))
+	_title_card = card
+	card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 28, 6))
 	UIPalette.make_scroll_card_pass(card)
 	card_host.add_child(card)
 
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 22)
-	pad.add_theme_constant_override("margin_right", 22)
-	pad.add_theme_constant_override("margin_top", 16)
-	pad.add_theme_constant_override("margin_bottom", 16)
+	pad.add_theme_constant_override("margin_left", 20)
+	pad.add_theme_constant_override("margin_right", 20)
+	pad.add_theme_constant_override("margin_top", 12)
+	pad.add_theme_constant_override("margin_bottom", 14)
 	card.add_child(pad)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 9)
+	vbox.add_theme_constant_override("separation", 8)
 	pad.add_child(vbox)
 
-	# Dynamic Eyebrow + Crisp Title Wordmark
-	_season_tag = UIPalette.make_label("PRO BADMINTON ARENA", 10, UIPalette.ACCENT_CYAN, &"extrabold")
+	# Adorable Sunny Chibi Eyebrow Pill + Nano Banana Game Logo Lockup!
+	var tag_wrap := CenterContainer.new()
+	vbox.add_child(tag_wrap)
+	var tag_pill := PanelContainer.new()
+	tag_pill.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_SKY, UIPalette.ACCENT_BLUE, 999))
+	var tp_pad := MarginContainer.new()
+	tp_pad.add_theme_constant_override("margin_left", 14)
+	tp_pad.add_theme_constant_override("margin_right", 14)
+	tp_pad.add_theme_constant_override("margin_top", 1)
+	tp_pad.add_theme_constant_override("margin_bottom", 1)
+	tag_pill.add_child(tp_pad)
+	_season_tag = UIPalette.make_label("★ CHIBI BADMINTON ARENA ★", 11, UIPalette.ACCENT_BLUE, &"extrabold")
 	_season_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(_season_tag)
+	tp_pad.add_child(_season_tag)
+	tag_wrap.add_child(tag_pill)
 
-	var title := UIPalette.make_label("BADMINTON PRO", 36, UIPalette.TEXT_PRIMARY, &"extrabold")
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_color_override("font_shadow_color", Color(0.02, 0.06, 0.16, 0.80))
-	title.add_theme_constant_override("shadow_offset_y", 4)
-	vbox.add_child(title)
+	var logo_tex := UIPalette.get_ui_icon(&"chibi_logo")
+	if logo_tex != null:
+		var logo_wrap := CenterContainer.new()
+		vbox.add_child(logo_wrap)
+		_chibi_logo_tex = TextureRect.new()
+		_chibi_logo_tex.custom_minimum_size = Vector2(240.0, 128.0) if is_mob else Vector2(264.0, 138.0)
+		_chibi_logo_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_chibi_logo_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_chibi_logo_tex.texture = logo_tex
+		_chibi_logo_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		logo_wrap.add_child(_chibi_logo_tex)
+	else:
+		var title := UIPalette.make_outlined_label("BADMINTON PRO", 36, Color(0.28, 0.68, 1.0), UIPalette.INK_OUTLINE, 7)
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vbox.add_child(title)
 
-	var rule_wrap := CenterContainer.new()
-	vbox.add_child(rule_wrap)
-	var accent_rule := ColorRect.new()
-	accent_rule.custom_minimum_size = Vector2(72.0, 2.0)
-	accent_rule.color = Color(0.22, 0.88, 1.0, 0.65)
-	rule_wrap.add_child(accent_rule)
+	# Peeking Cheerful Waving Shuttlecock Mascot Sticker added to root Control (never stretched by PanelContainer!)
+	if not is_mob:
+		var m_tex := UIPalette.get_mascot_tex(&"wave")
+		if m_tex != null:
+			_title_mascot_tex = TextureRect.new()
+			_title_mascot_tex.texture = m_tex
+			_title_mascot_tex.custom_minimum_size = Vector2(78.0, 78.0)
+			_title_mascot_tex.size = Vector2(78.0, 78.0)
+			_title_mascot_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_title_mascot_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			_title_mascot_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_title_mascot_tex.position = Vector2(364.0, 72.0)
+			add_child(_title_mascot_tex)
 
-	# Clean Hero Selector (Portrait + Name + Skill Badge only — zero noisy brackets/numbers!)
+	# Cute Pastel Peach Hero Selector (Sticker Portrait + Name + Readable Skill Badge!)
 	var hero_bar := PanelContainer.new()
-	hero_bar.add_theme_stylebox_override("panel", _make_pill_style(Color(0.07, 0.115, 0.21, 0.88), Color(1.0, 1.0, 1.0, 0.16), 14))
+	hero_bar.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_PEACH, UIPalette.ACCENT_PINK, 18))
 	vbox.add_child(hero_bar)
 	var hb_pad := MarginContainer.new()
 	hb_pad.add_theme_constant_override("margin_left", 8)
 	hb_pad.add_theme_constant_override("margin_right", 8)
-	hb_pad.add_theme_constant_override("margin_top", 7)
-	hb_pad.add_theme_constant_override("margin_bottom", 7)
+	hb_pad.add_theme_constant_override("margin_top", 6)
+	hb_pad.add_theme_constant_override("margin_bottom", 6)
 	hero_bar.add_child(hb_pad)
 	var hb_row := HBoxContainer.new()
 	hb_row.add_theme_constant_override("separation", 10)
 	hb_pad.add_child(hb_row)
 
-	var prev_h := UIPalette.make_button("◀", &"glass", Vector2(44.0, 46.0) if is_mob else Vector2(34.0, 42.0), 15 if is_mob else 13)
+	var prev_h := UIPalette.make_button("◀", &"glass", Vector2(42.0, 44.0) if is_mob else Vector2(36.0, 40.0), 15 if is_mob else 13)
 	prev_h.pressed.connect(func() -> void: _cycle_hero(-1))
 	hb_row.add_child(prev_h)
 
-	_hero_portrait = TextureRect.new()
-	_hero_portrait.custom_minimum_size = Vector2(44.0, 44.0)
-	_hero_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_hero_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hb_row.add_child(_hero_portrait)
+	var hp_frame := UIPalette.make_sticker_avatar(null, 44.0, UIPalette.ACCENT_PINK, 12)
+	_hero_portrait = hp_frame.get_node("AvatarTex") as TextureRect
+	hb_row.add_child(hp_frame)
 
 	var h_info := VBoxContainer.new()
 	h_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h_info.alignment = BoxContainer.ALIGNMENT_CENTER
-	h_info.add_theme_constant_override("separation", 2)
+	h_info.add_theme_constant_override("separation", 1)
 	hb_row.add_child(h_info)
-	_hero_name_lbl = UIPalette.make_label("Sunny Yuna", 15, UIPalette.TEXT_PRIMARY, &"extrabold")
+	_hero_name_lbl = UIPalette.make_label("Sunny Yuna", 16, UIPalette.TEXT_PRIMARY, &"extrabold")
 	var h_sk_row := HBoxContainer.new()
 	h_sk_row.add_theme_constant_override("separation", 5)
 	_hero_skill_icon = TextureRect.new()
@@ -369,13 +419,13 @@ func _build_layout() -> void:
 	_hero_skill_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_hero_skill_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_hero_skill_icon.visible = false
-	_hero_skill_lbl = UIPalette.make_label("SOLAR METEOR", 11, UIPalette.ACCENT_GOLD, &"extrabold")
+	_hero_skill_lbl = UIPalette.make_label("SOLAR METEOR", 12, UIPalette.ACCENT_GOLD, &"extrabold")
 	h_sk_row.add_child(_hero_skill_icon)
 	h_sk_row.add_child(_hero_skill_lbl)
 	h_info.add_child(_hero_name_lbl)
 	h_info.add_child(h_sk_row)
 
-	var next_h := UIPalette.make_button("▶", &"glass", Vector2(44.0, 46.0) if is_mob else Vector2(34.0, 42.0), 15 if is_mob else 13)
+	var next_h := UIPalette.make_button("▶", &"glass", Vector2(42.0, 44.0) if is_mob else Vector2(36.0, 40.0), 15 if is_mob else 13)
 	next_h.pressed.connect(func() -> void: _cycle_hero(1))
 	hb_row.add_child(next_h)
 
@@ -448,10 +498,10 @@ func _build_layout() -> void:
 	)
 	mid_row.add_child(locker_btn)
 
-	# Sleek divider line
+	# Soft pastel divider line
 	var sep := ColorRect.new()
-	sep.custom_minimum_size = Vector2(0.0, 1.0)
-	sep.color = Color(1.0, 1.0, 1.0, 0.12)
+	sep.custom_minimum_size = Vector2(0.0, 2.0)
+	sep.color = Color(0.88, 0.84, 0.94, 0.90)
 	vbox.add_child(sep)
 
 	# --- 3. Compact Illustrated Feature Dock ---
@@ -482,20 +532,20 @@ func _build_layout() -> void:
 	)
 	dock.add_child(pvp_btn)
 
-	# Subtle toast pill beneath card
+	# Sunny cream toast pill beneath card
 	_notice_panel = PanelContainer.new()
-	_notice_panel.add_theme_stylebox_override("panel", _make_pill_style(Color(0.08, 0.13, 0.24, 0.92), Color(1.0, 0.80, 0.30, 0.70)))
+	_notice_panel.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_SOFT_LEMON, UIPalette.INK_OUTLINE, 18, 4))
 	_notice_panel.visible = false
 	left_col.add_child(_notice_panel)
 
 	var n_pad := MarginContainer.new()
 	n_pad.add_theme_constant_override("margin_left", 16)
 	n_pad.add_theme_constant_override("margin_right", 16)
-	n_pad.add_theme_constant_override("margin_top", 10)
-	n_pad.add_theme_constant_override("margin_bottom", 10)
+	n_pad.add_theme_constant_override("margin_top", 8)
+	n_pad.add_theme_constant_override("margin_bottom", 8)
 	_notice_panel.add_child(n_pad)
 
-	_notice_lbl = UIPalette.make_label("", 13, Color(1.0, 0.92, 0.56), &"bold")
+	_notice_lbl = UIPalette.make_label("", 13, UIPalette.INK_OUTLINE, &"extrabold")
 	_notice_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	n_pad.add_child(_notice_lbl)
 
@@ -507,6 +557,9 @@ func _build_layout() -> void:
 
 	# --- 4. Live Leaderboard Overlay Modal (Hidden until clicked) ---
 	_build_leaderboard_modal()
+	# Ensure peeking mascot stays behind modals!
+	if _title_mascot_tex != null:
+		move_child(_title_mascot_tex, _root_margin.get_index() + 1)
 
 	# --- 5. Volume & Audio Settings Modal, Guide Modal + Account Auth Modal ---
 	_guide_modal = GuideModal.new()
@@ -547,44 +600,42 @@ func _build_layout() -> void:
 				add_child(ver_lbl)
 
 
-func _make_asset_card(icon_id: StringName, title_text: String, accent_col: Color, icon_px: float = 52.0, card_h: float = 74.0) -> Button:
+func _make_asset_card(icon_id: StringName, title_text: String, accent_col: Color, icon_px: float = 52.0, card_h: float = 68.0) -> Button:
 	var btn := Button.new()
 	btn.custom_minimum_size = Vector2(0.0, card_h)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	var bg := Color(0.08, 0.135, 0.24, 0.90)
-	var bg_h := Color(0.13, 0.22, 0.38, 0.98)
-	var bdr := Color(accent_col.r, accent_col.g, accent_col.b, 0.58)
-	var st_n := _make_pill_style(bg, bdr, 14)
-	st_n.border_width_bottom = 3
-	var st_h := _make_pill_style(bg_h, accent_col, 14)
-	st_h.set_border_width_all(2)
-	st_h.border_width_bottom = 3
-	var st_p := _make_pill_style(Color(0.055, 0.095, 0.175, 0.96), accent_col, 14)
+	var pastel_bg := UIPalette.BG_CREAM.lerp(Color(accent_col.r, accent_col.g, accent_col.b, 1.0), 0.14)
+	var pastel_hov := UIPalette.BG_CREAM.lerp(Color(accent_col.r, accent_col.g, accent_col.b, 1.0), 0.24)
+	var pastel_prs := UIPalette.BG_CREAM.lerp(Color(accent_col.r, accent_col.g, accent_col.b, 1.0), 0.30)
+	var st_n := UIPalette.make_chibi_card(pastel_bg, UIPalette.INK_OUTLINE, 18, 4)
+	var st_h := UIPalette.make_chibi_card(pastel_hov, UIPalette.INK_OUTLINE, 18, 4)
+	var st_p := UIPalette.make_chibi_card(pastel_prs, UIPalette.INK_OUTLINE, 18, 2)
 	btn.add_theme_stylebox_override("normal", st_n)
 	btn.add_theme_stylebox_override("hover", st_h)
 	btn.add_theme_stylebox_override("pressed", st_p)
+	UIPalette.attach_jelly_fx(btn)
 
 	var pad := MarginContainer.new()
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_theme_constant_override("margin_left", 10)
 	pad.add_theme_constant_override("margin_right", 10)
-	pad.add_theme_constant_override("margin_top", 6)
-	pad.add_theme_constant_override("margin_bottom", 6)
+	pad.add_theme_constant_override("margin_top", 5)
+	pad.add_theme_constant_override("margin_bottom", 5)
 	btn.add_child(pad)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 9)
+	row.add_theme_constant_override("separation", 8)
 	pad.add_child(row)
 
 	row.add_child(UIPalette.make_icon_rect(icon_id, icon_px))
 
-	var lbl := UIPalette.make_label(title_text, 14, UIPalette.TEXT_PRIMARY, &"extrabold")
+	var lbl := UIPalette.make_label(title_text, 15, UIPalette.INK_OUTLINE, &"extrabold")
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(lbl)
 	return btn
@@ -592,31 +643,32 @@ func _make_asset_card(icon_id: StringName, title_text: String, accent_col: Color
 
 func _make_dock_tile(icon_id: StringName, title_text: String, badge_col: Color, dimmed: bool) -> Button:
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(0.0, 74.0)
+	btn.custom_minimum_size = Vector2(0.0, 70.0)
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	var bg := Color(0.09, 0.15, 0.26, 0.80 if dimmed else 0.94)
-	var bg_h := Color(0.14, 0.23, 0.39, 0.98)
-	var bdr := Color(badge_col.r, badge_col.g, badge_col.b, 0.35 if dimmed else 0.72)
-	btn.add_theme_stylebox_override("normal", _make_pill_style(bg, bdr, 13))
-	btn.add_theme_stylebox_override("hover", _make_pill_style(bg_h, badge_col, 13))
-	btn.add_theme_stylebox_override("pressed", _make_pill_style(Color(0.06, 0.10, 0.18, 0.95), badge_col, 13))
+	var pastel_bg := UIPalette.BG_CREAM.lerp(Color(badge_col.r, badge_col.g, badge_col.b, 1.0), 0.08 if dimmed else 0.14)
+	var pastel_hov := UIPalette.BG_CREAM.lerp(Color(badge_col.r, badge_col.g, badge_col.b, 1.0), 0.24)
+	var pastel_prs := UIPalette.BG_CREAM.lerp(Color(badge_col.r, badge_col.g, badge_col.b, 1.0), 0.30)
+	btn.add_theme_stylebox_override("normal", UIPalette.make_chibi_card(pastel_bg, UIPalette.INK_OUTLINE, 16, 4))
+	btn.add_theme_stylebox_override("hover", UIPalette.make_chibi_card(pastel_hov, UIPalette.INK_OUTLINE, 16, 4))
+	btn.add_theme_stylebox_override("pressed", UIPalette.make_chibi_card(pastel_prs, UIPalette.INK_OUTLINE, 16, 2))
+	UIPalette.attach_jelly_fx(btn)
 
 	var box := VBoxContainer.new()
 	box.set_anchors_preset(Control.PRESET_FULL_RECT)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_constant_override("separation", 3)
+	box.add_theme_constant_override("separation", 2)
 	btn.add_child(box)
 
 	var ico_wrap := CenterContainer.new()
 	ico_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ico_wrap.add_child(UIPalette.make_icon_rect(icon_id, 40.0))
+	ico_wrap.add_child(UIPalette.make_icon_rect(icon_id, 38.0))
 	box.add_child(ico_wrap)
 
-	var l_title := UIPalette.make_label(title_text, 11, badge_col if not dimmed else Color(0.86, 0.90, 0.96, 0.92), &"extrabold")
+	var l_title := UIPalette.make_label(title_text, 12, UIPalette.INK_OUTLINE, &"extrabold")
 	l_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(l_title)
@@ -625,10 +677,13 @@ func _make_dock_tile(icon_id: StringName, title_text: String, badge_col: Color, 
 
 func _make_pill_style(bg: Color, border: Color, radius: int = 16) -> StyleBoxFlat:
 	var st := StyleBoxFlat.new()
-	st.bg_color = bg
+	var lum := bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114
+	st.bg_color = UIPalette.BG_SOFT_SKY if lum < 0.24 else bg
 	st.set_corner_radius_all(radius)
-	st.set_border_width_all(1)
-	st.border_color = border
+	st.set_border_width_all(2)
+	st.border_width_bottom = 3
+	var is_white_bdr := border.r > 0.92 and border.g > 0.92 and border.b > 0.92
+	st.border_color = Color(0.72, 0.78, 0.88, 1.0) if is_white_bdr else UIPalette.INK_OUTLINE.lerp(Color(border.r, border.g, border.b, 1.0), 0.35)
 	return st
 
 
@@ -640,7 +695,7 @@ func _build_leaderboard_modal() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.03, 0.06, 0.12, 0.62)
+	dim.color = UIPalette.DIM_PASTEL
 	_lb_overlay.add_child(dim)
 
 	var center := CenterContainer.new()
@@ -799,11 +854,11 @@ func _render_rank_tiers_tab() -> void:
 
 	for t: Dictionary in ProfileStore.RANK_TIERS:
 		var is_cur := ProfileStore.is_logged_in and str(t["id"]) == str(my_tier.get("id", ""))
-		var t_col: Color = t["color"] as Color
+		var t_col: Color = UIPalette.readable_accent_on_cream(t["color"] as Color)
 		var row := PanelContainer.new()
-		var bg := Color(t_col.r * 0.24, t_col.g * 0.24, t_col.b * 0.24, 0.88) if is_cur else Color(0.08, 0.12, 0.22, 0.78)
-		var bdr := t_col if is_cur else Color(t_col.r, t_col.g, t_col.b, 0.35)
-		row.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 12))
+		var bg := UIPalette.BG_SOFT_LEMON if is_cur else UIPalette.BG_SOFT_SKY
+		var bdr := t_col if is_cur else Color(0.76, 0.82, 0.92, 1.0)
+		row.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 14))
 		UIPalette.make_scroll_card_pass(row)
 		var rp := MarginContainer.new()
 		rp.add_theme_constant_override("margin_left", 12)
@@ -879,9 +934,9 @@ func _render_achievements_tab() -> void:
 	for ach: Dictionary in ProfileStore.get_achievements_status():
 		var unlocked := bool(ach.get("unlocked", false))
 		var row := PanelContainer.new()
-		var bg := Color(0.10, 0.28, 0.24, 0.88) if unlocked else Color(0.08, 0.12, 0.22, 0.76)
-		var bdr := UIPalette.ACCENT_MINT if unlocked else Color(1.0, 1.0, 1.0, 0.14)
-		row.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 12))
+		var bg := UIPalette.BG_SOFT_MINT if unlocked else UIPalette.BG_SOFT_SKY
+		var bdr := UIPalette.ACCENT_MINT if unlocked else Color(0.76, 0.82, 0.92, 1.0)
+		row.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 14))
 		UIPalette.make_scroll_card_pass(row)
 		var p := MarginContainer.new()
 		p.add_theme_constant_override("margin_left", 12)
@@ -896,7 +951,7 @@ func _render_achievements_tab() -> void:
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(info)
-		info.add_child(UIPalette.make_label(str(ach.get("title", "")), 13, UIPalette.TEXT_PRIMARY if unlocked else Color(0.84, 0.88, 0.94), &"extrabold"))
+		info.add_child(UIPalette.make_label(str(ach.get("title", "")), 13, UIPalette.TEXT_PRIMARY if unlocked else UIPalette.TEXT_MUTED, &"extrabold"))
 		info.add_child(UIPalette.make_label(str(ach.get("desc", "")), 10, UIPalette.TEXT_MUTED, &"medium"))
 		var badge := UIPalette.make_label("✓ ĐÃ ĐẠT" if unlocked else "+%d XU" % int(ach.get("reward_coins", 100)), 11, UIPalette.ACCENT_MINT if unlocked else UIPalette.ACCENT_AMBER, &"extrabold")
 		h.add_child(badge)
@@ -948,9 +1003,9 @@ func _load_match_history_tab() -> void:
 		var ts := str(m.get("reported_at", "")).substr(0, 16).replace("T", " ")
 
 		var row := PanelContainer.new()
-		var bg := Color(0.08, 0.24, 0.20, 0.85) if won else Color(0.24, 0.10, 0.14, 0.82)
+		var bg := UIPalette.BG_SOFT_MINT if won else UIPalette.BG_SOFT_PEACH
 		var bdr := UIPalette.ACCENT_MINT if won else UIPalette.ACCENT_CORAL
-		row.add_theme_stylebox_override("panel", _make_pill_style(bg, Color(bdr.r, bdr.g, bdr.b, 0.55), 12))
+		row.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 14))
 		UIPalette.make_scroll_card_pass(row)
 		var rp := MarginContainer.new()
 		rp.add_theme_constant_override("margin_left", 12)
@@ -1037,9 +1092,9 @@ func _load_leaderboard(mode_id: String) -> void:
 
 func _make_lb_row(rank: int, pname: String, mmr: int, wins: int, losses: int, is_me: bool) -> PanelContainer:
 	var row_panel := PanelContainer.new()
-	var bg := Color(0.12, 0.34, 0.32, 0.85) if is_me else Color(0.09, 0.14, 0.24, 0.78)
-	var bdr := UIPalette.ACCENT_MINT if is_me else Color(1.0, 1.0, 1.0, 0.12)
-	row_panel.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 12))
+	var bg := UIPalette.BG_SOFT_MINT if is_me else (UIPalette.BG_SOFT_LEMON if rank == 1 else UIPalette.BG_SOFT_SKY)
+	var bdr := UIPalette.ACCENT_MINT if is_me else (UIPalette.ACCENT_AMBER if rank == 1 else Color(0.76, 0.82, 0.92, 1.0))
+	row_panel.add_theme_stylebox_override("panel", _make_pill_style(bg, bdr, 14))
 	UIPalette.make_scroll_card_pass(row_panel)
 
 	var pad := MarginContainer.new()
@@ -1053,12 +1108,12 @@ func _make_lb_row(rank: int, pname: String, mmr: int, wins: int, losses: int, is
 	h.add_theme_constant_override("separation", 10)
 	pad.add_child(h)
 
-	var r_col := Color(1.0, 0.84, 0.24) if rank == 1 else (Color(0.84, 0.90, 0.96) if rank == 2 else (Color(0.92, 0.58, 0.32) if rank == 3 else UIPalette.TEXT_MUTED))
+	var r_col := UIPalette.ACCENT_GOLD if rank == 1 else (Color(0.42, 0.48, 0.62) if rank == 2 else (Color(0.78, 0.42, 0.18) if rank == 3 else UIPalette.TEXT_MUTED))
 	var r_lbl := UIPalette.make_label("#%d" % rank, 15, r_col, &"extrabold")
 	r_lbl.custom_minimum_size = Vector2(34.0, 0.0)
 	h.add_child(r_lbl)
 
-	var n_lbl := UIPalette.make_label(pname + (" (BẠN)" if is_me else ""), 14, UIPalette.TEXT_PRIMARY, &"bold")
+	var n_lbl := UIPalette.make_label(pname + (" (BẠN)" if is_me else ""), 14, UIPalette.TEXT_PRIMARY, &"extrabold" if is_me else &"bold")
 	n_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(n_lbl)
 
@@ -1066,7 +1121,7 @@ func _make_lb_row(rank: int, pname: String, mmr: int, wins: int, losses: int, is
 	var t_ico := _make_rank_icon(str(tier.get("icon", "")), 24.0)
 	if t_ico != null:
 		h.add_child(t_ico)
-	var t_lbl := UIPalette.make_label(str(tier["name"]), 11, tier["color"] as Color, &"extrabold")
+	var t_lbl := UIPalette.make_label(str(tier["name"]), 11, UIPalette.readable_accent_on_cream(tier["color"] as Color), &"extrabold")
 	h.add_child(t_lbl)
 
 	var wl_lbl := UIPalette.make_label("%dW-%dL" % [wins, losses], 11, UIPalette.TEXT_MUTED, &"medium")
@@ -1095,7 +1150,7 @@ func _build_quit_modal() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.05, 0.11, 0.72)
+	dim.color = UIPalette.DIM_PASTEL
 	_quit_overlay.add_child(dim)
 
 	var center := CenterContainer.new()
@@ -1103,26 +1158,30 @@ func _build_quit_modal() -> void:
 	_quit_overlay.add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(380.0, 0.0)
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.98, 0.30, 0.38, 0.65), 22))
+	card.custom_minimum_size = Vector2(390.0, 0.0)
+	card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 26, 6))
 	center.add_child(card)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 26)
 	pad.add_theme_constant_override("margin_right", 26)
-	pad.add_theme_constant_override("margin_top", 22)
+	pad.add_theme_constant_override("margin_top", 20)
 	pad.add_theme_constant_override("margin_bottom", 22)
 	card.add_child(pad)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 12)
 	pad.add_child(v)
 
-	var ttl := UIPalette.make_label("THOÁT GAME?", 22, UIPalette.TEXT_PRIMARY, &"extrabold")
+	var q_mwrap := CenterContainer.new()
+	q_mwrap.add_child(UIPalette.make_mascot_rect(&"lose", 84.0))
+	v.add_child(q_mwrap)
+
+	var ttl := UIPalette.make_label("BẠN SẮP RỜI SÂN SAO?", 22, UIPalette.TEXT_PRIMARY, &"extrabold")
 	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(ttl)
 
-	var sub := UIPalette.make_label("Bạn có chắc chắn muốn thoát Badminton Pro không?", 13, UIPalette.TEXT_MUTED, &"medium")
+	var sub := UIPalette.make_label("Bé Cầu Lông sẽ nhớ bạn lắm đó! Bạn chắc chắn muốn thoát Badminton Pro không?", 13, UIPalette.TEXT_MUTED, &"bold")
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(sub)
@@ -1244,7 +1303,7 @@ func _refresh_header() -> void:
 		_hero_skill_icon.visible = sk_tex != null
 	if _hero_skill_lbl != null:
 		_hero_skill_lbl.text = str(sk.get("title", "SOLAR METEOR")) if sk_tex != null else str(sk["badge"])
-		_hero_skill_lbl.add_theme_color_override("font_color", sk["accent_color"] as Color)
+		_hero_skill_lbl.add_theme_color_override("font_color", UIPalette.readable_accent_on_cream(sk["accent_color"] as Color))
 	var cid := ProfileStore.get_equipped_court_id()
 	var is_xmas := cid == "christmas_concert"
 	var c_cfg := CatalogDB.get_court(cid)
@@ -1252,8 +1311,8 @@ func _refresh_header() -> void:
 	if _snow_overlay != null:
 		_snow_overlay.set_festive_enabled(is_xmas)
 	if _season_tag != null:
-		_season_tag.text = "✦ WINTER CHRISTMAS CONCERT ✦" if is_xmas else "PRO BADMINTON ARENA"
-		_season_tag.add_theme_color_override("font_color", UIPalette.ACCENT_GOLD if is_xmas else UIPalette.ACCENT_CYAN)
+		_season_tag.text = "✦ WINTER CHRISTMAS CONCERT ✦" if is_xmas else "★ CHIBI BADMINTON ARENA ★"
+		_season_tag.add_theme_color_override("font_color", UIPalette.ACCENT_CORAL if is_xmas else UIPalette.ACCENT_BLUE)
 	if _arena_pill_btn != null:
 		_arena_pill_btn.text = c_name.to_upper() + " ↻"
 		UIPalette.apply_toggle_style(_arena_pill_btn, is_xmas, UIPalette.ACCENT_GOLD if is_xmas else UIPalette.ACCENT_CYAN)

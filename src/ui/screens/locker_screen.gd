@@ -14,6 +14,8 @@ var _hero_info_panel: PanelContainer
 var _hero_info_icon: TextureRect
 var _hero_info_title: Label
 var _hero_info_desc: Label
+var _speech_bubble: PanelContainer
+var _speech_lbl: Label
 var _rendered_tab: String = ""
 var _rendered_count: int = -1
 var _card_widgets: Dictionary = {}
@@ -120,24 +122,54 @@ func _build_layout() -> void:
 	left_sp.gui_input.connect(_on_showcase_orbit_input)
 	left_col.add_child(left_sp)
 
-	var orbit_hint := UIPalette.make_label("↻ Kéo để xoay 360°", 11, Color(0.84, 0.92, 1.0, 0.62), &"bold")
-	orbit_hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	orbit_hint.offset_left = -90.0
-	orbit_hint.offset_right = 90.0
-	orbit_hint.offset_top = -24.0
-	orbit_hint.offset_bottom = -4.0
-	orbit_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	orbit_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left_sp.add_child(orbit_hint)
+	var orbit_pill := PanelContainer.new()
+	orbit_pill.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	orbit_pill.offset_left = -98.0
+	orbit_pill.offset_right = 98.0
+	orbit_pill.offset_top = -34.0
+	orbit_pill.offset_bottom = -6.0
+	orbit_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	orbit_pill.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(Color(1.0, 0.99, 0.96, 0.90), UIPalette.INK_OUTLINE, 999, 3))
+	left_sp.add_child(orbit_pill)
 
-	# Clean Floating Skill Info Card at bottom-left under the 3D Hero (keeps right grid cards super airy!)
+	var orbit_hint := UIPalette.make_label("↻ Kéo để xoay 360°", 12, UIPalette.INK_OUTLINE, &"extrabold")
+	orbit_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	orbit_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	orbit_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	orbit_pill.add_child(orbit_hint)
+
+	# Cute Chibi Comic Speech Bubble for the 3D Hero!
+	_speech_bubble = PanelContainer.new()
+	if is_mob:
+		_speech_bubble.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	else:
+		_speech_bubble.custom_minimum_size = Vector2(360.0, 0.0)
+		_speech_bubble.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_speech_bubble.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_SOFT_PEACH, UIPalette.INK_OUTLINE, 20, 4))
+	left_col.add_child(_speech_bubble)
+	var sb_pad := MarginContainer.new()
+	sb_pad.add_theme_constant_override("margin_left", 14)
+	sb_pad.add_theme_constant_override("margin_right", 14)
+	sb_pad.add_theme_constant_override("margin_top", 7)
+	sb_pad.add_theme_constant_override("margin_bottom", 7)
+	_speech_bubble.add_child(sb_pad)
+	var sb_row := HBoxContainer.new()
+	sb_row.add_theme_constant_override("separation", 8)
+	sb_pad.add_child(sb_row)
+	sb_row.add_child(UIPalette.make_icon_rect(&"heart", 20.0))
+	_speech_lbl = UIPalette.make_label("Hôm nay mình đập cầu rực nắng luôn nhé! ☀️", 12, UIPalette.INK_OUTLINE, &"extrabold")
+	_speech_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_speech_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sb_row.add_child(_speech_lbl)
+
+	# Clean Floating Chibi Skill Info Card at bottom-left under the 3D Hero
 	_hero_info_panel = PanelContainer.new()
 	if is_mob:
 		_hero_info_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	else:
 		_hero_info_panel.custom_minimum_size = Vector2(360.0, 0.0)
 		_hero_info_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_hero_info_panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.22, 0.88, 1.0, 0.34), 16))
+	_hero_info_panel.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 22, 5))
 	left_col.add_child(_hero_info_panel)
 	var hp_pad := MarginContainer.new()
 	hp_pad.add_theme_constant_override("margin_left", 16)
@@ -179,31 +211,44 @@ func _build_layout() -> void:
 		drawer.size_flags_stretch_ratio = 1.24
 	else:
 		drawer.custom_minimum_size = Vector2(590.0, 0.0)
-	drawer.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 1.0, 1.0, 0.16), 22))
+	drawer.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 26, 6))
 	split.add_child(drawer)
 
 	var dpad := MarginContainer.new()
 	dpad.add_theme_constant_override("margin_left", 14 if is_mob else 20)
 	dpad.add_theme_constant_override("margin_right", 14 if is_mob else 20)
-	dpad.add_theme_constant_override("margin_top", 14 if is_mob else 18)
-	dpad.add_theme_constant_override("margin_bottom", 14 if is_mob else 18)
+	dpad.add_theme_constant_override("margin_top", 14 if is_mob else 16)
+	dpad.add_theme_constant_override("margin_bottom", 14 if is_mob else 16)
 	drawer.add_child(dpad)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12 if is_mob else 14)
+	vbox.add_theme_constant_override("separation", 10 if is_mob else 12)
 	dpad.add_child(vbox)
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
 	vbox.add_child(header)
-	header.add_child(UIPalette.make_icon_rect(&"locker", 34.0))
-	header.add_child(UIPalette.make_label("TỦ ĐỒ", 24, UIPalette.TEXT_PRIMARY, &"extrabold"))
+	header.add_child(UIPalette.make_mascot_rect(&"shop", 44.0))
+	header.add_child(UIPalette.make_label("TỦ ĐỒ CHIBI", 24, UIPalette.TEXT_PRIMARY, &"extrabold"))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(sp)
-	header.add_child(UIPalette.make_icon_rect(&"coin", 24.0))
+	var coin_box := PanelContainer.new()
+	coin_box.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_LEMON, UIPalette.ACCENT_AMBER, 999))
+	var cb_m := MarginContainer.new()
+	cb_m.add_theme_constant_override("margin_left", 10)
+	cb_m.add_theme_constant_override("margin_right", 12)
+	cb_m.add_theme_constant_override("margin_top", 3)
+	cb_m.add_theme_constant_override("margin_bottom", 3)
+	coin_box.add_child(cb_m)
+	var cb_row := HBoxContainer.new()
+	cb_row.add_theme_constant_override("separation", 6)
+	cb_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cb_row.add_child(UIPalette.make_icon_rect(&"coin", 24.0))
 	_coins_lbl = UIPalette.make_label("800 XU", 16, UIPalette.ACCENT_GOLD, &"extrabold")
-	header.add_child(_coins_lbl)
+	cb_row.add_child(_coins_lbl)
+	cb_m.add_child(cb_row)
+	header.add_child(coin_box)
 
 	var tab_row := HBoxContainer.new()
 	tab_row.add_theme_constant_override("separation", 8)
@@ -276,6 +321,11 @@ func _refresh() -> void:
 		var b: Button = _tab_buttons[cat]
 		UIPalette.apply_toggle_style(b, cat == _active_tab, UIPalette.ACCENT_CYAN)
 
+	if _speech_bubble != null:
+		_speech_bubble.visible = _active_tab == "outfits"
+		if _speech_bubble.visible and _speech_lbl != null:
+			_speech_lbl.text = UIPalette.get_hero_quote(ProfileStore.get_equipped_outfit_id())
+
 	if _hero_info_panel != null:
 		_hero_info_panel.visible = _active_tab == "outfits"
 		if _hero_info_panel.visible:
@@ -285,7 +335,7 @@ func _refresh() -> void:
 				_hero_info_icon.texture = sk_tex
 				_hero_info_icon.visible = sk_tex != null
 			_hero_info_title.text = "%s  •  %s" % [str(sk_eq["hero_name"]), str(sk_eq.get("title", "")) if sk_tex != null else str(sk_eq["badge"])]
-			_hero_info_title.add_theme_color_override("font_color", sk_eq["accent_color"] as Color)
+			_hero_info_title.add_theme_color_override("font_color", UIPalette.readable_accent_on_cream(sk_eq["accent_color"] as Color))
 			_hero_info_desc.text = str(sk_eq.get("short_desc", ""))
 
 	var order: Array[String]
@@ -336,17 +386,34 @@ func _load_preview_tex(tp: String) -> Texture2D:
 	return tex
 
 
+func _rarity_card_bg(rarity: String, is_equipped: bool) -> Color:
+	if is_equipped:
+		return UIPalette.BG_SOFT_MINT
+	match rarity:
+		"LEGENDARY":
+			return UIPalette.BG_SOFT_LEMON
+		"EPIC":
+			return UIPalette.BG_SOFT_PEACH
+		"RARE":
+			return UIPalette.BG_SOFT_SKY
+		_:
+			return Color(0.988, 0.982, 0.996, 1.0)
+
+
 func _update_card_state(w: Dictionary, item_id: String, item: Dictionary, is_equipped: bool, cur_coins: int) -> void:
 	var panel: PanelContainer = w["panel"]
 	var btn: Button = w["btn"]
 	var owned := ProfileStore.owns_item(_active_tab, item_id)
 	var price := int(item.get("price_coins", 0))
-	panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(UIPalette.ACCENT_MINT if is_equipped else Color(1.0, 1.0, 1.0, 0.14), 16))
+	var rarity := str(item.get("rarity", "starter")).to_upper()
+	var bdr := UIPalette.ACCENT_MINT if is_equipped else UIPalette.INK_OUTLINE
+	panel.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(_rarity_card_bg(rarity, is_equipped), bdr, 20, 5 if is_equipped else 4))
 	if is_equipped:
 		btn.text = "✓ ĐANG DÙNG"
 		btn.disabled = true
 		btn.add_theme_stylebox_override("disabled", UIPalette.make_equipped_badge_style())
 		btn.add_theme_color_override("font_disabled_color", UIPalette.ACCENT_MINT)
+		btn.add_theme_constant_override("outline_size", 0)
 	else:
 		btn.text = "CHỌN" if owned else "%d XU" % price
 		btn.disabled = not owned and cur_coins < price
@@ -355,33 +422,47 @@ func _update_card_state(w: Dictionary, item_id: String, item: Dictionary, is_equ
 
 func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Control:
 	var is_mob := PlatformProfile.is_mobile()
+	var rarity := str(item.get("rarity", "starter")).to_upper()
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.custom_minimum_size = Vector2(0.0, 224.0) if is_mob else Vector2(256.0, 224.0)
-	panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(UIPalette.ACCENT_MINT if is_equipped else Color(1.0, 1.0, 1.0, 0.14), 16))
+	panel.custom_minimum_size = Vector2(0.0, 232.0) if is_mob else Vector2(256.0, 232.0)
+	panel.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(_rarity_card_bg(rarity, is_equipped), UIPalette.ACCENT_MINT if is_equipped else UIPalette.INK_OUTLINE, 20, 4))
 	UIPalette.make_scroll_card_pass(panel)
 
 	var pad := MarginContainer.new()
-	pad.add_theme_constant_override("margin_left", 12)
-	pad.add_theme_constant_override("margin_right", 12)
+	pad.add_theme_constant_override("margin_left", 11)
+	pad.add_theme_constant_override("margin_right", 11)
 	pad.add_theme_constant_override("margin_top", 10)
 	pad.add_theme_constant_override("margin_bottom", 10)
 	panel.add_child(pad)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
+	vbox.add_theme_constant_override("separation", 5)
 	pad.add_child(vbox)
 
+	var preview_frame := PanelContainer.new()
+	var pf_st := StyleBoxFlat.new()
+	pf_st.bg_color = Color(1.0, 1.0, 1.0, 0.92)
+	pf_st.set_corner_radius_all(16)
+	pf_st.set_border_width_all(2)
+	pf_st.border_color = Color(0.84, 0.80, 0.90, 0.95)
+	pf_st.content_margin_left = 4
+	pf_st.content_margin_right = 4
+	pf_st.content_margin_top = 4
+	pf_st.content_margin_bottom = 4
+	preview_frame.add_theme_stylebox_override("panel", pf_st)
+	UIPalette.make_scroll_card_pass(preview_frame)
+	vbox.add_child(preview_frame)
+
 	var preview := TextureRect.new()
-	preview.custom_minimum_size = Vector2(0.0, 114.0)
+	preview.custom_minimum_size = Vector2(0.0, 112.0)
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var tp := str(item.get("preview_texture", ""))
 	preview.texture = _load_preview_tex(tp)
-	vbox.add_child(preview)
+	preview_frame.add_child(preview)
 
-	var rarity := str(item.get("rarity", "starter")).to_upper()
-	var rarity_col := Color(1.0, 0.78, 0.22) if rarity == "LEGENDARY" else (Color(0.84, 0.42, 1.0) if rarity == "EPIC" else (Color(0.28, 0.88, 1.0) if rarity == "RARE" else Color(0.72, 0.84, 0.94)))
+	var rarity_col := UIPalette.ACCENT_GOLD if rarity == "LEGENDARY" else (UIPalette.ACCENT_PINK if rarity == "EPIC" else (UIPalette.ACCENT_CYAN if rarity == "RARE" else UIPalette.TEXT_MUTED))
 	var name_lbl := UIPalette.make_label(str(item.get("display_name", item_id)), 15, UIPalette.TEXT_PRIMARY, &"extrabold")
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(name_lbl)
@@ -399,14 +480,26 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 			sk_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			sk_ico.texture = sk_tex
 			sk_row.add_child(sk_ico)
-		var sk_lbl := UIPalette.make_label(str(sk.get("title", "")) if sk_tex != null else str(sk["badge"]), 11, sk["accent_color"] as Color, &"extrabold")
+		var sk_lbl := UIPalette.make_label(str(sk.get("title", "")) if sk_tex != null else str(sk["badge"]), 11, UIPalette.readable_accent_on_cream(sk["accent_color"] as Color), &"extrabold")
 		sk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		sk_row.add_child(sk_lbl)
 		vbox.add_child(sk_row)
 	else:
-		var r_lbl := UIPalette.make_label(rarity, 10, rarity_col, &"extrabold")
+		var r_wrap := CenterContainer.new()
+		var r_badge := PanelContainer.new()
+		var rb_st := StyleBoxFlat.new()
+		rb_st.bg_color = Color(rarity_col.r, rarity_col.g, rarity_col.b, 0.14)
+		rb_st.set_corner_radius_all(999)
+		rb_st.content_margin_left = 10
+		rb_st.content_margin_right = 10
+		rb_st.content_margin_top = 1
+		rb_st.content_margin_bottom = 1
+		r_badge.add_theme_stylebox_override("panel", rb_st)
+		var r_lbl := UIPalette.make_label("★ " + rarity if rarity == "LEGENDARY" else rarity, 10, rarity_col, &"extrabold")
 		r_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vbox.add_child(r_lbl)
+		r_badge.add_child(r_lbl)
+		r_wrap.add_child(r_badge)
+		vbox.add_child(r_wrap)
 
 	var btn := UIPalette.make_button("CHỌN", &"primary", Vector2(0.0, 42.0 if is_mob else 36.0), 13)
 	var cat_copy := _active_tab

@@ -283,13 +283,18 @@ func _draw() -> void:
 
 	var col := accent_color
 	if disabled_visual:
-		col = col.lerp(Color(0.28, 0.34, 0.44), 0.68)
-	var bg := Color(col.r, col.g, col.b, a) if _is_down else Color(col.r * 0.84, col.g * 0.84, col.b * 0.84, 0.84 * a)
+		col = col.lerp(Color(0.62, 0.60, 0.70), 0.64)
+	var bg := Color(col.r, col.g, col.b, a) if _is_down else Color(col.lightened(0.08).r, col.lightened(0.08).g, col.lightened(0.08).b, 0.90 * a)
 
-	# Shadowed dark outline + main glossy fill + subtle top highlight arc
-	draw_circle(center, r + 3.5, Color(0.05, 0.08, 0.13, 0.90 * a))
-	draw_circle(center, r, bg)
-	draw_arc(center, r - 2.0, -PI * 0.82, -PI * 0.18, 22, Color(1.0, 1.0, 1.0, 0.34 * a), 2.4, true)
+	# Chibi Candy Jelly Pad: soft bottom plush lip + espresso ink outline + white sticker rim + candy gloss bubble!
+	var ink := Color(0.176, 0.137, 0.271, 0.92 * a)
+	draw_circle(center + Vector2(0.0, 3.0 if not _is_down else 1.0), r + 3.5, ink)
+	draw_circle(center, r + 3.0, ink)
+	draw_circle(center, r + 1.0, Color(1.0, 0.992, 0.975, 0.92 * a))
+	draw_circle(center, r - 1.5, bg)
+	# Plump kawaii candy glossy highlight arc & sparkle dot at top-left!
+	draw_arc(center, r - 6.0, -PI * 0.84, -PI * 0.22, 22, Color(1.0, 1.0, 1.0, 0.50 * a), 4.2, true)
+	draw_circle(center + Vector2(-r * 0.36, -r * 0.42), maxf(2.4, r * 0.08), Color(1.0, 1.0, 1.0, 0.62 * a))
 
 	# Subtle 4-way mini compass dots on 2D Aim-Stick pads (quiet affordance that dragging steers aim!)
 	if _uses_swipe_aim() and not disabled_visual and not _is_down:
@@ -343,16 +348,22 @@ func _draw() -> void:
 		else:
 			eff_sub = "MAX JUMP!"
 	var font := UIPalette.FONT_EXTRABOLD
-	var txt_col := Color(0.06, 0.09, 0.14, 0.98) if (_is_down and not disabled_visual) else Color(1.0, 1.0, 1.0, 0.96 if not disabled_visual else 0.72)
+	var txt_col := Color(0.176, 0.137, 0.271, 0.98) if (_is_down and not disabled_visual) else Color(1.0, 0.995, 0.985, 0.98 if not disabled_visual else 0.78)
 	var scale_f := clampf(minf(size.x, size.y) / 92.0, 0.76, 1.25)
 	var fsize := int(round((14.0 if label_text.length() <= 6 else 12.0) * scale_f))
 	var tsize := font.get_string_size(label_text, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
 	var y_off := -4.0 * scale_f if eff_sub != "" else 0.0
-	draw_string(font, center + Vector2(-tsize.x * 0.5, tsize.y * 0.28 + y_off), label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, txt_col)
+	var tpos := center + Vector2(-tsize.x * 0.5, tsize.y * 0.28 + y_off)
+	if not _is_down:
+		draw_string_outline(font, tpos, label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 4, Color(0.176, 0.137, 0.271, 0.82 * a))
+	draw_string(font, tpos, label_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, txt_col)
 
 	if eff_sub != "":
 		var sfont := UIPalette.FONT_BOLD
 		var ssize := int(round(10.0 * scale_f))
 		var st_sz := sfont.get_string_size(eff_sub, HORIZONTAL_ALIGNMENT_CENTER, -1, ssize)
-		var sub_col := Color(0.08, 0.12, 0.18, 0.88) if (_is_down and not disabled_visual) else Color(1.0, 0.96, 0.78, 0.90 if not disabled_visual else 0.65)
-		draw_string(sfont, center + Vector2(-st_sz.x * 0.5, st_sz.y * 0.30 + 13.0 * scale_f), eff_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, ssize, sub_col)
+		var sub_col := Color(0.176, 0.137, 0.271, 0.90) if (_is_down and not disabled_visual) else Color(1.0, 0.98, 0.82, 0.96 if not disabled_visual else 0.72)
+		var spos := center + Vector2(-st_sz.x * 0.5, st_sz.y * 0.30 + 13.0 * scale_f)
+		if not _is_down:
+			draw_string_outline(sfont, spos, eff_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, ssize, 3, Color(0.176, 0.137, 0.271, 0.75 * a))
+		draw_string(sfont, spos, eff_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, ssize, sub_col)

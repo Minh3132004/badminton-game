@@ -94,28 +94,15 @@ func _make_input(placeholder: String, is_secret: bool = false, max_len: int = 32
 	le.secret = is_secret
 	le.max_length = max_len
 	le.custom_minimum_size = Vector2(0.0, 46.0 if is_mob else 40.0)
-	le.add_theme_font_override("font", UIPalette.FONT_BOLD)
 	le.add_theme_font_size_override("font_size", 15 if is_mob else 14)
-	le.add_theme_color_override("font_color", UIPalette.TEXT_PRIMARY)
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.05, 0.09, 0.16, 0.92)
-	st.set_corner_radius_all(11)
-	st.set_border_width_all(1)
-	st.border_color = Color(0.24, 0.88, 1.0, 0.40)
-	st.content_margin_left = 12
-	st.content_margin_right = 12
-	le.add_theme_stylebox_override("normal", st)
-	var st_f := st.duplicate() as StyleBoxFlat
-	st_f.border_color = UIPalette.ACCENT_CYAN
-	st_f.set_border_width_all(2)
-	le.add_theme_stylebox_override("focus", st_f)
+	UIPalette.style_line_edit(le)
 	return le
 
 
 func _build_ui() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.05, 0.11, 0.72)
+	dim.color = UIPalette.DIM_PASTEL
 	add_child(dim)
 
 	var is_mob := PlatformProfile.is_mobile()
@@ -147,15 +134,15 @@ func _build_ui() -> void:
 		scroll_host = center
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(450.0 if is_mob else 430.0, 0.0)
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.22, 0.88, 1.0, 0.62), 22))
+	card.custom_minimum_size = Vector2(450.0 if is_mob else 440.0, 0.0)
+	card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 26, 6))
 	UIPalette.make_scroll_card_pass(card)
 	scroll_host.add_child(card)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 24)
 	pad.add_theme_constant_override("margin_right", 24)
-	pad.add_theme_constant_override("margin_top", 20)
+	pad.add_theme_constant_override("margin_top", 18)
 	pad.add_theme_constant_override("margin_bottom", 20)
 	card.add_child(pad)
 
@@ -163,11 +150,14 @@ func _build_ui() -> void:
 	v.add_theme_constant_override("separation", 11)
 	pad.add_child(v)
 
-	# Header
+	# Header with cute waving mascot
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
 	v.add_child(head)
+	head.add_child(UIPalette.make_mascot_rect(&"wave", 42.0))
 	_title_lbl = UIPalette.make_label("TÀI KHOẢN NGƯỜI CHƠI", 20, UIPalette.TEXT_PRIMARY, &"extrabold")
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	head.add_child(_title_lbl)
 
 	var close_btn := UIPalette.make_button("✕", &"glass", Vector2(38.0, 36.0), 15)
@@ -258,7 +248,7 @@ func _build_ui() -> void:
 	v.add_child(_logged_view)
 
 	var info_card := PanelContainer.new()
-	info_card.add_theme_stylebox_override("panel", UIPalette.make_pill_box(Color(0.08, 0.16, 0.28, 0.90), UIPalette.ACCENT_MINT, 14))
+	info_card.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_MINT, UIPalette.ACCENT_MINT, 16))
 	_logged_view.add_child(info_card)
 	var ip := MarginContainer.new()
 	ip.add_theme_constant_override("margin_left", 14)

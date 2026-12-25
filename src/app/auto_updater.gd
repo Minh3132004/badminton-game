@@ -520,7 +520,7 @@ func _build_overlay() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.05, 0.11, 0.84)
+	dim.color = UIPalette.DIM_PASTEL
 	_root.add_child(dim)
 
 	var center := CenterContainer.new()
@@ -529,27 +529,31 @@ func _build_overlay() -> void:
 
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(440.0, 0.0)
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.22, 0.88, 1.0, 0.65), 22))
+	card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 26, 6))
 	center.add_child(card)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 28)
 	pad.add_theme_constant_override("margin_right", 28)
-	pad.add_theme_constant_override("margin_top", 24)
-	pad.add_theme_constant_override("margin_bottom", 24)
+	pad.add_theme_constant_override("margin_top", 20)
+	pad.add_theme_constant_override("margin_bottom", 22)
 	card.add_child(pad)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 16)
+	v.add_theme_constant_override("separation", 14)
 	pad.add_child(v)
 
-	_title_lbl = UIPalette.make_label("⚡ ĐANG CẬP NHẬT PHIÊN BẢN MỚI", 20, UIPalette.ACCENT_CYAN, &"extrabold")
+	var upd_m := CenterContainer.new()
+	upd_m.add_child(UIPalette.make_mascot_rect(&"cheer", 72.0))
+	v.add_child(upd_m)
+
+	_title_lbl = UIPalette.make_label("⚡ ĐANG CẬP NHẬT PHIÊN BẢN MỚI", 20, UIPalette.ACCENT_BLUE, &"extrabold")
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(_title_lbl)
 
 	_bar_bg = ColorRect.new()
-	_bar_bg.custom_minimum_size = Vector2(0.0, 12.0)
-	_bar_bg.color = Color(0.06, 0.10, 0.18, 0.92)
+	_bar_bg.custom_minimum_size = Vector2(0.0, 14.0)
+	_bar_bg.color = Color(0.88, 0.92, 0.98, 0.96)
 	v.add_child(_bar_bg)
 
 	_bar_fill = ColorRect.new()

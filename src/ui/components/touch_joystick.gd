@@ -165,26 +165,28 @@ func _draw() -> void:
 	var idle_mult := 1.0 if is_pressed else (0.34 if floating_mode else 0.72)
 	var a := control_opacity * idle_mult
 
-	# Outer dark crisp rim + translucent glass base
-	draw_circle(c, _max_r + 3.5, Color(0.05, 0.08, 0.14, 0.58 * a))
-	draw_circle(c, _max_r, Color(0.11, 0.17, 0.27, 0.42 * a))
-	draw_arc(c, _max_r, 0.0, TAU, 48, Color(0.45, 0.88, 1.0, (0.55 if is_pressed else 0.34) * a), 2.2, true)
+	# Soft Chibi Cloud-Cream Base + Espresso-Indigo Ink Rim
+	var ink := Color(0.176, 0.137, 0.271, 0.66 * a)
+	draw_circle(c, _max_r + 3.5, ink)
+	draw_circle(c, _max_r, Color(0.996, 0.988, 0.968, 0.58 * a))
+	draw_arc(c, _max_r, 0.0, TAU, 48, Color(0.28, 0.72, 1.0, (0.85 if is_pressed else 0.52) * a), 2.8, true)
 
-	# Subtle 4-way crosshair ticks inside base ring
-	var tick_col := Color(0.85, 0.94, 1.0, 0.24 * a)
+	# Subtle 4-way pastel ticks inside base ring
+	var tick_col := Color(0.176, 0.137, 0.271, 0.28 * a)
 	var t_in := _max_r * 0.62
-	var t_out := _max_r * 0.84
+	var t_out := _max_r * 0.82
 	for dir: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-		draw_line(c + dir * t_in, c + dir * t_out, tick_col, 2.0, true)
+		draw_line(c + dir * t_in, c + dir * t_out, tick_col, 2.4, true)
 
 	# Directional glow arc along current steering angle
 	if is_pressed and value.length_squared() > 0.02:
 		var ang := value.angle()
-		draw_arc(c, _max_r - 2.0, ang - 0.52, ang + 0.52, 20, Color(0.22, 0.94, 1.0, 0.92 * control_opacity), 4.5, true)
+		draw_arc(c, _max_r - 2.0, ang - 0.52, ang + 0.52, 20, Color(0.98, 0.52, 0.74, 0.94 * control_opacity), 5.0, true)
 
-	# Thumb knob
+	# Plump Glossy Sky-Candy Thumb Knob
 	var knob_r := BASE_KNOB_RADIUS * control_scale * (1.06 if is_pressed else 0.94)
 	var knob := c + value * _max_r
-	draw_circle(knob, knob_r + 3.0, Color(0.04, 0.07, 0.12, 0.86 * a))
-	draw_circle(knob, knob_r, Color(0.22, 0.90, 1.0, (0.95 if is_pressed else 0.76) * a))
-	draw_circle(knob, knob_r * 0.46, Color(0.92, 0.99, 1.0, (0.55 if is_pressed else 0.32) * a))
+	draw_circle(knob + Vector2(0.0, 2.5), knob_r + 3.0, Color(0.176, 0.137, 0.271, 0.85 * a))
+	draw_circle(knob, knob_r + 1.0, Color(1.0, 0.995, 0.985, 0.95 * a))
+	draw_circle(knob, knob_r - 1.5, Color(0.32, 0.74, 1.0, (0.96 if is_pressed else 0.82) * a))
+	draw_circle(knob + Vector2(-knob_r * 0.26, -knob_r * 0.28), knob_r * 0.30, Color(1.0, 1.0, 1.0, (0.72 if is_pressed else 0.48) * a))

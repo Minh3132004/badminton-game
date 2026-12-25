@@ -151,32 +151,39 @@ class _DraggableControlItem extends Control:
 			draw_line(c + Vector2(0.0, r + 4.0), c + Vector2(0.0, r + 12.0), sel_col, 2.0, true)
 
 		if is_joystick:
-			draw_circle(c, r + 3.0, Color(0.05, 0.08, 0.14, 0.58 * a))
-			draw_circle(c, r, Color(0.11, 0.17, 0.27, 0.48 * a))
-			draw_arc(c, r, 0.0, TAU, 44, Color(0.45, 0.88, 1.0, 0.72 * a), 2.4, true)
+			var ink := Color(0.176, 0.137, 0.271, 0.70 * a)
+			draw_circle(c, r + 3.0, ink)
+			draw_circle(c, r, Color(0.996, 0.988, 0.968, 0.62 * a))
+			draw_arc(c, r, 0.0, TAU, 44, Color(0.28, 0.72, 1.0, 0.82 * a), 2.8, true)
 			var knob_r := r * 0.38
-			draw_circle(c, knob_r + 2.5, Color(0.04, 0.07, 0.12, 0.84 * a))
-			draw_circle(c, knob_r, Color(0.22, 0.90, 1.0, 0.88 * a))
+			draw_circle(c, knob_r + 2.5, Color(0.176, 0.137, 0.271, 0.85 * a))
+			draw_circle(c, knob_r, Color(0.32, 0.74, 1.0, 0.90 * a))
 			var mode_lbl := "THẢ NỔI" if joy_mode == "floating" else "CỐ ĐỊNH"
 			var mfont := UIPalette.FONT_BOLD
 			var msz := mfont.get_string_size(mode_lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 10)
-			draw_string(mfont, c + Vector2(-msz.x * 0.5, r - 8.0), mode_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.96, 0.78, 0.96))
+			draw_string(mfont, c + Vector2(-msz.x * 0.5, r - 8.0), mode_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.176, 0.137, 0.271, 0.96))
 		else:
-			var bg := Color(accent_color.r * 0.84, accent_color.g * 0.84, accent_color.b * 0.84, 0.84 * a)
-			draw_circle(c, r + 3.2, Color(0.05, 0.08, 0.13, 0.88 * a))
-			draw_circle(c, r, bg)
-			draw_arc(c, r - 2.0, -PI * 0.82, -PI * 0.18, 20, Color(1.0, 1.0, 1.0, 0.34 * a), 2.2, true)
+			var ink := Color(0.176, 0.137, 0.271, 0.90 * a)
+			var bg := Color(accent_color.lightened(0.08).r, accent_color.lightened(0.08).g, accent_color.lightened(0.08).b, 0.90 * a)
+			draw_circle(c + Vector2(0.0, 2.5), r + 3.2, ink)
+			draw_circle(c, r + 1.0, Color(1.0, 0.992, 0.975, 0.92 * a))
+			draw_circle(c, r - 1.5, bg)
+			draw_arc(c, r - 5.5, -PI * 0.84, -PI * 0.22, 20, Color(1.0, 1.0, 1.0, 0.48 * a), 3.6, true)
 			var font := UIPalette.FONT_EXTRABOLD
 			var sc_f := clampf(minf(size.x, size.y) / 92.0, 0.72, 1.35)
 			var fsize := int(round((14.0 if title_text.length() <= 6 else 12.0) * sc_f))
 			var tsz := font.get_string_size(title_text, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
 			var y_off := -4.0 * sc_f if sub_text != "" else 0.0
-			draw_string(font, c + Vector2(-tsz.x * 0.5, tsz.y * 0.28 + y_off), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1.0, 1.0, 1.0, 0.96))
+			var tpos := c + Vector2(-tsz.x * 0.5, tsz.y * 0.28 + y_off)
+			draw_string_outline(font, tpos, title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 4, Color(0.176, 0.137, 0.271, 0.80 * a))
+			draw_string(font, tpos, title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1.0, 0.995, 0.985, 0.98))
 			if sub_text != "":
 				var sfont := UIPalette.FONT_BOLD
 				var ssize := int(round(9.5 * sc_f))
 				var st_sz := sfont.get_string_size(sub_text, HORIZONTAL_ALIGNMENT_CENTER, -1, ssize)
-				draw_string(sfont, c + Vector2(-st_sz.x * 0.5, st_sz.y * 0.30 + 13.0 * sc_f), sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, ssize, Color(1.0, 0.96, 0.78, 0.88))
+				var spos := c + Vector2(-st_sz.x * 0.5, st_sz.y * 0.30 + 13.0 * sc_f)
+				draw_string_outline(sfont, spos, sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, ssize, 3, Color(0.176, 0.137, 0.271, 0.75 * a))
+				draw_string(sfont, spos, sub_text, HORIZONTAL_ALIGNMENT_LEFT, -1, ssize, Color(1.0, 0.98, 0.82, 0.94))
 
 
 func _ready() -> void:
@@ -661,8 +668,8 @@ func _on_cancel_pressed() -> void:
 
 
 func _draw() -> void:
-	# Dim background
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.05, 0.10, 0.62), true)
+	# Dreamy pastel dim background
+	draw_rect(Rect2(Vector2.ZERO, size), UIPalette.DIM_PASTEL, true)
 	var sr := _get_safe_rect()
 	# Subtle Safe Area boundary border
 	draw_rect(sr, Color(0.22, 0.88, 1.0, 0.22), false, 1.5)

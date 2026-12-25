@@ -41,7 +41,7 @@ func _build_ui() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.04, 0.09, 0.72)
+	dim.color = UIPalette.DIM_PASTEL
 	add_child(dim)
 
 	var center := CenterContainer.new()
@@ -49,28 +49,31 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(560.0 if is_mob else 620.0, 440.0 if is_mob else 480.0)
-	card.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.22, 0.90, 1.0, 0.56), 22))
+	card.custom_minimum_size = Vector2(560.0 if is_mob else 630.0, 440.0 if is_mob else 490.0)
+	card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 26, 6))
 	center.add_child(card)
 
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", 20 if is_mob else 24)
 	pad.add_theme_constant_override("margin_right", 20 if is_mob else 24)
-	pad.add_theme_constant_override("margin_top", 16 if is_mob else 20)
+	pad.add_theme_constant_override("margin_top", 14 if is_mob else 18)
 	pad.add_theme_constant_override("margin_bottom", 16 if is_mob else 20)
 	card.add_child(pad)
 
 	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 12)
+	root_v.add_theme_constant_override("separation", 10)
 	pad.add_child(root_v)
 
-	# Header
+	# Header with Glasses-Wearing Guide Shuttlecock Mascot!
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	root_v.add_child(head)
 
-	var ttl := UIPalette.make_label("📖 SỔ TAY KỸ THUẬT", 20 if is_mob else 22, UIPalette.ACCENT_CYAN, &"extrabold")
+	head.add_child(UIPalette.make_mascot_rect(&"guide", 48.0))
+
+	var ttl := UIPalette.make_label("SỔ TAY KỸ THUẬT CHIBI", 21 if is_mob else 23, UIPalette.ACCENT_BLUE, &"extrabold")
 	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ttl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	head.add_child(ttl)
 
 	var close_btn := UIPalette.make_button("✕", &"glass", Vector2(40.0, 38.0), 15)
@@ -164,7 +167,8 @@ func _build_ui() -> void:
 
 func _add_tip_row(parent: VBoxContainer, title: String, desc: String, accent: Color) -> void:
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(accent.r, accent.g, accent.b, 0.34), 12))
+	var tint := UIPalette.BG_CREAM.lerp(Color(accent.r, accent.g, accent.b, 1.0), 0.12)
+	box.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(tint, Color(accent.r, accent.g, accent.b, 0.65), 16))
 	UIPalette.make_scroll_card_pass(box)
 	parent.add_child(box)
 	var mp := MarginContainer.new()
@@ -176,8 +180,8 @@ func _add_tip_row(parent: VBoxContainer, title: String, desc: String, accent: Co
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	mp.add_child(v)
-	var tl := UIPalette.make_label(title, 13, accent, &"extrabold")
-	var dl := UIPalette.make_label(desc, 12, Color(0.90, 0.94, 0.99), &"medium")
+	var tl := UIPalette.make_label(title, 14, UIPalette.readable_accent_on_cream(accent), &"extrabold")
+	var dl := UIPalette.make_label(desc, 12, UIPalette.TEXT_PRIMARY, &"bold")
 	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(tl)
 	v.add_child(dl)

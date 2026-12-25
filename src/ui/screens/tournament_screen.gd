@@ -11,6 +11,7 @@ var _root_margin: MarginContainer
 var _bracket_cols: HBoxContainer
 var _spotlight_panel: PanelContainer
 var _spotlight_portrait: TextureRect
+var _spotlight_mascot: TextureRect
 var _spotlight_title: Label
 var _spotlight_sub: Label
 var _play_btn: Button
@@ -82,7 +83,7 @@ func _build_layout() -> void:
 
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.03, 0.05, 0.11, 0.64)
+	dim.color = Color(0.14, 0.16, 0.30, 0.42)
 	add_child(dim)
 
 	_root_margin = MarginContainer.new()
@@ -97,34 +98,53 @@ func _build_layout() -> void:
 	root_v.add_theme_constant_override("separation", 10 if is_mob else 14)
 	_root_margin.add_child(root_v)
 
-	# --- Top Bar ---
+	# --- Cute Cream Ribbon Top Bar ---
+	var top_bar_panel := PanelContainer.new()
+	top_bar_panel.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_CREAM, UIPalette.INK_OUTLINE, 22, 5))
+	root_v.add_child(top_bar_panel)
+	var top_pad := MarginContainer.new()
+	top_pad.add_theme_constant_override("margin_left", 14)
+	top_pad.add_theme_constant_override("margin_right", 14)
+	top_pad.add_theme_constant_override("margin_top", 8)
+	top_pad.add_theme_constant_override("margin_bottom", 8)
+	top_bar_panel.add_child(top_pad)
+
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 12)
-	root_v.add_child(top)
+	top_pad.add_child(top)
 
-	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(110.0, 46.0) if is_mob else Vector2(104.0, 40.0), 13)
+	var back_btn := UIPalette.make_button("← SẢNH", &"glass", Vector2(110.0, 44.0) if is_mob else Vector2(104.0, 40.0), 13)
 	back_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		GameBus.request_return_to_title.emit()
 	)
 	top.add_child(back_btn)
 
-	top.add_child(UIPalette.make_icon_rect(&"tournament", 34.0))
+	top.add_child(UIPalette.make_icon_rect(&"tournament", 36.0))
 
-	var title_lbl := UIPalette.make_label("CÚP GRAND SLAM", 22, UIPalette.ACCENT_GOLD, &"extrabold")
+	var title_lbl := UIPalette.make_label("CÚP GRAND SLAM CHIBI", 23, UIPalette.ACCENT_GOLD, &"extrabold")
 	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(title_lbl)
 
+	var cup_pill := PanelContainer.new()
+	cup_pill.add_theme_stylebox_override("panel", UIPalette.make_soft_subcard(UIPalette.BG_SOFT_LEMON, UIPalette.ACCENT_AMBER, 999))
+	var cup_pad := MarginContainer.new()
+	cup_pad.add_theme_constant_override("margin_left", 12)
+	cup_pad.add_theme_constant_override("margin_right", 14)
+	cup_pad.add_theme_constant_override("margin_top", 4)
+	cup_pad.add_theme_constant_override("margin_bottom", 4)
+	cup_pill.add_child(cup_pad)
 	var cup_stat := HBoxContainer.new()
 	cup_stat.add_theme_constant_override("separation", 6)
 	cup_stat.alignment = BoxContainer.ALIGNMENT_CENTER
-	cup_stat.add_child(UIPalette.make_icon_rect(&"tournament", 22.0))
-	_trophy_lbl = UIPalette.make_label("CÚP: 0", 14, UIPalette.ACCENT_AMBER, &"extrabold")
+	cup_stat.add_child(UIPalette.make_icon_rect(&"crown", 22.0))
+	_trophy_lbl = UIPalette.make_label("CÚP: 0", 14, UIPalette.ACCENT_GOLD, &"extrabold")
 	cup_stat.add_child(_trophy_lbl)
-	top.add_child(cup_stat)
+	cup_pad.add_child(cup_stat)
+	top.add_child(cup_pill)
 
-	_reset_btn = UIPalette.make_button("↻ GIẢI MỚI", &"glass", Vector2(124.0, 46.0) if is_mob else Vector2(118.0, 40.0), 12)
+	_reset_btn = UIPalette.make_button("↻ GIẢI MỚI", &"glass", Vector2(124.0, 44.0) if is_mob else Vector2(118.0, 40.0), 12)
 	_reset_btn.pressed.connect(func() -> void:
 		GameBus.ui_clicked.emit()
 		TournamentManager.start_new_cup()
@@ -159,14 +179,15 @@ func _build_layout() -> void:
 	_spotlight_panel.add_child(sp_pad)
 
 	var sp_row := HBoxContainer.new()
-	sp_row.add_theme_constant_override("separation", 16)
+	sp_row.add_theme_constant_override("separation", 14)
 	sp_pad.add_child(sp_row)
 
-	_spotlight_portrait = TextureRect.new()
-	_spotlight_portrait.custom_minimum_size = Vector2(64.0, 64.0)
-	_spotlight_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_spotlight_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	sp_row.add_child(_spotlight_portrait)
+	_spotlight_mascot = UIPalette.make_mascot_rect(&"cheer", 62.0)
+	sp_row.add_child(_spotlight_mascot)
+
+	var sp_av := UIPalette.make_sticker_avatar(null, 60.0, UIPalette.ACCENT_AMBER, 16)
+	_spotlight_portrait = sp_av.get_node("AvatarTex") as TextureRect
+	sp_row.add_child(sp_av)
 
 	var sp_info := VBoxContainer.new()
 	sp_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -198,10 +219,9 @@ func _refresh_bracket() -> void:
 		_bracket_cols.add_child(col)
 
 		var is_cur := r == TournamentManager.current_round and not TournamentManager.player_eliminated and not TournamentManager.player_champion
-		var h_col := UIPalette.ACCENT_AMBER if is_cur else UIPalette.ACCENT_CYAN
-		var head := UIPalette.make_label(col_titles[r], 13, h_col, &"extrabold")
-		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		col.add_child(head)
+		var h_bg := UIPalette.ACCENT_AMBER if is_cur else UIPalette.ACCENT_BLUE
+		var head_pill := UIPalette.make_ribbon_badge(col_titles[r], h_bg, UIPalette.INK_OUTLINE if is_cur else UIPalette.TEXT_LIGHT, 13)
+		col.add_child(head_pill)
 
 		var m_holder := VBoxContainer.new()
 		m_holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -215,35 +235,42 @@ func _refresh_bracket() -> void:
 
 		if r == 2 and TournamentManager.player_champion:
 			var champ := PanelContainer.new()
-			var cst := StyleBoxFlat.new()
-			cst.bg_color = Color(0.22, 0.16, 0.04, 0.90)
-			cst.set_corner_radius_all(16)
-			cst.set_border_width_all(2)
-			cst.border_color = UIPalette.ACCENT_AMBER
-			champ.add_theme_stylebox_override("panel", cst)
+			champ.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(UIPalette.BG_SOFT_LEMON, UIPalette.INK_OUTLINE, 20, 5))
 			var cp := MarginContainer.new()
-			cp.add_theme_constant_override("margin_top", 12)
-			cp.add_theme_constant_override("margin_bottom", 12)
+			cp.add_theme_constant_override("margin_left", 12)
+			cp.add_theme_constant_override("margin_right", 12)
+			cp.add_theme_constant_override("margin_top", 10)
+			cp.add_theme_constant_override("margin_bottom", 10)
 			champ.add_child(cp)
-			var cl := UIPalette.make_label("🏆 TÂN VÔ ĐỊCH GRAND SLAM! 🏆", 15, UIPalette.ACCENT_AMBER, &"extrabold")
-			cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			cp.add_child(cl)
+			var ch_row := HBoxContainer.new()
+			ch_row.alignment = BoxContainer.ALIGNMENT_CENTER
+			ch_row.add_theme_constant_override("separation", 8)
+			ch_row.add_child(UIPalette.make_mascot_rect(&"win", 46.0))
+			var cl := UIPalette.make_label("TÂN VÔ ĐỊCH GRAND SLAM! ★", 15, UIPalette.ACCENT_GOLD, &"extrabold")
+			ch_row.add_child(cl)
+			cp.add_child(ch_row)
 			m_holder.add_child(champ)
 
 	# Update bottom spotlight bar
 	if TournamentManager.player_champion:
+		if _spotlight_mascot != null:
+			_spotlight_mascot.texture = UIPalette.get_mascot_tex(&"win")
 		_spotlight_title.text = "🏆 CHÚC MỪNG! BẠN ĐÃ ĐOẠT CÚP VÔ ĐỊCH GRAND SLAM!"
 		_spotlight_sub.text = "Phần thưởng +350 XU · +400 XP · Thành tích Nhà Vô Địch đã được mở khóa!"
 		var my_sk := HeroSkillDB.get_skill_for_outfit(ProfileStore.get_equipped_outfit_id())
 		_set_portrait(str(my_sk.get("portrait", "")))
 		_play_btn.text = "↻ KHỞI TRANH MÙA MỚI"
 	elif TournamentManager.player_eliminated:
+		if _spotlight_mascot != null:
+			_spotlight_mascot.texture = UIPalette.get_mascot_tex(&"lose")
 		_spotlight_title.text = "BẠN ĐÃ DỪNG BƯỚC TẠI VÒNG %s" % TournamentManager.ROUND_NAMES[clampi(TournamentManager.current_round, 0, 2)]
 		_spotlight_sub.text = "Thử đổi nhân vật có Tuyệt Kỹ khắc chế hoặc nâng cấp vợt trong Tủ Đồ rồi phục thù!"
 		var my_sk := HeroSkillDB.get_skill_for_outfit(ProfileStore.get_equipped_outfit_id())
 		_set_portrait(str(my_sk.get("portrait", "")))
 		_play_btn.text = "↻ ĐẤU LẠI GIẢI MỚI"
 	else:
+		if _spotlight_mascot != null:
+			_spotlight_mascot.texture = UIPalette.get_mascot_tex(&"cheer")
 		var cfg := TournamentManager.get_next_match_config()
 		var opp_sk := HeroSkillDB.get_skill_for_outfit(str(cfg.get("opponent_outfit", "striker_blue")))
 		var court := CatalogDB.get_court(str(cfg.get("court_id", "indoor_maple")))
@@ -272,12 +299,9 @@ func _make_match_card(md: Dictionary, highlight_round: bool) -> PanelContainer:
 	var has_player := bool(a.get("is_player", false)) or bool(b.get("is_player", false))
 
 	var card := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.11, 0.18, 0.30, 0.90) if (has_player and highlight_round) else Color(0.07, 0.11, 0.20, 0.84)
-	st.set_corner_radius_all(12)
-	st.set_border_width_all(2 if (has_player and highlight_round) else 1)
-	st.border_color = UIPalette.ACCENT_AMBER if (has_player and highlight_round) else (Color(0.24, 0.90, 0.72, 0.45) if has_player else Color(1.0, 1.0, 1.0, 0.14))
-	card.add_theme_stylebox_override("panel", st)
+	var card_bg := UIPalette.BG_SOFT_LEMON if (has_player and highlight_round) else (UIPalette.BG_SOFT_MINT if has_player else UIPalette.BG_CREAM)
+	var card_bdr := UIPalette.ACCENT_AMBER if (has_player and highlight_round) else (UIPalette.ACCENT_MINT if has_player else UIPalette.INK_OUTLINE)
+	card.add_theme_stylebox_override("panel", UIPalette.make_chibi_card(card_bg, card_bdr, 18, 5 if (has_player and highlight_round) else 4))
 	UIPalette.make_scroll_card_pass(card)
 
 	var p := MarginContainer.new()
@@ -293,14 +317,14 @@ func _make_match_card(md: Dictionary, highlight_round: bool) -> PanelContainer:
 
 	v.add_child(_make_seed_row(a, win_side == 0, win_side == 1))
 	var div := ColorRect.new()
-	div.custom_minimum_size = Vector2(0.0, 1.0)
-	div.color = Color(1.0, 1.0, 1.0, 0.12)
+	div.custom_minimum_size = Vector2(0.0, 2.0)
+	div.color = Color(0.86, 0.82, 0.92, 0.85)
 	v.add_child(div)
 	v.add_child(_make_seed_row(b, win_side == 1, win_side == 0))
 
 	var sc := str(md.get("score_text", ""))
 	if sc != "":
-		var sl := UIPalette.make_label("Tỉ số: " + sc, 10, UIPalette.ACCENT_CYAN, &"bold")
+		var sl := UIPalette.make_label("Tỉ số: " + sc, 11, UIPalette.ACCENT_CYAN, &"extrabold")
 		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		v.add_child(sl)
 	return card
@@ -315,25 +339,20 @@ func _make_seed_row(seed: Dictionary, is_win: bool, is_loss: bool) -> HBoxContai
 
 	var oid := str(seed.get("outfit_id", "blaze_red"))
 	var sk := HeroSkillDB.get_skill_for_outfit(oid)
-	var icon := TextureRect.new()
-	icon.custom_minimum_size = Vector2(26.0, 26.0)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var p_path := str(sk.get("portrait", ""))
-	if ResourceLoader.exists(p_path):
-		icon.texture = load(p_path) as Texture2D
-	h.add_child(icon)
+	var p_tex: Texture2D = load(p_path) as Texture2D if ResourceLoader.exists(p_path) else null
+	h.add_child(UIPalette.make_sticker_avatar(p_tex, 26.0, UIPalette.ACCENT_MINT if is_win else UIPalette.ACCENT_PINK, 9))
 
 	var nm := str(seed.get("name", "Hero"))
 	if bool(seed.get("is_player", false)):
 		nm += " ★"
-	var col := UIPalette.ACCENT_MINT if is_win else (Color(0.55, 0.60, 0.68, 0.72) if is_loss else (UIPalette.ACCENT_AMBER if bool(seed.get("is_player", false)) else UIPalette.TEXT_PRIMARY))
-	var nl := UIPalette.make_label(nm, 12, col, &"extrabold" if is_win or bool(seed.get("is_player", false)) else &"bold")
+	var col := UIPalette.ACCENT_MINT if is_win else (Color(0.56, 0.52, 0.64, 0.78) if is_loss else (UIPalette.ACCENT_GOLD if bool(seed.get("is_player", false)) else UIPalette.TEXT_PRIMARY))
+	var nl := UIPalette.make_label(nm, 13, col, &"extrabold" if is_win or bool(seed.get("is_player", false)) else &"bold")
 	nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(nl)
 
 	if is_win:
-		h.add_child(UIPalette.make_label("✓", 12, UIPalette.ACCENT_MINT, &"extrabold"))
+		h.add_child(UIPalette.make_icon_rect(&"crown", 20.0))
 	return h
 
 
