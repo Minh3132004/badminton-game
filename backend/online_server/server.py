@@ -48,7 +48,8 @@ SQLITE_PATH = DATA_DIR / "badminton_global.db"
 WEB_DIST_DIR = Path(os.getenv("BADMINTON_WEB_DIST") or (_REPO_ROOT / "dist" / "web"))
 RELEASES_DIR = Path(os.getenv("BADMINTON_RELEASES_DIR") or (_REPO_ROOT / "releases"))
 PORTAL_STATIC_DIR = _SERVER_DIR / "static"
-RELEASES_BASE_URL = os.getenv("BADMINTON_RELEASES_BASE_URL", "").strip().rstrip("/")
+DEFAULT_RELEASES_BASE_URL = "https://github.com/Minh3132004/badminton-game/releases/latest/download"
+RELEASES_BASE_URL = (os.getenv("BADMINTON_RELEASES_BASE_URL", "").strip() or DEFAULT_RELEASES_BASE_URL).rstrip("/")
 ADMIN_KEY = os.getenv("BADMINTON_ADMIN_KEY", "").strip()
 ADMIN_USERNAME = os.getenv("BADMINTON_ADMIN_USERNAME", "").strip().lower()
 REQUIRE_LOGIN = os.getenv("BADMINTON_REQUIRE_LOGIN", "1").strip() in ("1", "true", "yes")
@@ -2367,37 +2368,54 @@ def get_catalog() -> JSONResponse:
     return JSONResponse(gd["catalog"], headers={"Cache-Control": "no-cache", "ETag": f'"cfg-v{gd["version"]}"'})
 
 
+def _fetch_remote_version_json() -> dict[str, Any]:
+    if not RELEASES_BASE_URL:
+        return {}
+    now = time.time()
+    if _REMOTE_VERSION_CACHE["data"] is not None and (now - float(_REMOTE_VERSION_CACHE["ts"])) < 60.0:
+        return dict(_REMOTE_VERSION_CACHE["data"])
+    try:
+        import urllib.request
+        req = urllib.request.Request(
+            f"{RELEASES_BASE_URL}/version.json",
+            headers={"User-Agent": "BadmintonPro-Server/1.0", "Cache-Control": "no-cache"},
+        )
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
+            raw = resp.read().decode("utf-8-sig")
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict) and (parsed.get("version") or parsed.get("android_pck_version")):
+                _REMOTE_VERSION_CACHE["ts"] = now
+                _REMOTE_VERSION_CACHE["data"] = parsed
+                return dict(parsed)
+    except Exception:
+        pass
+    return {}
+
+
 @app.get("/v1/version")
 def get_release_version() -> JSONResponse:
+    data: dict[str, Any] = {}
     vf = RELEASES_DIR / "version.json"
     if vf.exists():
         try:
-            data = json.loads(vf.read_text(encoding="utf-8-sig"))
-            if isinstance(data, dict) and (data.get("version") or data.get("android_pck_version")):
-                data["available"] = True
-                return JSONResponse(data, headers={"Cache-Control": "no-cache"})
+            local_d = json.loads(vf.read_text(encoding="utf-8-sig"))
+            if isinstance(local_d, dict):
+                data.update(local_d)
         except Exception:
             pass
-    if RELEASES_BASE_URL:
-        now = time.time()
-        if _REMOTE_VERSION_CACHE["data"] is not None and (now - float(_REMOTE_VERSION_CACHE["ts"])) < 60.0:
-            return JSONResponse(_REMOTE_VERSION_CACHE["data"], headers={"Cache-Control": "no-cache"})
-        try:
-            import urllib.request
-            req = urllib.request.Request(
-                f"{RELEASES_BASE_URL}/version.json",
-                headers={"User-Agent": "BadmintonPro-Server/1.0", "Cache-Control": "no-cache"},
-            )
-            with urllib.request.urlopen(req, timeout=4.0) as resp:
-                raw = resp.read().decode("utf-8-sig")
-                data = json.loads(raw)
-                if isinstance(data, dict) and (data.get("version") or data.get("android_pck_version")):
-                    data["available"] = True
-                    _REMOTE_VERSION_CACHE["ts"] = now
-                    _REMOTE_VERSION_CACHE["data"] = data
-                    return JSONResponse(data, headers={"Cache-Control": "no-cache"})
-        except Exception:
-            pass
+    # Merge Android OTA metadata from GitHub Releases if local VPS version.json only built Windows PC!
+    if not data.get("android_pck_version"):
+        remote_d = _fetch_remote_version_json()
+        if remote_d:
+            if not data:
+                data.update(remote_d)
+            else:
+                for k in ("android_pck_version", "android_pck_url", "android_pck_sha256", "android_pck_size", "android_min_engine"):
+                    if k in remote_d and not data.get(k):
+                        data[k] = remote_d[k]
+    if data.get("version") or data.get("android_pck_version"):
+        data["available"] = True
+        return JSONResponse(data, headers={"Cache-Control": "no-cache"})
     return JSONResponse({"available": False, "version": ""}, headers={"Cache-Control": "no-cache"})
 
 
@@ -2493,7 +2511,7 @@ def download_portal() -> HTMLResponse:
 
     exe_sz = _mb("BadmintonPro.exe", "108&nbsp;MB")
     zip_sz = _mb("BadmintonPro-Windows-PC.zip", "44&nbsp;MB")
-    apk_sz = _mb("BadmintonPro-Android.apk", "58&nbsp;MB")
+    apk_sz = _mb("BadmintonPro-Android.apk", "39.3&nbsp;MB")
 
     if has_exe:
         win_href, win_label, win_sub = f"/download/BadmintonPro.exe{vq}", "Tải cho Windows", f"Windows PC · {exe_sz}"
