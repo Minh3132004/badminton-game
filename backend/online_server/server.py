@@ -66,8 +66,11 @@ ALLOWED_DOWNLOADS = {
     "BadmintonPro.exe",
     "BadmintonPro-Windows-PC.zip",
     "BadmintonPro-Android.apk",
+    "BadmintonPro-Android.pck",
     "BadmintonPro-Web-HTML5.zip",
 }
+
+_REMOTE_VERSION_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 
 _GAME_DATA_CACHE: dict[str, Any] | None = None
 
@@ -2370,9 +2373,29 @@ def get_release_version() -> JSONResponse:
     if vf.exists():
         try:
             data = json.loads(vf.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and data.get("version"):
+            if isinstance(data, dict) and (data.get("version") or data.get("android_pck_version")):
                 data["available"] = True
                 return JSONResponse(data, headers={"Cache-Control": "no-cache"})
+        except Exception:
+            pass
+    if RELEASES_BASE_URL:
+        now = time.time()
+        if _REMOTE_VERSION_CACHE["data"] is not None and (now - float(_REMOTE_VERSION_CACHE["ts"])) < 60.0:
+            return JSONResponse(_REMOTE_VERSION_CACHE["data"], headers={"Cache-Control": "no-cache"})
+        try:
+            import urllib.request
+            req = urllib.request.Request(
+                f"{RELEASES_BASE_URL}/version.json",
+                headers={"User-Agent": "BadmintonPro-Server/1.0", "Cache-Control": "no-cache"},
+            )
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                raw = resp.read().decode("utf-8")
+                data = json.loads(raw)
+                if isinstance(data, dict) and (data.get("version") or data.get("android_pck_version")):
+                    data["available"] = True
+                    _REMOTE_VERSION_CACHE["ts"] = now
+                    _REMOTE_VERSION_CACHE["data"] = data
+                    return JSONResponse(data, headers={"Cache-Control": "no-cache"})
         except Exception:
             pass
     return JSONResponse({"available": False, "version": ""}, headers={"Cache-Control": "no-cache"})
@@ -2441,6 +2464,10 @@ def _resolve_release_file(filename: str) -> Optional[Path]:
         alt = _REPO_ROOT / "dist" / "android" / "BadmintonMobile.apk"
         if alt.is_file():
             return alt
+    elif filename == "BadmintonPro-Android.pck":
+        alt_pck = _REPO_ROOT / "dist" / "android" / "BadmintonPro-Android.pck"
+        if alt_pck.is_file():
+            return alt_pck
     return None
 
 
@@ -2544,7 +2571,7 @@ def download_release_file(filename: str):
         raise HTTPException(status_code=404, detail="File not found")
     target = _resolve_release_file(filename)
     if target is not None:
-        if filename.endswith(".exe"):
+        if filename.endswith(".exe") or filename.endswith(".pck"):
             media = "application/octet-stream"
         elif filename.endswith(".apk"):
             media = "application/vnd.android.package-archive"
