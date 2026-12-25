@@ -2372,7 +2372,7 @@ def get_release_version() -> JSONResponse:
     vf = RELEASES_DIR / "version.json"
     if vf.exists():
         try:
-            data = json.loads(vf.read_text(encoding="utf-8"))
+            data = json.loads(vf.read_text(encoding="utf-8-sig"))
             if isinstance(data, dict) and (data.get("version") or data.get("android_pck_version")):
                 data["available"] = True
                 return JSONResponse(data, headers={"Cache-Control": "no-cache"})
@@ -2389,7 +2389,7 @@ def get_release_version() -> JSONResponse:
                 headers={"User-Agent": "BadmintonPro-Server/1.0", "Cache-Control": "no-cache"},
             )
             with urllib.request.urlopen(req, timeout=4.0) as resp:
-                raw = resp.read().decode("utf-8")
+                raw = resp.read().decode("utf-8-sig")
                 data = json.loads(raw)
                 if isinstance(data, dict) and (data.get("version") or data.get("android_pck_version")):
                     data["available"] = True
@@ -2481,7 +2481,7 @@ def download_portal() -> HTMLResponse:
     vf = RELEASES_DIR / "version.json"
     if vf.exists():
         try:
-            ver_tag = str(json.loads(vf.read_text(encoding="utf-8")).get("version", "")).strip()
+            ver_tag = str(json.loads(vf.read_text(encoding="utf-8-sig")).get("version", "")).strip()
         except Exception:
             ver_tag = ""
     vq = f"?v={ver_tag}" if ver_tag else ""

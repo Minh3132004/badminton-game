@@ -75,7 +75,8 @@ $meta["android_pck_size"] = $sizeBytes
 $meta["android_min_engine"] = "4.8"
 $meta["updated_at"] = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
 
-$meta | ConvertTo-Json -Depth 4 | Set-Content -Path $verJsonPath -Encoding UTF8
+$jsonText = $meta | ConvertTo-Json -Depth 4
+[System.IO.File]::WriteAllText($verJsonPath, $jsonText, (New-Object System.Text.UTF8Encoding($false)))
 
 $mb = [math]::Round($sizeBytes / 1MB, 2)
 Write-Host ""
