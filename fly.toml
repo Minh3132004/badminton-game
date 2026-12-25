@@ -6,7 +6,7 @@ primary_region = "sin"
 
 [env]
   PORT = "8080"
-  BADMINTON_RELEASES_BASE_URL = "https://github.com/HuuTriet/badminton-game/releases/latest/download"
+  BADMINTON_RELEASES_BASE_URL = "https://github.com/Minh3132004/badminton-game/releases/latest/download"
 
 [http_service]
   internal_port = 8080
