@@ -33,6 +33,7 @@ func _run_suite() -> void:
 	var orig_gfx := UserSettings.graphics_quality
 	var orig_hap := UserSettings.haptics_enabled
 	UserSettings.graphics_quality = "auto"
+	UserSettings.mobile_btn_scale = 1.0
 
 	# 2. TitleScreen Live Verification (3D scaling, modal battery pause, Safe Area, Leaderboard touch scroll)
 	var title := (load("res://src/ui/screens/title_screen.tscn") as PackedScene).instantiate() as TitleScreen
@@ -387,6 +388,39 @@ func _run_suite() -> void:
 		mc._skill_charge[0] = 95.0
 		mc._add_skill_charge(0, 10.0)
 		_assert(mc.hud._toast_lbl.visible and (not mc.hud._toast_lbl.text.contains("[Q]")) and mc.hud._mobile_skill_pad.visible, "Mobile Skill-Ready omits [Q] and pops in TUYỆT KỸ pad at 100%%")
+
+		# 6f. PUBG Mobile-style Custom Button Layout (3 Slots, Save/Load, Copy, Reset, Editor Drag/Scale/Opacity & HUD Apply!)
+		var orig_slot := UserSettings.mobile_layout_slot
+		var orig_layouts: Dictionary = UserSettings.mobile_layouts.duplicate(true)
+		UserSettings.reset_mobile_layout(1)
+		UserSettings.reset_mobile_layout(2)
+		UserSettings.set_mobile_layout_slot(2)
+		var ed := mc.hud._settings_modal._layout_editor
+		_assert(ed != null, "Mobile SettingsModal instantiates MobileLayoutEditor")
+		ed.open_editor(2)
+		await get_tree().process_frame
+		ed._on_control_selected("clear")
+		ed._on_scale_changed(1.35)
+		ed._on_opacity_changed(0.55)
+		var sr_ed := ed._get_safe_rect()
+		ed._on_control_dragged("clear", sr_ed.position + Vector2(sr_ed.size.x * 0.80, sr_ed.size.y * 0.70))
+		ed._on_control_selected("joystick")
+		ed._set_joystick_mode("fixed")
+		ed._save_current_draft()
+		ed.close_editor()
+		_assert(UserSettings.mobile_layout_slot == 2 and UserSettings.is_active_mobile_layout_custom(), "PUBG LayoutEditor saves & activates Slot 2 as custom")
+		var saved_l2 := UserSettings.get_mobile_layout(2)
+		_assert(absf(float(saved_l2["controls"]["clear"]["scale"]) - 1.35) < 0.01 and absf(float(saved_l2["controls"]["clear"]["opacity"]) - 0.55) < 0.01 and str(saved_l2["controls"]["joystick"]["mode"]) == "fixed", "PUBG LayoutEditor persists per-button scale, opacity, and fixed joystick mode")
+		_assert((not mc.hud.move_stick.floating_mode) and absf(mc.hud._mobile_clear_pad.control_opacity - 0.55) < 0.01, "MatchHUD live-applies saved PUBG custom layout (Fixed Joystick + per-button opacity)")
+		UserSettings.copy_mobile_layout(2, 3)
+		var copied_l3 := UserSettings.get_mobile_layout(3)
+		_assert(absf(float(copied_l3["controls"]["clear"]["scale"]) - 1.35) < 0.01 and str(copied_l3["controls"]["joystick"]["mode"]) == "fixed", "UserSettings.copy_mobile_layout duplicates Slot 2 -> Slot 3 cleanly")
+		UserSettings.reset_mobile_layout(2)
+		_assert(not bool(UserSettings.get_mobile_layout(2).get("custom", true)), "UserSettings.reset_mobile_layout restores Slot 2 to default")
+		UserSettings.mobile_layouts = orig_layouts
+		UserSettings.mobile_layout_slot = orig_slot
+		UserSettings.mobile_btn_scale = orig_sc
+		UserSettings.save_settings()
 	else:
 		_assert(mc._pc_provider != null and mc._mobile_provider == null, "Desktop MatchController instantiates PCInputProvider ONLY")
 		_assert(absf(get_viewport().scaling_3d_scale - 1.0) < 0.001, "Desktop MatchController keeps 1.0 full 3D resolution")

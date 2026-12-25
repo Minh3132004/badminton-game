@@ -23,6 +23,9 @@ var _listening_dash_key: bool = false
 var _mob_haptics_btn: Button
 var _mob_scale_slider: HSlider
 var _mob_scale_val: Label
+var _mob_layout_slot_btns: Dictionary = {}
+var _mob_customize_btn: Button
+var _layout_editor: MobileLayoutEditor
 
 # Audio tab controls
 var _mute_btn: Button
@@ -261,6 +264,14 @@ func _build_ui() -> void:
 	_auth_modal.auth_succeeded.connect(_sync_from_settings)
 	add_child(_auth_modal)
 
+	if is_mob:
+		_layout_editor = MobileLayoutEditor.new()
+		_layout_editor.closed.connect(_sync_from_settings)
+		_layout_editor.layout_saved.connect(func(_slot: int) -> void:
+			_sync_from_settings()
+		)
+		add_child(_layout_editor)
+
 
 func _make_tab_container(parent: Control, tab_id: String, heading: String) -> VBoxContainer:
 	var v := VBoxContainer.new()
@@ -334,6 +345,36 @@ func _build_gameplay_tab(parent: Control) -> void:
 		v.add_child(sc_row["root"])
 		_mob_scale_slider = sc_row["slider"]
 		_mob_scale_val = sc_row["label"]
+
+		# PUBG Mobile-style Custom Button Layout (Free Drag & Per-Button Size + 3 Save Slots!)
+		var lay_box := VBoxContainer.new()
+		lay_box.add_theme_constant_override("separation", 6)
+		v.add_child(lay_box)
+		lay_box.add_child(UIPalette.make_label("Tùy chỉnh vị trí & cỡ từng nút (lưu được 3 ô)", 13, UIPalette.TEXT_PRIMARY, &"bold"))
+
+		_mob_customize_btn = UIPalette.make_button("🎛 MỞ TRÌNH KÉO THẢ & CHỈNH CỠ TỪNG NÚT", &"gold", Vector2(0.0, 44.0), 13)
+		_mob_customize_btn.pressed.connect(func() -> void:
+			_emit_click()
+			if _layout_editor != null:
+				_layout_editor.open_editor()
+		)
+		lay_box.add_child(_mob_customize_btn)
+
+		var slot_row := HBoxContainer.new()
+		slot_row.add_theme_constant_override("separation", 8)
+		lay_box.add_child(slot_row)
+		for s: int in range(1, 4):
+			var sb := UIPalette.make_button("Ô LƯU %d" % s, &"glass", Vector2(0.0, 38.0), 12)
+			sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sb.pressed.connect(func() -> void:
+				var us := _get_settings()
+				if us != null and us.has_method("set_mobile_layout_slot"):
+					us.call("set_mobile_layout_slot", s)
+				_emit_click()
+				_sync_from_settings()
+			)
+			slot_row.add_child(sb)
+			_mob_layout_slot_btns[s] = sb
 	else:
 		var dash_box := VBoxContainer.new()
 		dash_box.add_theme_constant_override("separation", 6)
@@ -698,6 +739,10 @@ func _sync_from_settings() -> void:
 	if _mob_scale_slider != null:
 		_mob_scale_slider.set_value_no_signal(us.mobile_btn_scale)
 		_mob_scale_val.text = "%d%%" % int(round(us.mobile_btn_scale * 100.0))
+	if not _mob_layout_slot_btns.is_empty():
+		var cur_slot := int(us.get("mobile_layout_slot")) if us.get("mobile_layout_slot") != null else 1
+		for s: int in _mob_layout_slot_btns.keys():
+			UIPalette.apply_toggle_style(_mob_layout_slot_btns[s] as Button, s == cur_slot, UIPalette.ACCENT_CYAN)
 
 	var dk_label: String = str(us.call("get_dash_key_label")) if us.has_method("get_dash_key_label") else "SHIFT"
 	if _dash_key_btn != null:

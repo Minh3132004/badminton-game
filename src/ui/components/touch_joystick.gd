@@ -32,8 +32,8 @@ func _ready() -> void:
 
 func configure_style(is_floating: bool, p_scale: float, p_opacity: float, rest_from_bl: Vector2 = Vector2(120.0, -120.0)) -> void:
 	floating_mode = is_floating
-	control_scale = clampf(p_scale, 0.80, 1.25)
-	control_opacity = clampf(p_opacity, 0.45, 1.0)
+	control_scale = clampf(p_scale, 0.65, 1.75)
+	control_opacity = clampf(p_opacity, 0.25, 1.0)
 	rest_offset_from_bottom_left = rest_from_bl
 	_max_r = BASE_RADIUS * control_scale
 	if not is_pressed:

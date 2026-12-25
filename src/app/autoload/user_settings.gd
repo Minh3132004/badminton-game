@@ -29,8 +29,17 @@ var camera_preset: String = "balanced" # "balanced" | "dynamic" (Góc động t�
 var dash_mode: String = "shift"        # Single-key Quick Dash (configurable via dash_keycode, default SHIFT)
 var dash_keycode: int = KEY_SHIFT      # Custom keyboard keycode for Quick Dash
 
-# Minimal Mobile Preferences (controls use streamlined game defaults; isolated from Desktop PC!)
-var mobile_btn_scale: float = 1.0              # 0.80 .. 1.25
+# Minimal Mobile Preferences & PUBG-style Custom Button Layouts (3 Slots, isolated from Desktop PC!)
+const MOBILE_LAYOUT_SLOTS: int = 3
+const MOBILE_CONTROL_IDS: Array[String] = ["joystick", "clear", "drop", "dash", "jump", "skill"]
+const MOBILE_BTN_MIN_SCALE: float = 0.60
+const MOBILE_BTN_MAX_SCALE: float = 1.60
+const MOBILE_BTN_MIN_OPACITY: float = 0.25
+const MOBILE_BTN_MAX_OPACITY: float = 1.00
+
+var mobile_btn_scale: float = 1.0              # 0.80 .. 1.25 (global scale multiplier)
+var mobile_layout_slot: int = 1                # 1 .. 3 (active PUBG-style layout slot)
+var mobile_layouts: Dictionary = {}            # { 1: { "custom": bool, "controls": { id: {nx, ny, scale, opacity, mode?} } }, ... }
 var platform_override: String = "auto"         # "auto" | "pc" | "mobile" (internal override)
 var api_base_url: String = "http://127.0.0.1:8765"
 var online_relay_url: String = "ws://127.0.0.1:8765/ws"
@@ -179,6 +188,107 @@ func get_dash_mode_label(_mode_str: String = "") -> String:
 	return "PHÍM %s" % get_dash_key_label()
 
 
+func get_default_mobile_layout() -> Dictionary:
+	# Normalized positions (0..1 within Safe Area) matching the default ergonomic 2-thumb layout:
+	# - Left: Floating Joystick bottom-left + NHẢY right above it
+	# - Right: ĐÁNH (bottom-right), BỎ NHỎ (left of ĐÁNH), LƯỚT (above BỎ NHỎ), TUYỆT KỸ (above ĐÁNH)
+	return {
+		"custom": false,
+		"controls": {
+			"joystick": {"nx": 0.13, "ny": 0.78, "scale": 1.0, "opacity": 0.86, "mode": "floating"},
+			"jump":     {"nx": 0.08, "ny": 0.50, "scale": 1.0, "opacity": 0.86},
+			"clear":    {"nx": 0.91, "ny": 0.82, "scale": 1.0, "opacity": 0.86},
+			"drop":     {"nx": 0.78, "ny": 0.83, "scale": 1.0, "opacity": 0.86},
+			"dash":     {"nx": 0.79, "ny": 0.63, "scale": 1.0, "opacity": 0.86},
+			"skill":    {"nx": 0.91, "ny": 0.61, "scale": 1.0, "opacity": 0.86},
+		},
+	}
+
+
+func _sanitize_mobile_layout(raw: Variant) -> Dictionary:
+	var def := get_default_mobile_layout()
+	var out: Dictionary = {
+		"custom": false,
+		"controls": {},
+	}
+	var raw_dict: Dictionary = raw if raw is Dictionary else {}
+	out["custom"] = bool(raw_dict.get("custom", false))
+	var raw_ctrls: Dictionary = raw_dict.get("controls", {}) if raw_dict.get("controls", {}) is Dictionary else {}
+	var def_ctrls: Dictionary = def["controls"]
+	for cid: String in MOBILE_CONTROL_IDS:
+		var dc: Dictionary = def_ctrls[cid]
+		var rc: Dictionary = raw_ctrls.get(cid, {}) if raw_ctrls.get(cid, {}) is Dictionary else {}
+		var item: Dictionary = {
+			"nx": clampf(float(rc.get("nx", dc["nx"])), 0.04, 0.96),
+			"ny": clampf(float(rc.get("ny", dc["ny"])), 0.08, 0.94),
+			"scale": clampf(float(rc.get("scale", dc["scale"])), MOBILE_BTN_MIN_SCALE, MOBILE_BTN_MAX_SCALE),
+			"opacity": clampf(float(rc.get("opacity", dc["opacity"])), MOBILE_BTN_MIN_OPACITY, MOBILE_BTN_MAX_OPACITY),
+		}
+		if cid == "joystick":
+			var jm := str(rc.get("mode", dc.get("mode", "floating")))
+			item["mode"] = jm if jm in ["floating", "fixed"] else "floating"
+		out["controls"][cid] = item
+	return out
+
+
+func _ensure_mobile_layouts_initialized() -> void:
+	for s: int in range(1, MOBILE_LAYOUT_SLOTS + 1):
+		if not mobile_layouts.has(s):
+			mobile_layouts[s] = get_default_mobile_layout()
+		else:
+			mobile_layouts[s] = _sanitize_mobile_layout(mobile_layouts[s])
+	mobile_layout_slot = clampi(mobile_layout_slot, 1, MOBILE_LAYOUT_SLOTS)
+
+
+func get_mobile_layout(slot: int = -1) -> Dictionary:
+	_ensure_mobile_layouts_initialized()
+	var s := clampi(slot if slot > 0 else mobile_layout_slot, 1, MOBILE_LAYOUT_SLOTS)
+	return (mobile_layouts[s] as Dictionary).duplicate(true)
+
+
+func get_active_mobile_layout() -> Dictionary:
+	return get_mobile_layout(mobile_layout_slot)
+
+
+func is_active_mobile_layout_custom() -> bool:
+	var lay := get_active_mobile_layout()
+	return bool(lay.get("custom", false))
+
+
+func set_mobile_layout_slot(slot: int) -> void:
+	_ensure_mobile_layouts_initialized()
+	mobile_layout_slot = clampi(slot, 1, MOBILE_LAYOUT_SLOTS)
+	save_settings()
+
+
+func save_mobile_layout(slot: int, layout_data: Dictionary, make_active: bool = true) -> void:
+	_ensure_mobile_layouts_initialized()
+	var s := clampi(slot, 1, MOBILE_LAYOUT_SLOTS)
+	var clean := _sanitize_mobile_layout(layout_data)
+	clean["custom"] = bool(layout_data.get("custom", true))
+	mobile_layouts[s] = clean
+	if make_active:
+		mobile_layout_slot = s
+	save_settings()
+
+
+func reset_mobile_layout(slot: int = -1) -> void:
+	_ensure_mobile_layouts_initialized()
+	var s := clampi(slot if slot > 0 else mobile_layout_slot, 1, MOBILE_LAYOUT_SLOTS)
+	mobile_layouts[s] = get_default_mobile_layout()
+	save_settings()
+
+
+func copy_mobile_layout(from_slot: int, to_slot: int) -> void:
+	_ensure_mobile_layouts_initialized()
+	var src := clampi(from_slot, 1, MOBILE_LAYOUT_SLOTS)
+	var dst := clampi(to_slot, 1, MOBILE_LAYOUT_SLOTS)
+	if src == dst:
+		return
+	mobile_layouts[dst] = _sanitize_mobile_layout((mobile_layouts[src] as Dictionary).duplicate(true))
+	save_settings()
+
+
 func get_default_relay_url() -> String:
 	# 1. On Web/HTML5 builds, ALWAYS default to the exact hosting origin (works through any domain/Cloudflare/Render!)
 	if PlatformProfile.is_web():
@@ -233,6 +343,7 @@ func load_settings() -> void:
 	api_base_url = default_http
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) != OK:
+		_ensure_mobile_layouts_initialized()
 		return
 	last_mode_id = StringName(str(cfg.get_value("prefs", "last_mode_id", "1v1")))
 	var diff := str(cfg.get_value("prefs", "ai_difficulty", "normal"))
@@ -262,6 +373,16 @@ func load_settings() -> void:
 	dash_keycode = dk if is_valid_dash_keycode(dk) else KEY_SHIFT
 
 	mobile_btn_scale = clampf(float(cfg.get_value("mobile", "btn_scale", 1.0)), 0.80, 1.25)
+	mobile_layout_slot = clampi(int(cfg.get_value("mobile", "layout_slot", 1)), 1, MOBILE_LAYOUT_SLOTS)
+	mobile_layouts = {}
+	for s: int in range(1, MOBILE_LAYOUT_SLOTS + 1):
+		var skey := "slot_%d" % s
+		if cfg.has_section_key("mobile_layouts", skey):
+			var raw_l: Variant = cfg.get_value("mobile_layouts", skey, {})
+			mobile_layouts[s] = _sanitize_mobile_layout(raw_l)
+		else:
+			mobile_layouts[s] = get_default_mobile_layout()
+	_ensure_mobile_layouts_initialized()
 	var pov := str(cfg.get_value("mobile", "platform_override", "auto"))
 	platform_override = pov if pov in ["auto", "pc", "mobile"] else "auto"
 	PlatformProfile.invalidate_cache()
@@ -324,6 +445,10 @@ func _write_settings_disk() -> void:
 	cfg.set_value("prefs", "dash_mode", dash_mode)
 	cfg.set_value("prefs", "dash_keycode", dash_keycode)
 	cfg.set_value("mobile", "btn_scale", mobile_btn_scale)
+	cfg.set_value("mobile", "layout_slot", mobile_layout_slot)
+	_ensure_mobile_layouts_initialized()
+	for s: int in range(1, MOBILE_LAYOUT_SLOTS + 1):
+		cfg.set_value("mobile_layouts", "slot_%d" % s, mobile_layouts[s])
 	cfg.set_value("mobile", "platform_override", platform_override)
 	cfg.set_value("net", "api_base_url", api_base_url)
 	cfg.set_value("net", "online_relay_url", online_relay_url)
