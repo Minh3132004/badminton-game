@@ -110,6 +110,7 @@ var _active_hazards: Array[SkillDomainVFX] = []
 var _last_hud_stam: int = -1
 var _last_hud_exh: bool = false
 var _last_hud_dash_ready: bool = true
+var _court_tap_touch_id: int = -1
 
 # Hero Ultimate Skill & 4-Beat Cinematic Director State (Competitive Esports Economy: start at 0%!)
 var _skill_charge: PackedFloat32Array = PackedFloat32Array([0.0, 0.0])
@@ -268,6 +269,8 @@ func _exit_tree() -> void:
 	AudioManager.stop_voices()
 	AudioManager.set_cinematic_duck(false)
 	AudioManager.set_crowd_ambience(false)
+	if PlatformProfile.is_web():
+		JavaScriptBridge.eval("if(window.__bpSetMatchActive) window.__bpSetMatchActive(false);")
 
 
 func _on_rematch_pressed() -> void:
@@ -391,6 +394,8 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	_is_dedicated_host = _is_online_host and bool(online_config.get("dedicated", false))
 	_local_team = 0 if _is_spectator else (OnlineManager.local_team if (online_match and OnlineManager != null and not _is_dedicated_host) else 0)
 	shuttle.online_client_mode = _is_online_client
+	if PlatformProfile.is_web():
+		JavaScriptBridge.eval("if(window.__bpSetMatchActive) window.__bpSetMatchActive(true);")
 
 	var eff_mode_id := &"1v1" if practice_mode else mode_id
 	var eff_points := UserSettings.match_points
@@ -418,6 +423,7 @@ func start_match(mode_id: StringName, is_practice: bool = false) -> void:
 	_pending_replay_timer = 0.0
 	_pending_replay_hit_fx = {}
 	_points_since_replay = 3
+	_court_tap_touch_id = -1
 	_clear_arena_hazards()
 	# Competitive balance: start from 0% and earn Ultimates through real rallies (Practice Dojo starts at 100%!)
 	_skill_charge[0] = 100.0 if practice_mode else 0.0
@@ -1110,6 +1116,37 @@ func _unhandled_input(event: InputEvent) -> void:
 					return
 	if _pc_provider != null and not hud.is_modal_blocking():
 		_pc_provider.handle_desktop_event(event)
+	elif _mobile_provider != null:
+		if hud.is_modal_blocking() or camera_rig == null or mode == null:
+			_court_tap_touch_id = -1
+			return
+		# Tap-to-Aim on opponent's half-court (strictly isolated by touch index so Joystick/Pad drags never leak here!)
+		var tap_pos := Vector2(-1.0, -1.0)
+		var max_w := mode.court_half_width + 0.90
+		var max_l := mode.court_half_length + 0.90
+		if event is InputEventScreenTouch:
+			var te := event as InputEventScreenTouch
+			if te.pressed and _court_tap_touch_id == -1:
+				var hit0 := camera_rig.raycast_to_court_stable(te.position)
+				if bool(hit0.get("hit", false)):
+					var p0: Vector3 = hit0["pos"]
+					var on_opp0 := (_local_team == 0 and p0.z <= -0.35) or (_local_team == 1 and p0.z >= 0.35)
+					if on_opp0 and absf(p0.x) <= max_w and absf(p0.z) <= max_l:
+						_court_tap_touch_id = te.index
+						_mobile_provider.set_court_tap_aim(Vector2(p0.x, p0.z))
+			elif (not te.pressed) and te.index == _court_tap_touch_id:
+				_court_tap_touch_id = -1
+		elif event is InputEventScreenDrag:
+			var dg := event as InputEventScreenDrag
+			if dg.index == _court_tap_touch_id:
+				tap_pos = dg.position
+		if tap_pos.x >= 0.0:
+			var hit := camera_rig.raycast_to_court_stable(tap_pos)
+			if bool(hit.get("hit", false)):
+				var p: Vector3 = hit["pos"]
+				var on_opp_half := (_local_team == 0 and p.z <= -0.35) or (_local_team == 1 and p.z >= 0.35)
+				if on_opp_half and absf(p.x) <= max_w and absf(p.z) <= max_l:
+					_mobile_provider.set_court_tap_aim(Vector2(p.x, p.z))
 
 
 func _abort_cinematic() -> void:
@@ -1514,10 +1551,11 @@ func _process(_delta: float) -> void:
 			var rally_in := rules != null and rules.phase == MatchRules.Phase.RALLY and shuttle.active_in_flight and not shuttle.is_serve_toss and rules.last_hitter_team != _human_player.team and on_half
 			var sm_rdy := rally_in and d_sh <= 3.1 and shuttle.global_position.y >= 1.24 and shuttle.global_position.y <= 3.15 and not exh
 			var nk_rdy := rally_in and d_sh <= 2.3 and absf(shuttle.global_position.z) <= 2.05 and shuttle.global_position.y >= 1.55 and shuttle.global_position.y <= 2.55 and not exh
+			var strike_rdy := rally_in and d_sh <= 1.85 and shuttle.global_position.y <= 2.95
 			var d_cd_max := 0.50 if _human_player.is_overdrive_active() else 0.95
 			var d_cd_frac := clampf(_human_player.dash_cooldown / d_cd_max, 0.0, 1.0)
 			var d_dis := exh or _human_player.stamina < 18.0 or _human_player._dash_locked_timer > 0.0
-			hud.update_mobile_action_states(sm_rdy, nk_rdy, d_cd_frac, d_dis, not _human_player.is_grounded, _human_player.global_position.y)
+			hud.update_mobile_action_states(sm_rdy, nk_rdy, d_cd_frac, d_dis, not _human_player.is_grounded, _human_player.global_position.y, strike_rdy)
 
 
 func _physics_process(delta: float) -> void:

@@ -2,6 +2,7 @@ class_name AppRoot
 extends Node
 
 const TITLE_SCENE: PackedScene = preload("res://src/ui/screens/title_screen.tscn")
+const SPLASH_INTRO_SCENE: PackedScene = preload("res://src/ui/screens/splash_intro.tscn")
 const LOCKER_SCENE: PackedScene = preload("res://src/ui/screens/locker_screen.tscn")
 const ONLINE_LOBBY_SCENE: PackedScene = preload("res://src/ui/screens/online_lobby_screen.tscn")
 const TOURNAMENT_SCENE: PackedScene = preload("res://src/ui/screens/tournament_screen.tscn")
@@ -15,6 +16,8 @@ var _shared_backdrop: MenuBackdrop3D
 var _fade_layer: CanvasLayer
 var _fade_rect: ColorRect
 var _fade_tween: Tween
+var _splash_layer: CanvasLayer
+var _splash_intro: SplashIntro
 
 
 func _ready() -> void:
@@ -34,6 +37,7 @@ func _ready() -> void:
 	GameBus.request_start_tournament_match.connect(_on_start_tournament_match)
 	GameBus.request_return_to_title.connect(_on_return_to_title)
 	_swap_scene(TITLE_SCENE.instantiate(), false)
+	_play_startup_chibi_intro()
 	add_child(AUTO_UPDATER_SCRIPT.new())
 
 
@@ -200,7 +204,40 @@ func _on_return_to_title() -> void:
 	_swap_scene(TITLE_SCENE.instantiate(), false)
 
 
+func _play_startup_chibi_intro() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if PlatformProfile.is_web():
+		var room_q := str(JavaScriptBridge.eval("window.__bpGetRoomQuery ? window.__bpGetRoomQuery() : ''")).strip_edges()
+		if room_q != "":
+			JavaScriptBridge.eval("window.__bpOnIntroFinished && window.__bpOnIntroFinished()")
+			return
+	_splash_layer = CanvasLayer.new()
+	_splash_layer.name = "SplashIntroLayer"
+	_splash_layer.layer = 110
+	add_child(_splash_layer)
+	_splash_intro = SPLASH_INTRO_SCENE.instantiate() as SplashIntro
+	_splash_layer.add_child(_splash_intro)
+	_splash_intro.finished.connect(_on_startup_intro_finished, CONNECT_ONE_SHOT)
+
+
+func _on_startup_intro_finished() -> void:
+	_splash_intro = null
+	if _splash_layer != null and is_instance_valid(_splash_layer):
+		_splash_layer.queue_free()
+	_splash_layer = null
+
+
+func _dismiss_startup_intro_immediately() -> void:
+	if _splash_layer != null and is_instance_valid(_splash_layer):
+		_splash_layer.queue_free()
+	_splash_layer = null
+	_splash_intro = null
+
+
 func _swap_scene(next_scene: Node, is_match: bool = false) -> void:
+	if _splash_intro != null and not (next_scene is TitleScreen):
+		_dismiss_startup_intro_immediately()
 	if _current_scene != null:
 		var old_scene := _current_scene
 		_current_scene = null

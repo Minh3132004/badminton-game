@@ -7,9 +7,9 @@ extends Control
 # - Fixed Mode: Pinned anchor with generous hit radius.
 # - 12% deadzone, smooth sensitivity curve, live directional arc feedback, and dynamic scale/opacity.
 
-const DEADZONE: float = 0.12
-const BASE_RADIUS: float = 64.0
-const BASE_KNOB_RADIUS: float = 25.0
+const DEADZONE: float = 0.09
+const BASE_RADIUS: float = 68.0
+const BASE_KNOB_RADIUS: float = 26.0
 
 var value: Vector2 = Vector2.ZERO
 var is_pressed: bool = false
@@ -147,6 +147,11 @@ func _update_knob(pos: Vector2) -> void:
 	queue_redraw()
 
 
+func cancel_touch() -> void:
+	if is_pressed or _touch_id != -1 or value != Vector2.ZERO:
+		_reset()
+
+
 func _reset() -> void:
 	_touch_id = -1
 	is_pressed = false
@@ -157,7 +162,7 @@ func _reset() -> void:
 
 func _draw() -> void:
 	var c := _base_center
-	var idle_mult := 1.0 if is_pressed else (0.42 if floating_mode else 0.72)
+	var idle_mult := 1.0 if is_pressed else (0.34 if floating_mode else 0.72)
 	var a := control_opacity * idle_mult
 
 	# Outer dark crisp rim + translucent glass base

@@ -16,8 +16,9 @@ signal aim_preview_changed(aim_2d: Vector2, active: bool)
 signal pad_pressed
 signal pad_released
 
-const AIM_DEADZONE_PX: float = 10.0
-const AIM_MAX_PX: float = 44.0
+const AIM_DEADZONE_PX: float = 24.0
+const STEER_DEADZONE_PX: float = 14.0
+const AIM_MAX_PX: float = 46.0
 
 @export var label_text: String = "HIT"
 @export var sub_label: String = ""
@@ -30,6 +31,7 @@ const AIM_MAX_PX: float = 44.0
 var control_opacity: float = 0.88
 var highlight_glow: bool = false
 var highlight_color: Color = Color(1.0, 0.88, 0.24, 1.0)
+var strike_ready_ring: bool = false
 var cooldown_frac: float = 0.0     # 0.0 = ready, >0.0 = radial dark sweep remaining
 var charge_frac: float = -1.0      # >=0.0 = outer progress ring (e.g. Ultimate charge 0..1)
 var disabled_visual: bool = false
@@ -86,7 +88,7 @@ func _input(event: InputEvent) -> void:
 				_active_touch_id = -1
 				_finish_press()
 				return
-			if _uses_swipe_aim():
+			if _allows_drag_steer():
 				_update_drag_aim(local_p)
 	elif not _used_touch and event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -97,7 +99,7 @@ func _input(event: InputEvent) -> void:
 		if hold_mode and roll_release and _is_beyond_roll_radius(local_m):
 			_finish_press()
 			return
-		if _uses_swipe_aim():
+		if _allows_drag_steer():
 			_update_drag_aim(local_m)
 
 
@@ -121,7 +123,7 @@ func _gui_input(event: InputEvent) -> void:
 				_finish_press()
 				accept_event()
 				return
-			if _uses_swipe_aim():
+			if _allows_drag_steer():
 				_update_drag_aim(dg.position)
 				accept_event()
 	elif not _used_touch and event is InputEventMouseButton:
@@ -132,19 +134,25 @@ func _gui_input(event: InputEvent) -> void:
 			elif _is_down:
 				_finish_press()
 			accept_event()
-	elif not _used_touch and event is InputEventMouseMotion and _is_down and _uses_swipe_aim():
+	elif not _used_touch and event is InputEventMouseMotion and _is_down and _allows_drag_steer():
 		_update_drag_aim((event as InputEventMouseMotion).position)
 		accept_event()
 
 
+func _active_deadzone() -> float:
+	return STEER_DEADZONE_PX if fire_on_press else AIM_DEADZONE_PX
+
+
 func _update_drag_aim(local_p: Vector2) -> void:
 	_drag_vec = (local_p - _start_pos).limit_length(AIM_MAX_PX)
-	aim_preview_changed.emit(_get_normalized_aim_2d(), true)
+	var v2 := _get_normalized_aim_2d()
+	if _uses_swipe_aim() or v2.length_squared() > 0.001:
+		aim_preview_changed.emit(v2, true)
 	queue_redraw()
 
 
 func _get_normalized_aim_2d() -> Vector2:
-	if _drag_vec.length() < AIM_DEADZONE_PX:
+	if _drag_vec.length() < _active_deadzone():
 		return Vector2.ZERO
 	return Vector2(
 		clampf(_drag_vec.x / AIM_MAX_PX, -1.0, 1.0),
@@ -160,6 +168,11 @@ func _is_beyond_roll_radius(local_p: Vector2) -> bool:
 
 func _uses_swipe_aim() -> bool:
 	return (not instant_fire) and (not hold_mode) and (not fire_on_press)
+
+
+func _allows_drag_steer() -> bool:
+	# Allows live right-thumb flick steering during the 0ms press/windup window as well as release-mode drag!
+	return (not instant_fire) and (not hold_mode)
 
 
 func _trigger_tap_haptic() -> void:
@@ -193,13 +206,14 @@ func _finish_press() -> void:
 	if not _is_down:
 		return
 	var use_swipe := _uses_swipe_aim()
-	var manual := use_swipe and _drag_vec.length() >= AIM_DEADZONE_PX
+	var can_steer := _allows_drag_steer()
+	var manual := use_swipe and _drag_vec.length() >= _active_deadzone()
 	var aim_2d := _get_normalized_aim_2d() if manual else Vector2.ZERO
 	_is_down = false
 	_drag_vec = Vector2.ZERO
 	_hold_elapsed = 0.0
 	queue_redraw()
-	if use_swipe:
+	if can_steer:
 		aim_preview_changed.emit(Vector2.ZERO, false)
 	pad_released.emit()
 	if use_swipe:
@@ -207,12 +221,26 @@ func _finish_press() -> void:
 		shot_triggered.emit(aim_2d.x, manual)
 
 
-func set_visual_state(lbl: String, sub: String, glow: bool, cd_frac: float, is_dis: bool, chg_frac: float = -1.0, col_override: Color = Color(-1.0, -1.0, -1.0, -1.0)) -> void:
+func cancel_touch() -> void:
+	var was_down := _is_down
+	_active_touch_id = -1
+	_is_down = false
+	_drag_vec = Vector2.ZERO
+	_hold_elapsed = 0.0
+	if was_down:
+		if _allows_drag_steer():
+			aim_preview_changed.emit(Vector2.ZERO, false)
+		pad_released.emit()
+		queue_redraw()
+
+
+func set_visual_state(lbl: String, sub: String, glow: bool, cd_frac: float, is_dis: bool, chg_frac: float = -1.0, col_override: Color = Color(-1.0, -1.0, -1.0, -1.0), ready_ring: bool = false) -> void:
 	var col_changed := col_override.a >= 0.0 and not accent_color.is_equal_approx(col_override)
 	var changed := (
 		label_text != lbl
 		or sub_label != sub
 		or highlight_glow != glow
+		or strike_ready_ring != ready_ring
 		or absf(cooldown_frac - cd_frac) > 0.015
 		or disabled_visual != is_dis
 		or absf(charge_frac - chg_frac) > 0.015
@@ -223,6 +251,7 @@ func set_visual_state(lbl: String, sub: String, glow: bool, cd_frac: float, is_d
 	label_text = lbl
 	sub_label = sub
 	highlight_glow = glow
+	strike_ready_ring = ready_ring
 	cooldown_frac = clampf(cd_frac, 0.0, 1.0)
 	disabled_visual = is_dis
 	charge_frac = chg_frac
@@ -234,8 +263,12 @@ func set_visual_state(lbl: String, sub: String, glow: bool, cd_frac: float, is_d
 func _draw() -> void:
 	var center := size * 0.5
 	var base_r := minf(size.x, size.y) * 0.45
-	var r := base_r * (0.92 if _is_down else 1.0)
+	var r := base_r * (0.90 if _is_down else 1.0)
 	var a := control_opacity * (0.55 if disabled_visual else 1.0)
+
+	# Crisp aqua-mint Strike-Ready outer rim when incoming shuttle is inside normal strike reach!
+	if strike_ready_ring and not highlight_glow and not disabled_visual:
+		draw_arc(center, r + 4.5, 0.0, TAU, 36, Color(0.20, 0.98, 0.78, 0.88 * control_opacity), 3.2, true)
 
 	# Pulsing golden halo when Jump-Smash ready, Mid-Air Strike ready, or Ultimate 100% Ready!
 	if highlight_glow and not disabled_visual:
@@ -283,10 +316,12 @@ func _draw() -> void:
 		var h_col := Color(0.24, 0.92, 1.0) if _hold_elapsed < 0.14 else Color(1.0, 0.78, 0.18).lerp(Color(1.0, 0.38, 0.12), h_frac)
 		draw_arc(center, r + 4.5, -PI * 0.5, -PI * 0.5 + h_frac * TAU, 36, h_col, 4.2, true)
 
-	# Live 2D Aim-Stick Ring & Directional Chevron while holding/dragging a Strike pad!
-	if _is_down and _uses_swipe_aim():
-		draw_arc(center, r + 11.0, 0.0, TAU, 36, Color(1.0, 0.96, 0.48, 0.48 * control_opacity), 2.0, true)
-		if _drag_vec.length() >= AIM_DEADZONE_PX:
+	# Live 2D Aim-Stick Ring & Directional Chevron while steering a Strike pad (0ms flick OR release-drag)!
+	if _is_down and _allows_drag_steer():
+		var dz := _active_deadzone()
+		if _uses_swipe_aim() or _drag_vec.length() >= dz:
+			draw_arc(center, r + 11.0, 0.0, TAU, 36, Color(1.0, 0.96, 0.48, 0.48 * control_opacity), 2.0, true)
+		if _drag_vec.length() >= dz:
 			var dir2 := _drag_vec.normalized()
 			var perp := Vector2(-dir2.y, dir2.x)
 			var tip := center + dir2 * (r + 18.0)

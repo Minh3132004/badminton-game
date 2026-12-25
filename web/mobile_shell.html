@@ -83,6 +83,8 @@ html, body {
 		radial-gradient(65% 55% at 50% 25%, rgba(36, 240, 168, 0.16), transparent 70%),
 		radial-gradient(50% 45% at 80% 80%, rgba(34, 211, 238, 0.14), transparent 70%),
 		linear-gradient(160deg, #071122 0%, #050b16 60%, #071426 100%);
+	opacity: 1;
+	transition: opacity 0.24s ease-out;
 	visibility: hidden;
 }
 
@@ -245,17 +247,17 @@ html, body {
 	cursor: pointer;
 }
 
-/* One-Tap Mobile Fullscreen & Landscape Prompt */
+/* One-Tap Mobile Fullscreen & Landscape Prompt (tucked cleanly at bottom-center in lobby, NEVER overlaps match scoreboard!) */
 #fs-pill {
 	position: fixed;
-	top: max(8px, var(--safe-top));
+	bottom: max(12px, var(--safe-bottom));
 	left: 50%;
 	transform: translateX(-50%);
 	z-index: 45;
 	display: none;
 	align-items: center;
 	gap: 8px;
-	padding: 7px 12px 7px 14px;
+	padding: 6px 11px 6px 13px;
 	border-radius: 999px;
 	background: rgba(8, 16, 32, 0.88);
 	border: 1px solid rgba(36, 240, 168, 0.55);
@@ -456,12 +458,17 @@ html, body {
 	}, { passive: true });
 	updateRotateOverlay();
 
-	// 3. One-Tap Mobile Fullscreen + Landscape Lock Pill
+	// 3. One-Tap Mobile Fullscreen + Landscape Lock Pill (auto-hides during active matches & after 6s!)
 	var fsPill = document.getElementById('fs-pill');
 	var fsText = document.getElementById('fs-text');
 	var fsAction = document.getElementById('fs-action');
 	var fsClose = document.getElementById('fs-close');
 	var fsDismissed = false;
+	var fsGameLoaded = false;
+	var fsIntroDone = false;
+	var fsMatchActive = false;
+	var fsAutoHideTimer = null;
+	var fsIntroFallbackTimer = null;
 	try { fsDismissed = sessionStorage.getItem('bp_fs_dismissed') === '1'; } catch (e) {}
 
 	function isInFullscreen() {
@@ -469,9 +476,11 @@ html, body {
 	}
 
 	function updateFsPill(gameLoaded) {
+		if (gameLoaded) fsGameLoaded = true;
 		if (!fsPill) return;
-		if (!gameLoaded || !isTouchMobile() || fsDismissed || isStandalonePWA() || isInFullscreen()) {
+		if (!fsGameLoaded || !fsIntroDone || fsMatchActive || !isTouchMobile() || fsDismissed || isStandalonePWA() || isInFullscreen()) {
 			fsPill.classList.remove('visible');
+			if (fsAutoHideTimer) { clearTimeout(fsAutoHideTimer); fsAutoHideTimer = null; }
 			return;
 		}
 		var docEl = document.documentElement;
@@ -484,7 +493,24 @@ html, body {
 			fsAction.style.display = 'none';
 		}
 		fsPill.classList.add('visible');
+		if (!fsAutoHideTimer) {
+			fsAutoHideTimer = setTimeout(function () {
+				fsAutoHideTimer = null;
+				if (fsPill) fsPill.classList.remove('visible');
+			}, 6000);
+		}
 	}
+
+	window.__bpSetMatchActive = function (active) {
+		fsMatchActive = Boolean(active);
+		updateFsPill(fsGameLoaded);
+	};
+
+	window.__bpOnIntroFinished = function () {
+		fsIntroDone = true;
+		if (fsIntroFallbackTimer) { clearTimeout(fsIntroFallbackTimer); fsIntroFallbackTimer = null; }
+		updateFsPill(fsGameLoaded);
+	};
 
 	if (fsAction) {
 		fsAction.addEventListener('click', function () {
@@ -645,8 +671,19 @@ html, body {
 			return;
 		}
 		if (mode === 'hidden') {
-			statusOverlay.remove();
 			initializing = false;
+			statusOverlay.style.pointerEvents = 'none';
+			statusOverlay.style.opacity = '0';
+			setTimeout(function () {
+				if (statusOverlay && statusOverlay.parentNode) statusOverlay.remove();
+			}, 260);
+			if (!fsIntroFallbackTimer) {
+				fsIntroFallbackTimer = setTimeout(function () {
+					fsIntroFallbackTimer = null;
+					fsIntroDone = true;
+					updateFsPill(true);
+				}, 6500);
+			}
 			updateFsPill(true);
 			return;
 		}

@@ -149,6 +149,7 @@ var _mobile_skill_pad: TouchActionPad
 var _safe_insets: Dictionary = {"left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0}
 var _mobile_smash_ready: bool = false
 var _mobile_net_kill_ready: bool = false
+var _mobile_strike_ready: bool = false
 var _mobile_dash_cd_frac: float = 0.0
 var _mobile_dash_disabled: bool = false
 var _mobile_in_air: bool = false
@@ -159,6 +160,7 @@ var _mobile_skill_was_ready: bool = false
 var _pause_overlay: Control
 var _pause_title_lbl: Label
 var _pause_online_warn_lbl: Label
+var _pause_reset_point_btn: Button
 var _is_online_match_ui: bool = false
 var _result_overlay: Control
 var _res_title_lbl: Label
@@ -269,7 +271,8 @@ func _process(_delta: float) -> void:
 	if _timing_timer > 0.0 and _timing_lbl != null:
 		_timing_timer = maxf(0.0, _timing_timer - real_dt)
 		var p := 1.0 - clampf(_timing_timer / maxf(_timing_max, 0.01), 0.0, 1.0)
-		_timing_lbl.offset_top = lerpf(154.0, 128.0, p)
+		var t_start := (124.0 + float(_safe_insets.get("top", 0.0))) if PlatformProfile.is_mobile() else 154.0
+		_timing_lbl.offset_top = lerpf(t_start, t_start - 24.0, p)
 		_timing_lbl.offset_bottom = _timing_lbl.offset_top + 42.0
 		_timing_lbl.modulate.a = clampf((1.0 - p) * 2.2, 0.0, 1.0)
 		if _timing_timer <= 0.0:
@@ -358,6 +361,14 @@ func is_modal_blocking() -> bool:
 	return is_settings_open() or is_guide_open() or is_paused() or is_result_open()
 
 
+func _cancel_all_touches() -> void:
+	if move_stick != null:
+		move_stick.cancel_touch()
+	for pad: TouchActionPad in [_mobile_clear_pad, _mobile_drop_pad, _mobile_dash_pad, _mobile_jump_pad, _mobile_skill_pad]:
+		if pad != null:
+			pad.cancel_touch()
+
+
 func toggle_pause() -> void:
 	if _pause_overlay == null:
 		return
@@ -365,6 +376,8 @@ func toggle_pause() -> void:
 	if bus != null:
 		bus.ui_clicked.emit()
 	_pause_overlay.visible = not _pause_overlay.visible
+	if _pause_overlay.visible and PlatformProfile.is_mobile():
+		_cancel_all_touches()
 
 
 func close_all_modals() -> void:
@@ -386,6 +399,8 @@ func set_online_match_mode(is_onl: bool) -> void:
 		_pause_online_warn_lbl.visible = is_onl
 	if _pause_restart_btn != null:
 		_pause_restart_btn.visible = (not is_onl) and (not _is_spectator_ui)
+	if _pause_reset_point_btn != null:
+		_pause_reset_point_btn.visible = (not is_onl) and (not _is_spectator_ui)
 	if not is_onl:
 		_last_ping_ms_ui = -1
 		set_reconnect_banner(false)
@@ -474,22 +489,23 @@ func _build_ui() -> void:
 	_build_broadcast_overlays(root)
 
 	# 5. Top-center BWF Scoreboard + Opponent Skill Meter + Practice Banner
+	var is_mob_top := PlatformProfile.is_mobile()
 	_score_wrap = VBoxContainer.new()
 	_score_wrap.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_score_wrap.offset_left = -124.0
-	_score_wrap.offset_right = 124.0
-	_score_wrap.offset_top = 12.0
-	_score_wrap.offset_bottom = 98.0
+	_score_wrap.offset_left = -104.0 if is_mob_top else -124.0
+	_score_wrap.offset_right = 104.0 if is_mob_top else 124.0
+	_score_wrap.offset_top = 8.0 if is_mob_top else 12.0
+	_score_wrap.offset_bottom = 76.0 if is_mob_top else 98.0
 	_score_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
-	_score_wrap.add_theme_constant_override("separation", 4)
+	_score_wrap.add_theme_constant_override("separation", 2 if is_mob_top else 4)
 	_score_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_score_wrap)
 
 	var score_panel := PanelContainer.new()
-	score_panel.custom_minimum_size = Vector2(228.0, 46.0)
+	score_panel.custom_minimum_size = Vector2(188.0, 36.0) if is_mob_top else Vector2(228.0, 46.0)
 	var sb_st := StyleBoxFlat.new()
-	sb_st.bg_color = Color(0.07, 0.10, 0.16, 0.92)
-	sb_st.set_corner_radius_all(22)
+	sb_st.bg_color = Color(0.07, 0.10, 0.16, 0.90)
+	sb_st.set_corner_radius_all(18 if is_mob_top else 22)
 	sb_st.set_border_width_all(2)
 	sb_st.border_color = Color(1.0, 1.0, 1.0, 0.18)
 	score_panel.add_theme_stylebox_override("panel", sb_st)
@@ -497,12 +513,12 @@ func _build_ui() -> void:
 
 	var sr := HBoxContainer.new()
 	sr.alignment = BoxContainer.ALIGNMENT_CENTER
-	sr.add_theme_constant_override("separation", 18)
+	sr.add_theme_constant_override("separation", 14 if is_mob_top else 18)
 	score_panel.add_child(sr)
 
-	_score_home_lbl = UIPalette.make_label("0", 28, Color(0.26, 0.92, 0.64), &"extrabold")
-	var dash := UIPalette.make_label("—", 20, Color(0.65, 0.72, 0.82), &"extrabold")
-	_score_away_lbl = UIPalette.make_label("0", 28, Color(0.98, 0.42, 0.64), &"extrabold")
+	_score_home_lbl = UIPalette.make_label("0", 23 if is_mob_top else 28, Color(0.26, 0.92, 0.64), &"extrabold")
+	var dash := UIPalette.make_label("—", 16 if is_mob_top else 20, Color(0.65, 0.72, 0.82), &"extrabold")
+	_score_away_lbl = UIPalette.make_label("0", 23 if is_mob_top else 28, Color(0.98, 0.42, 0.64), &"extrabold")
 	sr.add_child(_score_home_lbl)
 	sr.add_child(dash)
 	sr.add_child(_score_away_lbl)
@@ -512,18 +528,18 @@ func _build_ui() -> void:
 	var sub_st := StyleBoxFlat.new()
 	sub_st.bg_color = Color(0.08, 0.10, 0.15, 0.84)
 	sub_st.set_corner_radius_all(10)
-	sub_st.content_margin_left = 10
-	sub_st.content_margin_right = 10
-	sub_st.content_margin_top = 2
-	sub_st.content_margin_bottom = 2
+	sub_st.content_margin_left = 8 if is_mob_top else 10
+	sub_st.content_margin_right = 8 if is_mob_top else 10
+	sub_st.content_margin_top = 1 if is_mob_top else 2
+	sub_st.content_margin_bottom = 1 if is_mob_top else 2
 	sub_pill.add_theme_stylebox_override("panel", sub_st)
 	_score_wrap.add_child(sub_pill)
 
-	_set_lbl = UIPalette.make_label("SET 1  •  0 - 0  •  ĐƠN", 10, Color(0.84, 0.90, 0.96), &"extrabold")
+	_set_lbl = UIPalette.make_label("SET 1  •  0 - 0  •  ĐƠN", 9 if is_mob_top else 10, Color(0.84, 0.90, 0.96), &"extrabold")
 	sub_pill.add_child(_set_lbl)
 
 	var opp_bg := ColorRect.new()
-	opp_bg.custom_minimum_size = Vector2(120.0, 4.0)
+	opp_bg.custom_minimum_size = Vector2(104.0 if is_mob_top else 120.0, 3.0 if is_mob_top else 4.0)
 	opp_bg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	opp_bg.color = Color(0.10, 0.14, 0.22, 0.75)
 	_score_wrap.add_child(opp_bg)
@@ -578,10 +594,10 @@ func _build_ui() -> void:
 	# Online PvP / Tournament Match Info Strip (below scoreboard)
 	_online_banner = PanelContainer.new()
 	_online_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_online_banner.offset_left = -210.0
-	_online_banner.offset_right = 210.0
-	_online_banner.offset_top = 98.0
-	_online_banner.offset_bottom = 124.0
+	_online_banner.offset_left = -188.0 if is_mob_top else -210.0
+	_online_banner.offset_right = 188.0 if is_mob_top else 210.0
+	_online_banner.offset_top = 74.0 if is_mob_top else 98.0
+	_online_banner.offset_bottom = 96.0 if is_mob_top else 124.0
 	_online_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_online_banner.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(0.20, 0.86, 1.0, 0.45), 10))
 	_online_banner.visible = false
@@ -632,19 +648,19 @@ func _build_ui() -> void:
 
 	# Top-left Pause / Menu button
 	var is_mob := PlatformProfile.is_mobile()
-	_pause_btn = UIPalette.make_button("❚❚", &"glass", Vector2(50.0, 46.0) if is_mob else Vector2(46.0, 38.0), 17 if is_mob else 15)
-	_pause_btn.position = Vector2(14.0, 12.0) if is_mob else Vector2(16.0, 16.0)
+	_pause_btn = UIPalette.make_button("❚❚", &"glass", Vector2(52.0, 52.0) if is_mob else Vector2(46.0, 38.0), 18 if is_mob else 15)
+	_pause_btn.position = Vector2(14.0, 10.0) if is_mob else Vector2(16.0, 16.0)
 	_pause_btn.pressed.connect(func() -> void: toggle_pause())
 	root.add_child(_pause_btn)
 
-	# Top-right Utility Bar: (Mobile includes Emote button here to prevent horizontal overflow over Scoreboard!)
+	# Top-right Utility Bar: Mobile stays ultra-clean (ONLY 1 big Emote button; Camera/Settings/Reset live inside Pause menu!)
 	_util_row = HBoxContainer.new()
 	_util_row.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	if is_mob:
-		_util_row.offset_left = -224.0
+		_util_row.offset_left = -74.0
 		_util_row.offset_right = -14.0
-		_util_row.offset_top = 12.0
-		_util_row.offset_bottom = 58.0
+		_util_row.offset_top = 10.0
+		_util_row.offset_bottom = 62.0
 	else:
 		_util_row.offset_left = -168.0
 		_util_row.offset_right = -16.0
@@ -654,7 +670,7 @@ func _build_ui() -> void:
 	_util_row.add_theme_constant_override("separation", 8)
 	root.add_child(_util_row)
 
-	# Sleek Collapsible Quick-Emote Toggle (Desktop: top-left horizontal bar; Mobile: top-right button + 3x2 vertical dropdown grid!)
+	# Sleek Collapsible Quick-Emote Toggle (Desktop: top-left horizontal bar; Mobile: single 52x52 top-right button + 3x2 grid!)
 	HeroSkillDB._ensure_initialized()
 	var emote_defs: Array[Dictionary] = HeroSkillDB.QUICK_EMOTE_DEFS
 	var tog_tex := _load_hud_tex(str(emote_defs[0]["icon"])) if not emote_defs.is_empty() else null
@@ -663,7 +679,7 @@ func _build_ui() -> void:
 		_emote_wrap.add_theme_constant_override("separation", 0)
 		_util_row.add_child(_emote_wrap)
 
-		var emote_toggle_m := UIPalette.make_button("", &"glass", Vector2(46.0, 46.0), 16)
+		var emote_toggle_m := UIPalette.make_button("", &"glass", Vector2(52.0, 52.0), 18)
 		emote_toggle_m.tooltip_text = "Biểu cảm Chibi"
 		if tog_tex != null:
 			emote_toggle_m.icon = tog_tex
@@ -677,8 +693,8 @@ func _build_ui() -> void:
 		ed_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 		ed_panel.offset_left = -188.0
 		ed_panel.offset_right = -14.0
-		ed_panel.offset_top = 64.0
-		ed_panel.offset_bottom = 176.0
+		ed_panel.offset_top = 68.0
+		ed_panel.offset_bottom = 180.0
 		ed_panel.add_theme_stylebox_override("panel", UIPalette.make_glass_card(Color(1.0, 0.78, 0.24, 0.65), 14))
 		ed_panel.visible = false
 		root.add_child(ed_panel)
@@ -776,51 +792,52 @@ func _build_ui() -> void:
 	_rally_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_rally_pill.add_child(_rally_lbl)
 
-	var util_sz := Vector2(46.0, 46.0) if is_mob else Vector2(44.0, 38.0)
-	var cam_btn := UIPalette.make_button("", &"glass", util_sz, 16)
-	UIPalette.set_button_icon(cam_btn, &"camera", 26 if is_mob else 24)
-	cam_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cam_btn.tooltip_text = "Đổi góc nhìn" if is_mob else "Đổi góc nhìn [V]"
-	cam_btn.pressed.connect(func() -> void: camera_cycle_requested.emit())
-	_util_row.add_child(cam_btn)
+	if not is_mob:
+		var util_sz := Vector2(44.0, 38.0)
+		var cam_btn := UIPalette.make_button("", &"glass", util_sz, 16)
+		UIPalette.set_button_icon(cam_btn, &"camera", 24)
+		cam_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cam_btn.tooltip_text = "Đổi góc nhìn [V]"
+		cam_btn.pressed.connect(func() -> void: camera_cycle_requested.emit())
+		_util_row.add_child(cam_btn)
 
-	var gear_btn := UIPalette.make_button("", &"glass", util_sz, 17)
-	UIPalette.set_button_icon(gear_btn, &"settings", 26 if is_mob else 24)
-	gear_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	gear_btn.tooltip_text = "Cài đặt"
-	gear_btn.pressed.connect(func() -> void:
-		var bus := get_node_or_null("/root/GameBus")
-		if bus != null:
-			bus.ui_clicked.emit()
-		if _settings_modal != null:
-			_settings_modal.open_modal()
-	)
-	_util_row.add_child(gear_btn)
+		var gear_btn := UIPalette.make_button("", &"glass", util_sz, 17)
+		UIPalette.set_button_icon(gear_btn, &"settings", 24)
+		gear_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		gear_btn.tooltip_text = "Cài đặt"
+		gear_btn.pressed.connect(func() -> void:
+			var bus := get_node_or_null("/root/GameBus")
+			if bus != null:
+				bus.ui_clicked.emit()
+			if _settings_modal != null:
+				_settings_modal.open_modal()
+		)
+		_util_row.add_child(gear_btn)
 
-	_reset_btn = UIPalette.make_button("↻", &"glass", util_sz, 18 if is_mob else 16)
-	_reset_btn.pressed.connect(func() -> void: reset_pressed.emit())
-	_util_row.add_child(_reset_btn)
+		_reset_btn = UIPalette.make_button("↻", &"glass", util_sz, 16)
+		_reset_btn.pressed.connect(func() -> void: reset_pressed.emit())
+		_util_row.add_child(_reset_btn)
 
-	# Main Event / Point Toast
-	_toast_lbl = UIPalette.make_label("", 28 if is_mob else 34, Color(1.0, 0.96, 0.65), &"extrabold")
+	# Main Event / Point Toast (kept compact & unobstructed on Mobile for rule alerts like OUT / FAULT / MATCH POINT)
+	_toast_lbl = UIPalette.make_label("", 24 if is_mob else 34, Color(1.0, 0.96, 0.65), &"extrabold")
 	_toast_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_toast_lbl.offset_left = -280.0 if is_mob else -300.0
-	_toast_lbl.offset_right = 280.0 if is_mob else 300.0
-	_toast_lbl.offset_top = 132.0 if is_mob else 136.0
-	_toast_lbl.offset_bottom = 178.0 if is_mob else 186.0
+	_toast_lbl.offset_left = -240.0 if is_mob else -300.0
+	_toast_lbl.offset_right = 240.0 if is_mob else 300.0
+	_toast_lbl.offset_top = 98.0 if is_mob else 136.0
+	_toast_lbl.offset_bottom = 136.0 if is_mob else 186.0
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.08, 0.14, 0.95))
-	_toast_lbl.add_theme_constant_override("outline_size", 7 if is_mob else 8)
+	_toast_lbl.add_theme_constant_override("outline_size", 6 if is_mob else 8)
 	_toast_lbl.visible = false
 	root.add_child(_toast_lbl)
 
 	# Crisp Timing Mastery Tag ("PERFECT!", "MAX SMASH!", "NET KILL!")
-	_timing_lbl = UIPalette.make_label("", 20 if is_mob else 22, Color(1.0, 0.86, 0.22), &"extrabold")
+	_timing_lbl = UIPalette.make_label("", 18 if is_mob else 22, Color(1.0, 0.86, 0.22), &"extrabold")
 	_timing_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_timing_lbl.offset_left = -200.0
 	_timing_lbl.offset_right = 200.0
-	_timing_lbl.offset_top = 152.0
-	_timing_lbl.offset_bottom = 194.0
+	_timing_lbl.offset_top = 124.0 if is_mob else 152.0
+	_timing_lbl.offset_bottom = 166.0 if is_mob else 194.0
 	_timing_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timing_lbl.add_theme_color_override("font_outline_color", Color(0.04, 0.06, 0.12, 0.96))
 	_timing_lbl.add_theme_constant_override("outline_size", 6)
@@ -1188,48 +1205,49 @@ func _apply_mobile_safe_area() -> void:
 	var sb := float(_safe_insets.get("bottom", 0.0))
 
 	if _pause_btn != null:
-		_pause_btn.position = Vector2(14.0 + sl, 12.0 + st)
+		_pause_btn.position = Vector2(14.0 + sl, 10.0 + st)
 	if _skill_bar_panel != null:
-		_skill_bar_panel.offset_left = 72.0 + sl
-		_skill_bar_panel.offset_right = 290.0 + sl
-		_skill_bar_panel.offset_top = 12.0 + st
-		_skill_bar_panel.offset_bottom = 76.0 + st
+		_skill_bar_panel.offset_left = 74.0 + sl
+		_skill_bar_panel.offset_right = 276.0 + sl
+		_skill_bar_panel.offset_top = 10.0 + st
+		_skill_bar_panel.offset_bottom = 70.0 + st
 	if _score_wrap != null:
-		_score_wrap.offset_top = 10.0 + st
-		_score_wrap.offset_bottom = 96.0 + st
+		_score_wrap.offset_top = 8.0 + st
+		_score_wrap.offset_bottom = 76.0 + st
+	if _online_banner != null:
+		_online_banner.offset_top = 74.0 + st
+		_online_banner.offset_bottom = 96.0 + st
+	if _drama_pill != null:
+		_drama_pill.offset_top = 98.0 + st
+		_drama_pill.offset_bottom = 124.0 + st
+	if _toast_lbl != null:
+		_toast_lbl.offset_top = 98.0 + st
+		_toast_lbl.offset_bottom = 136.0 + st
 	if _practice_banner != null:
 		_practice_banner.offset_top = 10.0 + st
 		_practice_banner.offset_bottom = 56.0 + st
 	if _util_row != null:
-		_util_row.offset_left = -224.0 - sr
+		_util_row.offset_left = -74.0 - sr
 		_util_row.offset_right = -14.0 - sr
-		_util_row.offset_top = 12.0 + st
-		_util_row.offset_bottom = 58.0 + st
+		_util_row.offset_top = 10.0 + st
+		_util_row.offset_bottom = 62.0 + st
 	if _emote_drawer != null:
 		_emote_drawer.offset_left = -188.0 - sr
 		_emote_drawer.offset_right = -14.0 - sr
-		_emote_drawer.offset_top = 64.0 + st
-		_emote_drawer.offset_bottom = 176.0 + st
+		_emote_drawer.offset_top = 68.0 + st
+		_emote_drawer.offset_bottom = 180.0 + st
 	if _rally_pill != null:
 		_rally_pill.offset_left = -156.0 - sr
 		_rally_pill.offset_right = -16.0 - sr
-		_rally_pill.offset_top = 66.0 + st
-		_rally_pill.offset_bottom = 98.0 + st
+		_rally_pill.offset_top = 68.0 + st
+		_rally_pill.offset_bottom = 100.0 + st
 	if _radar_pill != null:
 		_radar_pill.offset_left = -196.0 - sr
 		_radar_pill.offset_right = -16.0 - sr
-		_radar_pill.offset_top = 104.0 + st
-		_radar_pill.offset_bottom = 154.0 + st
+		_radar_pill.offset_top = 106.0 + st
+		_radar_pill.offset_bottom = 156.0 + st
 	if _emote_bubble != null:
-		_emote_bubble.position = Vector2(14.0 + sl, 84.0 + st)
-	if _umpire_pill != null:
-		var uy := (140.0 if (_emote_bubble != null and _emote_bubble.visible) else 84.0) + st
-		_umpire_pill.position = Vector2(14.0 + sl, uy)
-	if _blv_bar != null:
-		_blv_bar.offset_left = 232.0 + sl
-		_blv_bar.offset_right = -326.0 - sr
-		_blv_bar.offset_top = -46.0 - sb
-		_blv_bar.offset_bottom = -12.0 - sb
+		_emote_bubble.position = Vector2(14.0 + sl, 78.0 + st)
 	if _vs_box != null:
 		var vp := get_viewport()
 		var vpw := vp.get_visible_rect().size.x if vp != null else 1280.0
@@ -1243,26 +1261,37 @@ func refresh_mobile_controls_config() -> void:
 		return
 	var us := get_node_or_null("/root/UserSettings")
 	var sc := clampf(float(us.get("mobile_btn_scale")), 0.80, 1.25) if us != null else 1.0
-	var op := 0.85
+	var op := 0.86
 
 	var sl := float(_safe_insets.get("left", 0.0))
 	var sr := float(_safe_insets.get("right", 0.0))
+	var st := float(_safe_insets.get("top", 0.0))
 	var sb := float(_safe_insets.get("bottom", 0.0))
+	var vp := get_viewport()
+	var vp_sz := vp.get_visible_rect().size if vp != null else Vector2(1280.0, 720.0)
 
-	# 1. Fixed Bottom-Left Joystick + Left NHẢY pad cleanly above it (1:1 with PC left-hand WASD + SPACE!)
+	# 1. Floating Bottom-Left Joystick (Dynamic Origin-Follow across lower-left zone) + Left NHẢY cleanly above it!
+	var joy_r := TouchJoystick.BASE_RADIUS * sc
+	var joy_rest_from_bl := Vector2(24.0 + joy_r + 12.0, -(24.0 + joy_r + 8.0))
 	if move_stick != null:
-		var box_sz := 196.0 * sc
-		move_stick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-		move_stick.offset_left = 22.0 + sl
-		move_stick.offset_right = 22.0 + sl + box_sz
-		move_stick.offset_top = -22.0 - sb - box_sz
-		move_stick.offset_bottom = -22.0 - sb
-		move_stick.configure_style(false, sc, op, Vector2(box_sz * 0.5, -box_sz * 0.5))
+		var stick_left := 14.0 + sl
+		var stick_right := clampf(vp_sz.x * 0.44, 360.0 + sl, 520.0 + sl)
+		var stick_top := 82.0 + st
+		var stick_bottom := -12.0 - sb
+		move_stick.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		move_stick.anchor_right = 0.0
+		move_stick.offset_left = stick_left
+		move_stick.offset_right = stick_right
+		move_stick.offset_top = stick_top
+		move_stick.offset_bottom = stick_bottom
+		# Convert rest center into move_stick's local bottom-left coordinate frame
+		var rest_local := Vector2(joy_rest_from_bl.x + sl - stick_left, joy_rest_from_bl.y - sb - stick_bottom)
+		move_stick.configure_style(true, sc, op, rest_local)
 
-	# 2. Streamlined Right Pads: 2 BIG 2D Aim-Stick Strike Pads + 1 compact LƯỚT (TUYỆT KỸ hidden until 100%!)
+	# 2. 0ms Fire-on-Press Right Pads + Manual LƯỚT + Left NHẢY (scaled cleanly with >=16px gap up to 1.25x!)
 	for pad: TouchActionPad in [_mobile_clear_pad, _mobile_drop_pad, _mobile_skill_pad]:
 		if pad != null:
-			pad.fire_on_press = false
+			pad.fire_on_press = true
 			pad.control_opacity = op
 	if _mobile_dash_pad != null:
 		_mobile_dash_pad.control_opacity = op
@@ -1271,15 +1300,28 @@ func refresh_mobile_controls_config() -> void:
 		_mobile_jump_pad.roll_release = false
 		_mobile_jump_pad.visible = true
 
+	var d_clear := 116.0 * sc
+	var d_drop := 108.0 * sc
+	var d_dash := 84.0 * sc
+	var d_skill := 96.0 * sc
+	var d_jump := 96.0 * sc
+
+	var c_clear := Vector2(-24.0 - d_clear * 0.5, -24.0 - d_clear * 0.5)
+	var c_drop := Vector2(c_clear.x - 134.0 * sc, c_clear.y + 4.0 * sc)
+	var c_dash := Vector2(c_drop.x + 6.0 * sc, c_drop.y - 118.0 * sc)
+	var c_skill := Vector2(c_clear.x + 2.0 * sc, c_clear.y - 126.0 * sc)
+
+	# Clamp top of left NHẢY cleanly below top HUD bar on ultra-short viewports
+	var raw_jump_cy := joy_rest_from_bl.y - joy_r - d_jump * 0.5 - 24.0 * sc
+	var min_jump_cy := -(vp_sz.y - sb - (92.0 + st + d_jump * 0.5))
+	var c_jump := Vector2(24.0 + d_jump * 0.5 + 14.0, maxf(raw_jump_cy, min_jump_cy))
+
 	var sk_ready := _skill_pct >= 100.0
-	_place_pad_bottom_left(_mobile_jump_pad, Vector2(22.0 + 54.0 * sc, -22.0 - 258.0 * sc), 92.0 * sc, sl, sb)
-	_place_pad_center(_mobile_clear_pad, Vector2(-76.0 * sc, -76.0 * sc), 108.0 * sc, sr, sb)
-	_place_pad_center(_mobile_drop_pad, Vector2(-202.0 * sc, -72.0 * sc), 98.0 * sc, sr, sb)
-	_place_pad_center(_mobile_dash_pad, Vector2(-196.0 * sc, -182.0 * sc), 74.0 * sc, sr, sb)
-	_place_pad_center(_mobile_skill_pad, Vector2(-74.0 * sc, -194.0 * sc), 88.0 * sc, sr, sb)
-	if _blv_bar != null:
-		_blv_bar.offset_left = 228.0 * sc + 14.0 + sl
-		_blv_bar.offset_right = -(258.0 * sc + 18.0) - sr
+	_place_pad_bottom_left(_mobile_jump_pad, c_jump, d_jump, sl, sb)
+	_place_pad_center(_mobile_clear_pad, c_clear, d_clear, sr, sb)
+	_place_pad_center(_mobile_drop_pad, c_drop, d_drop, sr, sb)
+	_place_pad_center(_mobile_dash_pad, c_dash, d_dash, sr, sb)
+	_place_pad_center(_mobile_skill_pad, c_skill, d_skill, sr, sb)
 	_mobile_skill_was_ready = sk_ready
 
 	_refresh_mobile_action_labels()
@@ -1314,11 +1356,11 @@ func _refresh_mobile_action_labels() -> void:
 		_mobile_jump_pad.roll_release = false
 
 	if _mobile_in_air:
-		# Mid-air live morphing: ĐÁNH -> fiery Coral ĐẬP! (Jump Smash), BỎ NHỎ -> Aqua-Gold GIẢ ĐẬP! (Air Feint Drop)!
+		# Keep ĐÁNH & BỎ NHỎ steady and uncluttered while airborne (mid-air Jump Smash / Air Feint Drop still execute cleanly!)
 		if _mobile_clear_pad != null:
-			_mobile_clear_pad.set_visual_state("ĐẬP!", "MAX ĐẬP!" if _mobile_air_y >= 0.36 else "NHẢY ĐẬP", _mobile_air_y >= 0.34, 0.0, false, -1.0, UIPalette.ACCENT_CORAL)
+			_mobile_clear_pad.set_visual_state("ĐÁNH", "", false, 0.0, false, -1.0, UIPalette.ACCENT_BLUE, _mobile_strike_ready)
 		if _mobile_drop_pad != null:
-			_mobile_drop_pad.set_visual_state("GIẢ ĐẬP!", "BỎ NHỎ", _mobile_air_y >= 0.26, 0.0, false, -1.0, Color(0.18, 0.94, 0.78))
+			_mobile_drop_pad.set_visual_state("BỎ NHỎ", "", false, 0.0, false, -1.0, UIPalette.ACCENT_MINT, _mobile_strike_ready)
 		if _mobile_jump_pad != null:
 			_mobile_jump_pad.set_visual_state("NHẢY", "TRÊN KHÔNG", false, 0.0, true, -1.0, UIPalette.ACCENT_GOLD)
 		if _mobile_dash_pad != null:
@@ -1326,9 +1368,9 @@ func _refresh_mobile_action_labels() -> void:
 			_mobile_dash_pad.set_visual_state("LƯỚT", "", false, _mobile_dash_cd_frac, true)
 	else:
 		if _mobile_clear_pad != null:
-			_mobile_clear_pad.set_visual_state("ĐÁNH", "CHỤP LƯỚI!" if _mobile_net_kill_ready else "", _mobile_net_kill_ready, 0.0, false, -1.0, UIPalette.ACCENT_BLUE)
+			_mobile_clear_pad.set_visual_state("ĐÁNH", "CHỤP LƯỚI!" if _mobile_net_kill_ready else "", _mobile_net_kill_ready, 0.0, false, -1.0, UIPalette.ACCENT_BLUE, _mobile_strike_ready)
 		if _mobile_drop_pad != null:
-			_mobile_drop_pad.set_visual_state("BỎ NHỎ", "", false, 0.0, false, -1.0, UIPalette.ACCENT_MINT)
+			_mobile_drop_pad.set_visual_state("BỎ NHỎ", "", false, 0.0, false, -1.0, UIPalette.ACCENT_MINT, _mobile_strike_ready)
 		if _mobile_jump_pad != null:
 			_mobile_jump_pad.set_visual_state("NHẢY", "GỒNG NHẢY!" if _mobile_smash_ready else "", _mobile_smash_ready, 0.0, _stamina_exhausted_ui, -1.0, UIPalette.ACCENT_GOLD)
 		if _mobile_dash_pad != null:
@@ -1343,13 +1385,14 @@ func _refresh_mobile_action_labels() -> void:
 			_mobile_skill_pad.set_visual_state("TUYỆT KỸ", "SẴN SÀNG!", true, 0.0, false, 1.0)
 
 
-func update_mobile_action_states(smash_ready: bool, net_kill_ready: bool, dash_cd_frac: float, dash_disabled: bool, in_air: bool = false, air_y: float = 0.0) -> void:
+func update_mobile_action_states(smash_ready: bool, net_kill_ready: bool, dash_cd_frac: float, dash_disabled: bool, in_air: bool = false, air_y: float = 0.0, in_strike_range: bool = false) -> void:
 	if not PlatformProfile.is_mobile():
 		return
 	var air_changed := (_mobile_in_air != in_air) or (in_air and absf(_mobile_air_y - air_y) > 0.04)
 	var changed := (
 		_mobile_smash_ready != smash_ready
 		or _mobile_net_kill_ready != net_kill_ready
+		or _mobile_strike_ready != in_strike_range
 		or absf(_mobile_dash_cd_frac - dash_cd_frac) > 0.02
 		or _mobile_dash_disabled != dash_disabled
 		or air_changed
@@ -1358,6 +1401,7 @@ func update_mobile_action_states(smash_ready: bool, net_kill_ready: bool, dash_c
 		return
 	_mobile_smash_ready = smash_ready
 	_mobile_net_kill_ready = net_kill_ready
+	_mobile_strike_ready = in_strike_range
 	_mobile_dash_cd_frac = clampf(dash_cd_frac, 0.0, 1.0)
 	_mobile_dash_disabled = dash_disabled
 	_mobile_in_air = in_air
@@ -1434,6 +1478,21 @@ func _build_pause_modal(root: Control) -> void:
 		rematch_pressed.emit()
 	)
 	v.add_child(_pause_restart_btn)
+
+	if PlatformProfile.is_mobile():
+		# Mobile consolidates Camera & Reset-Serve utility buttons inside Pause menu to keep top bar uncluttered!
+		var b_cam := UIPalette.make_button("📷 ĐỔI GÓC NHÌN CAMERA", &"glass", Vector2(0.0, 42.0), 14)
+		b_cam.pressed.connect(func() -> void:
+			camera_cycle_requested.emit()
+		)
+		v.add_child(b_cam)
+
+		_pause_reset_point_btn = UIPalette.make_button("↻ ĐẶT LẠI PHA CẦU", &"glass", Vector2(0.0, 42.0), 14)
+		_pause_reset_point_btn.pressed.connect(func() -> void:
+			_pause_overlay.visible = false
+			reset_pressed.emit()
+		)
+		v.add_child(_pause_reset_point_btn)
 
 	var b_guide := UIPalette.make_button("📖 SỔ TAY KỸ THUẬT", &"glass", Vector2(0.0, 42.0), 14)
 	b_guide.pressed.connect(func() -> void:
@@ -1810,9 +1869,11 @@ func set_spectator_mode(enabled: bool, viewer_count: int = 1) -> void:
 	if _emote_drawer != null and enabled:
 		_emote_drawer.visible = false
 	if _reset_btn != null:
-		_reset_btn.visible = not enabled
+		_reset_btn.visible = (not enabled) and (not PlatformProfile.is_mobile())
 	if _pause_restart_btn != null:
-		_pause_restart_btn.visible = not enabled
+		_pause_restart_btn.visible = (not enabled) and (not _is_online_match_ui)
+	if _pause_reset_point_btn != null:
+		_pause_reset_point_btn.visible = (not enabled) and (not _is_online_match_ui)
 	if _spectator_bar != null:
 		_spectator_bar.visible = enabled
 	update_spectator_count(viewer_count)
@@ -2139,13 +2200,11 @@ func _build_broadcast_overlays(root: Control) -> void:
 
 
 func show_umpire_call(call_text: String, accent_col: Color = Color(1.0, 0.86, 0.28)) -> void:
+	if PlatformProfile.is_mobile():
+		# Keep Mobile viewport uncluttered (umpire voice + concise rule toast still announce every call!)
+		return
 	if _umpire_pill == null or _umpire_lbl == null:
 		return
-	if PlatformProfile.is_mobile():
-		var sl := float(_safe_insets.get("left", 0.0))
-		var st := float(_safe_insets.get("top", 0.0))
-		var uy := (140.0 if (_emote_bubble != null and _emote_bubble.visible) else 84.0) + st
-		_umpire_pill.position = Vector2(14.0 + sl, uy)
 	_umpire_lbl.text = "👨‍⚖️ TRỌNG TÀI: %s" % call_text
 	_umpire_lbl.add_theme_color_override("font_color", accent_col)
 	_tint_panel_border(_umpire_pill, accent_col)
@@ -2155,6 +2214,9 @@ func show_umpire_call(call_text: String, accent_col: Color = Color(1.0, 0.86, 0.
 
 
 func show_commentary(line: String, hype: bool = false, duration: float = 3.8, speaker: String = "BLV NAM MINH", is_female: bool = false) -> void:
+	if PlatformProfile.is_mobile():
+		# Keep Mobile bottom court clean (commentator voice plays normally without obscuring the baseline!)
+		return
 	if _blv_bar == null or _blv_lbl == null:
 		return
 	var icon := "🎧" if is_female else "🎙️"
@@ -2204,6 +2266,10 @@ func set_zone_focus_visual(active: bool) -> void:
 
 func set_replay_overlay(active: bool, speed_kmh: int = 0) -> void:
 	_replay_active = active
+	if PlatformProfile.is_mobile() and _touch_container != null:
+		if active:
+			_cancel_all_touches()
+		_touch_container.visible = (not active) and (not _is_spectator_ui)
 	if active:
 		if _toast_lbl != null:
 			_toast_lbl.visible = false

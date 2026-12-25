@@ -1449,7 +1449,8 @@ func _step_stamina_and_jump_timers(dt: float, move_len_sq: float) -> void:
 func _update_stamina_warn_ring() -> void:
 	if _stamina_warn_ring == null:
 		return
-	var show_warn := is_local_viewer and (stamina_exhausted or stamina < 35.0)
+	var warn_thresh := 50.0 if PlatformProfile.is_mobile() else 35.0
+	var show_warn := is_local_viewer and (stamina_exhausted or stamina < warn_thresh)
 	_stamina_warn_ring.visible = show_warn
 	if not show_warn:
 		return
@@ -1460,7 +1461,7 @@ func _update_stamina_warn_ring() -> void:
 		var sc := 1.0 + 0.08 * sin(_anim_time * 12.0)
 		_stamina_warn_ring.scale = Vector3(sc, 0.12, sc)
 	else:
-		var frac := clampf((35.0 - stamina) / 20.0, 0.25, 1.0)
+		var frac := clampf((warn_thresh - stamina) / maxf(warn_thresh - 15.0, 1.0), 0.25, 1.0)
 		_stamina_warn_mat.albedo_color = Color(1.0, 0.72, 0.18, 0.65 * frac)
 		_stamina_warn_ring.scale = Vector3(1.0, 0.12, 1.0)
 
@@ -1871,6 +1872,11 @@ func step_simulation(
 	if rules.phase == MatchRules.Phase.SERVE and is_server and _swing_state == SwingState.NONE:
 		var fz := -1.0 if team == 0 else 1.0
 		shuttle.hold_at(global_position + Vector3(-0.22 * forward_sign, 0.96, fz * 0.44))
+
+	# Live aim steering during active windup / serve toss (enables 0ms right-thumb flick steering on Mobile & crisp mouse tracking on PC!)
+	if input.has_aim and (_swing_state == SwingState.SERVE_TOSS or _swing_state == SwingState.WINDUP or _swing_state == SwingState.ACTIVE_SWEEP):
+		_swing_aim_world = input.aim_world
+		_swing_has_aim = true
 
 	_step_swing_machine(dt, shuttle, mode, rules)
 

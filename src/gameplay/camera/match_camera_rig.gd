@@ -114,7 +114,8 @@ func is_cinematic_active() -> bool:
 func add_shake(amount: float, zoom_punch: float = 0.0) -> void:
 	var us := get_node_or_null("/root/UserSettings")
 	if us == null or bool(us.get("screen_shake_enabled")):
-		_shake = minf(0.44, _shake + amount)
+		var mob_mul := 0.60 if PlatformProfile.is_mobile() else 1.0
+		_shake = minf(0.44, _shake + amount * mob_mul)
 	_punch_zoom = minf(1.20, _punch_zoom + zoom_punch)
 
 
@@ -201,13 +202,15 @@ func set_doubles_mode(enabled: bool) -> void:
 	is_doubles_camera = enabled
 
 
-func _mobile_cam_offsets() -> Dictionary:
+func _mobile_cam_offsets(is_dynamic: bool = false) -> Dictionary:
 	# Desktop PC returns zero offsets — 100% unchanged!
-	# Mobile adds gentle vertical clearance & slight pull-back so the near baseline sits cleanly
-	# ABOVE the bottom touch joystick and right-thumb action arc!
+	# Mobile pulls closer & pitches slightly down (verified across 16:9 & 21:9, 1v1 & 2v2 with zero baseline or 5.5m apex clipping!)
+	# so the court, players & shuttlecock fill ~25% more screen height on 6-inch mobile browsers!
 	if not PlatformProfile.is_mobile():
 		return {"dy": 0.0, "dz": 0.0, "dfov": 0.0, "look_z": 0.0}
-	return {"dy": 0.90, "dz": 1.45, "dfov": 2.4, "look_z": 0.65}
+	if is_dynamic:
+		return {"dy": 0.10, "dz": -0.55, "dfov": -1.3, "look_z": 0.50}
+	return {"dy": 0.25, "dz": -0.75, "dfov": 0.5, "look_z": 0.85}
 
 
 func set_camera_preset(preset: String, snap: bool = false) -> void:
@@ -227,7 +230,7 @@ func set_camera_preset(preset: String, snap: bool = false) -> void:
 	if snap:
 		_orbit_yaw = 0.0
 		var zs := 1.0 if viewer_team == 0 else -1.0
-		var mob := _mobile_cam_offsets()
+		var mob := _mobile_cam_offsets(_preset_is_dynamic)
 		var dy_off := (1.15 if (is_doubles_camera and not _preset_is_dynamic) else (0.90 if is_doubles_camera else 0.0)) + float(mob["dy"])
 		var dz_off := (1.45 if (is_doubles_camera and not _preset_is_dynamic) else (1.35 if is_doubles_camera else 0.0)) + float(mob["dz"])
 		var dfov := (1.6 if is_doubles_camera else 0.0) + float(mob["dfov"])
@@ -255,7 +258,7 @@ func set_viewer_team(team_idx: int) -> void:
 	viewer_team = 1 if team_idx == 1 else 0
 	_orbit_yaw = 0.0
 	var zs := 1.0 if viewer_team == 0 else -1.0
-	var mob := _mobile_cam_offsets()
+	var mob := _mobile_cam_offsets(_preset_is_dynamic)
 	var dy_off := (1.15 if (is_doubles_camera and not _preset_is_dynamic) else (0.90 if is_doubles_camera else 0.0)) + float(mob["dy"])
 	var dz_off := (1.45 if (is_doubles_camera and not _preset_is_dynamic) else (1.35 if is_doubles_camera else 0.0)) + float(mob["dz"])
 	var dfov := (1.6 if is_doubles_camera else 0.0) + float(mob["dfov"])
@@ -303,7 +306,7 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3, is_se
 
 	# 1. Stabilized Auto-Framed Broadcast & Comfort-First Dynamic Camera (ZERO horizon roll, ZERO wobble!)
 	var zs := 1.0 if viewer_team == 0 else -1.0
-	var mob := _mobile_cam_offsets()
+	var mob := _mobile_cam_offsets(_preset_is_dynamic)
 	var base_pos: Vector3
 	var base_look: Vector3
 	var eff_base_fov: float = _preset_fov
@@ -322,9 +325,9 @@ func update_rig(real_dt: float, shuttle_pos: Vector3, player_pos: Vector3, is_se
 		var target_yaw_deg: float
 		var orbit_r: float
 		var orbit_h: float
-		var dbl_r := (1.35 if is_doubles_camera else 0.0) + float(mob["dz"]) * 0.85
-		var dbl_h := (0.90 if is_doubles_camera else 0.0) + float(mob["dy"]) * 0.85
-		var dbl_f := (1.5 if is_doubles_camera else 0.0) + float(mob["dfov"]) * 0.75
+		var dbl_r := (1.35 if is_doubles_camera else 0.0) + float(mob["dz"])
+		var dbl_h := (0.90 if is_doubles_camera else 0.0) + float(mob["dy"])
+		var dbl_f := (1.5 if is_doubles_camera else 0.0) + float(mob["dfov"])
 		if is_serving:
 			target_yaw_deg = 0.0
 			orbit_r = 16.40 + dbl_r

@@ -103,7 +103,7 @@ func is_smooth_graphics() -> bool:
 func get_mobile_3d_scale() -> float:
 	if not PlatformProfile.is_mobile():
 		return 1.0
-	return 0.82 if is_smooth_graphics() else 1.0
+	return 0.92 if is_smooth_graphics() else 1.0
 
 
 func cycle_camera_preset() -> String:

@@ -120,10 +120,10 @@ func _build_ui() -> void:
 	content_host.add_child(c_tab)
 	_tab_contents["controls"] = c_tab
 	if is_mob:
-		_add_tip_row(c_tab, "🕹 Cần Trái", "Di chuyển tự do 360° trên sân. Giữ nút NHẢY phía trên cần trái để gồng độ cao.", UIPalette.ACCENT_CYAN)
-		_add_tip_row(c_tab, "🎯 Chạm & Kéo 2D", "Chạm nhanh = tự động nhắm khoảng trống. Giữ & kéo trên nút ĐÁNH / BỎ NHỎ để điều khiển hồng tâm 3D chọn góc sân!", UIPalette.ACCENT_MINT)
-		_add_tip_row(c_tab, "💨 Nút LƯỚT", "Lướt cứu cầu xa cực nhanh (tốn thể lực). Dùng đúng nhịp để đỡ cú Smash sát biên.", UIPalette.ACCENT_BLUE)
-		_add_tip_row(c_tab, "⚡ TUYỆT KỸ", "Khi thanh nội năng đạt 100%, nút TUYỆT KỸ sẽ sáng rực ở bên phải — chạm hoặc kéo để tung đòn tối thượng!", UIPalette.ACCENT_AMBER)
+		_add_tip_row(c_tab, "🕹 Cần Trái + NHẢY", "Chạm bất kỳ đâu vùng dưới-trái để chạy mượt 360° (Floating Joystick). Nút NHẢY phía trên dùng để Nhảy Giả (nhấp nhanh), Gồng Nhảy Đập (giữ-thả) hoặc Giao Vẩy!", UIPalette.ACCENT_CYAN)
+		_add_tip_row(c_tab, "🎯 Chỉnh Hướng 0ms Siêu Dễ", "• Chạm thẳng ĐÁNH / BỎ NHỎ: đánh ngay 0ms tự nhắm góc trống xa đối thủ.\n• Chạm & quẹt nhẹ ngón cái phải (Trái/Phải/Lên/Xuống) lúc bấm đánh: bẻ góc độc lập hoàn toàn với tay trái!\n• Hoặc chạm trực tiếp vào sân đối thủ để ghim hồng tâm 3D (rất tiện lúc giao cầu).", UIPalette.ACCENT_MINT)
+		_add_tip_row(c_tab, "💨 Nút LƯỚT (Thủ Công)", "Bấm nút LƯỚT để lướt cứu cầu xa cực nhanh (tốn thể lực, giống phím SHIFT trên PC).", UIPalette.ACCENT_BLUE)
+		_add_tip_row(c_tab, "🔥 TUYỆT KỸ", "Khi thanh nội năng đạt 100%, nút TUYỆT KỸ sẽ sáng rực ở bên phải — chạm hoặc chạm-quẹt để tung đòn tối thượng!", UIPalette.ACCENT_AMBER)
 	else:
 		var us := get_node_or_null("/root/UserSettings")
 		var dkl: String = str(us.call("get_dash_key_label")) if (us != null and us.has_method("get_dash_key_label")) else "SHIFT"

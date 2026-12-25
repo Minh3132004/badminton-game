@@ -130,9 +130,18 @@ func _run_suite() -> void:
 	if is_mob:
 		_assert(mc._mobile_provider != null and mc._pc_provider == null, "Mobile MatchController instantiates MobileInputProvider ONLY")
 		_assert(absf(get_viewport().scaling_3d_scale - UserSettings.get_mobile_3d_scale()) < 0.01, "Mobile MatchController applies get_mobile_3d_scale()")
-		# Verify default streamlined layout: Fixed Joystick + Left NHẢY + only 3 right pads (TUYỆT KỸ hidden at 0%) + 2D Aim-Stick!
-		_assert((not mc.hud.move_stick.floating_mode) and mc.hud._mobile_jump_pad.anchor_left == 0.0 and (not mc.hud._mobile_clear_pad.fire_on_press), "Mobile Match defaults to Fixed Joystick + Left NHẢY + 2D Aim-Stick")
+		# Verify optimized Mobile layout: Floating Joystick + Left NHẢY + 0ms Fire-on-Press + hidden TUYỆT KỸ at 0%!
+		_assert(mc.hud.move_stick.floating_mode and mc.hud._mobile_jump_pad.anchor_left == 0.0 and mc.hud._mobile_clear_pad.fire_on_press and mc.hud._mobile_drop_pad.fire_on_press, "Mobile Match defaults to Floating Joystick + Left NHẢY + 0ms Fire-on-Press")
 		_assert(not mc.hud._mobile_skill_pad.visible, "Mobile Match hides TUYỆT KỸ at 0%% so right side stays uncluttered")
+		_assert(absf(mc.shuttle._visual.scale.x - 1.12) < 0.01, "Mobile Shuttle keeps clean 100%% PC-identical visuals (1.12x scale, no extra 3D lines or rings)")
+		_assert(mc.hud._util_row.get_child_count() == 1, "Mobile top-right utility bar stays uncluttered (Emote only; Camera/Settings/Reset live inside Pause menu)")
+		# Verify Mobile Camera keeps near baseline & 5.5m high clear cleanly inside viewport!
+		var vp_sz := get_viewport().get_visible_rect().size
+		var cam := mc.camera_rig.camera
+		var p_near := cam.unproject_position(Vector3(0.0, 0.0, 7.2))
+		var p_far := cam.unproject_position(Vector3(0.0, 0.0, -7.2))
+		var p_apex := cam.unproject_position(Vector3(0.0, 5.5, 0.0))
+		_assert(p_near.y <= vp_sz.y * 0.96 and p_far.y >= vp_sz.y * 0.14 and p_apex.y >= 0.0, "Mobile Camera frames full court & 5.5m clear cleanly without clipping (farY=%.1f nearY=%.1f apexY=%.1f / %.1f)" % [p_far.y, p_near.y, p_apex.y, vp_sz.y])
 		# Local player serves at 0-0 -> verify serve pad relabeling (ĐÁNH=GIAO CAO, BỎ NHỎ=GIAO NGẮN, NHẢY=GIAO VẨY)!
 		_assert(mc.hud._mobile_clear_pad.label_text == "GIAO" and mc.hud._mobile_clear_pad.sub_label == "CAO", "Live 1v1 start automatically labels Mobile pads for Serve")
 		_assert(mc.hud._mobile_jump_pad.label_text == "GIAO" and mc.hud._mobile_jump_pad.sub_label == "VẨY", "Live 1v1 Serve labels Left NHẢY pad as GIAO VẨY (1:1 with PC Space)")
@@ -185,7 +194,7 @@ func _run_suite() -> void:
 			mc._physics_process(1.0 / 60.0)
 		_assert(hp.is_grounded and hp._jump_peak_y < 0.36, "Mobile Fake Jump stays low (<0.36m) and lands quickly")
 
-		# 6c. Live 2D DRAG-AIM RETICLE + CHARGED JUMP SMASH (Left NHẢY hold/release -> Right ĐẬP! hold + drag Left-Deep -> release!)
+		# 6c. Live 0ms FIRE-ON-PRESS + LEFT-JOYSTICK STEER RETICLE + CHARGED JUMP SMASH!
 		mc.shuttle.hold_at(Vector3(0.0, 2.5, -3.5))
 		mc._floor_grace_timer = 0.0
 		mc._pending_replay_timer = 0.0
@@ -198,6 +207,30 @@ func _run_suite() -> void:
 		mc.rules.phase = MatchRules.Phase.RALLY
 		mc.rules.is_serve_flight = false
 		mc.rules.last_hitter_team = 1
+
+		# 6c-pre. Verify Client-Side Anti-Accidental-Whiff (shuttle deep on opponent half + player not at net -> tap suppressed!)
+		mc.shuttle.global_position = Vector3(0.0, 2.0, -3.2)
+		mc.shuttle.launch(Vector3(0.0, 1.5, 4.0), &"clear")
+		var stam_before_aw := hp.stamina
+		var aw_tap := InputEventScreenTouch.new()
+		aw_tap.index = 9
+		aw_tap.pressed = true
+		aw_tap.position = mc.hud._mobile_clear_pad.size * 0.5
+		mc.hud._mobile_clear_pad._gui_input(aw_tap)
+		var aw_rel := InputEventScreenTouch.new()
+		aw_rel.index = 9
+		aw_rel.pressed = false
+		aw_rel.position = mc.hud._mobile_clear_pad.size * 0.5
+		mc.hud._mobile_clear_pad._gui_input(aw_rel)
+		mc._physics_process(1.0 / 60.0)
+		_assert(hp._swing_state == PlayerUnit.SwingState.NONE and absf(hp.stamina - stam_before_aw) < 0.1, "MobileInputProvider Anti-Accidental-Whiff blocks early tap while shuttle is deep on opponent half")
+
+		mc.shuttle.hold_at(Vector3(0.0, 2.5, -3.5))
+		hp.reset_to(Vector3(0.0, 0.0, 3.8))
+		hp.stamina = 100.0
+		hp.stamina_exhausted = false
+		hp._jump_cooldown = 0.0
+		hp.hit_cooldown = 0.0
 		var js_d := InputEventScreenTouch.new()
 		js_d.index = 2
 		js_d.pressed = true
@@ -214,22 +247,33 @@ func _run_suite() -> void:
 			mc._physics_process(1.0 / 60.0)
 		mc._process(1.0 / 60.0)
 		_assert((not hp.is_grounded) and (not hp._jump_was_fake) and hp.global_position.y >= 0.40, "Mobile Left NHẢY hold + release launches full Charged Jump (y=%.2fm)" % hp.global_position.y)
-		_assert(mc.hud._mobile_clear_pad.label_text == "ĐẬP!" and mc.hud._mobile_drop_pad.label_text == "GIẢ ĐẬP!", "Live mid-air HUD automatically morphs ĐÁNH -> ĐẬP! and BỎ NHỎ -> GIẢ ĐẬP!")
+		_assert(mc.hud._mobile_clear_pad.label_text == "ĐÁNH" and mc.hud._mobile_clear_pad.sub_label == "" and mc.hud._mobile_drop_pad.label_text == "BỎ NHỎ" and mc.hud._mobile_drop_pad.sub_label == "", "Mid-air Mobile HUD keeps ĐÁNH and BỎ NHỎ labels clean & steady while jumping")
 
-		# Hold & drag ĐẬP! to LEFT-DEEP (-40px X, -32px Y) -> verify live 3D Aim Reticle moves to left opponent corner!
-		var tap_sm := InputEventScreenTouch.new()
-		tap_sm.index = 3
-		tap_sm.pressed = true
-		tap_sm.position = mc.hud._mobile_clear_pad.size * 0.5
-		mc.hud._mobile_clear_pad._gui_input(tap_sm)
-		var drag_sm := InputEventScreenDrag.new()
-		drag_sm.index = 3
-		drag_sm.position = mc.hud._mobile_clear_pad.size * 0.5 + Vector2(-40.0, -32.0)
-		mc.hud._mobile_clear_pad._gui_input(drag_sm)
+		# Layer 2 check: Ensure live BROADCAST camera (VS intro complete) -> Tap-to-Aim directly on opponent's RIGHT back-court via _unhandled_input!
+		mc.camera_rig.end_cinematic()
+		mc.camera_rig.set_camera_preset(mc.camera_rig.camera_preset, true)
+		var opp_right_world := Vector3(2.15, 0.0, -4.8)
+		var opp_right_px := mc.camera_rig.camera.unproject_position(opp_right_world)
+		var ct_down := InputEventScreenTouch.new()
+		ct_down.index = 7
+		ct_down.pressed = true
+		ct_down.position = opp_right_px
+		mc._unhandled_input(ct_down)
+		# Verify an unrelated drag index (e.g. a Joystick touch sliding outside its rect) CANNOT overwrite court-tap aim!
+		var stray_drag := InputEventScreenDrag.new()
+		stray_drag.index = 0
+		stray_drag.position = mc.camera_rig.camera.unproject_position(Vector3(-2.15, 0.0, -4.8))
+		mc._unhandled_input(stray_drag)
+		var ct_up := InputEventScreenTouch.new()
+		ct_up.index = 7
+		ct_up.pressed = false
+		ct_up.position = opp_right_px
+		mc._unhandled_input(ct_up)
 		mc._physics_process(1.0 / 60.0)
-		_assert(hp._aim_reticle != null and hp._aim_reticle.visible and hp._aim_reticle.global_position.x < -1.5, "Dragging ĐẬP! pad in 2D steers live 3D Aim Reticle to opponent's left corner (reticle_x=%.2f)" % (hp._aim_reticle.global_position.x if hp._aim_reticle != null else 0.0))
+		_assert(hp._aim_reticle != null and hp._aim_reticle.visible and hp._aim_reticle.global_position.x > 1.5, "Mobile Tap-to-Aim pins live 3D Aim Reticle to opponent's right corner and ignores stray drags (reticle_x=%.2f)" % (hp._aim_reticle.global_position.x if hp._aim_reticle != null else 0.0))
 
-		# Feed incoming high shuttle in front of airborne player and release ĐẬP! to fire left-aimed Jump Smash!
+		# Layer 1 check: Run RIGHT with Left Joystick (+0.95) + 0ms Press & Right-Thumb Flick LEFT on ĐÁNH -> fires cross-court LEFT Jump Smash!
+		mc.hud.move_stick.value = Vector2(0.95, 0.0)
 		mc.shuttle.global_position = Vector3(hp.global_position.x, hp.global_position.y + 1.32, hp.global_position.z - 0.35)
 		mc.shuttle.prev_position = mc.shuttle.global_position + Vector3(0.0, 0.06, -0.08)
 		mc.shuttle.launch(Vector3(0.0, -0.2, 0.5), &"clear")
@@ -237,17 +281,31 @@ func _run_suite() -> void:
 		var js_cb := func(_p, _cp, nvel, skind, _ds, is_js, _sid, _cx, _pt, _pd, _pf, tg, _z, _g1, _g2) -> void:
 			js_cap.append({"kind": skind, "is_js": is_js, "tag": tg, "vx": nvel.x})
 		hp.shuttle_struck.connect(js_cb, CONNECT_ONE_SHOT)
+		var pad_ctr := mc.hud._mobile_clear_pad.size * 0.5
+		var tap_sm := InputEventScreenTouch.new()
+		tap_sm.index = 3
+		tap_sm.pressed = true
+		tap_sm.position = pad_ctr
+		mc.hud._mobile_clear_pad._gui_input(tap_sm)
+		# Immediate right-thumb flick LEFT during windup (overrides pinned right corner & stays 100% independent of RIGHT joystick!)
+		var flick_sm := InputEventScreenDrag.new()
+		flick_sm.index = 3
+		flick_sm.position = pad_ctr + Vector2(-42.0, -10.0)
+		mc.hud._mobile_clear_pad._gui_input(flick_sm)
+		# Even if thumb lifts early after 2 frames, flick latch carries target cleanly through windup contact!
+		mc._physics_process(1.0 / 60.0)
 		var tap_sm_u := InputEventScreenTouch.new()
 		tap_sm_u.index = 3
 		tap_sm_u.pressed = false
-		tap_sm_u.position = drag_sm.position
+		tap_sm_u.position = pad_ctr + Vector2(-42.0, -10.0)
 		mc.hud._mobile_clear_pad._gui_input(tap_sm_u)
 		for _sw: int in range(12):
 			if not js_cap.is_empty():
 				break
 			mc.shuttle.global_position = Vector3(hp.global_position.x, hp.global_position.y + 1.32, hp.global_position.z - 0.35)
 			mc._physics_process(1.0 / 60.0)
-		_assert(js_cap.size() == 1 and js_cap[0]["kind"] == &"smash" and bool(js_cap[0]["is_js"]) and float(js_cap[0]["vx"]) < -2.0, "Mobile Left NHẢY + Right 2D-Aimed ĐẬP! executes genuine left-corner Jump Smash (result=%s)" % str(js_cap))
+		mc.hud.move_stick.value = Vector2.ZERO
+		_assert(js_cap.size() == 1 and js_cap[0]["kind"] == &"smash" and bool(js_cap[0]["is_js"]) and float(js_cap[0]["vx"]) < -2.0, "Mobile 0ms Press + Right-Thumb Flick LEFT while running RIGHT executes cross-court LEFT Jump Smash (result=%s)" % str(js_cap))
 
 		# 6d. Live AIR FEINT DROP (GIẢ ĐẬP BỎ NHỎ!) via Left NHẢY hold -> release -> quick tap GIẢ ĐẬP! (drop pad)
 		mc.shuttle.hold_at(Vector3(0.0, 2.5, -3.5))
@@ -305,14 +363,25 @@ func _run_suite() -> void:
 		var prev_clear_w := mc.hud._mobile_clear_pad.offset_right - mc.hud._mobile_clear_pad.offset_left
 		_assert((not mc.sun_light.shadow_enabled) and (not mc.world_env.environment.glow_enabled), "Mobile Smooth disables heavy real-time shadow pass and 7-pass HDR Bloom for WebGL2 60fps")
 		_assert(mc.court._crowd != null and mc.court._crowd._count > 40 and mc.court._crowd._count < 150, "Mobile builds lean animated stadium crowd (%d fans) to protect single-threaded WASM" % (mc.court._crowd._count if mc.court._crowd != null else 0))
-		UserSettings.mobile_btn_scale = 1.20
+		UserSettings.mobile_btn_scale = 1.25
 		UserSettings.graphics_quality = "high"
 		UserSettings.settings_changed.emit()
 		var new_clear_w := mc.hud._mobile_clear_pad.offset_right - mc.hud._mobile_clear_pad.offset_left
 		_assert(new_clear_w > prev_clear_w + 10.0 and absf(get_viewport().scaling_3d_scale - 1.0) < 0.01 and mc.sun_light.shadow_enabled and mc.world_env.environment.glow_enabled, "Mid-match Mobile settings resize buttons and switch Graphics High -> full 1.0 scale, shadows & glow")
+		# Verify zero right-pad overlap even at max 1.25x scale!
+		var r_pads: Array[TouchActionPad] = [mc.hud._mobile_clear_pad, mc.hud._mobile_drop_pad, mc.hud._mobile_dash_pad, mc.hud._mobile_skill_pad]
+		var min_pad_gap := 999.0
+		for pi: int in range(r_pads.size()):
+			var ci := Vector2((r_pads[pi].offset_left + r_pads[pi].offset_right) * 0.5, (r_pads[pi].offset_top + r_pads[pi].offset_bottom) * 0.5)
+			var ri := (r_pads[pi].offset_right - r_pads[pi].offset_left) * 0.5
+			for pj: int in range(pi + 1, r_pads.size()):
+				var cj := Vector2((r_pads[pj].offset_left + r_pads[pj].offset_right) * 0.5, (r_pads[pj].offset_top + r_pads[pj].offset_bottom) * 0.5)
+				var rj := (r_pads[pj].offset_right - r_pads[pj].offset_left) * 0.5
+				min_pad_gap = minf(min_pad_gap, ci.distance_to(cj) - (ri + rj))
+		_assert(min_pad_gap >= 12.0, "Mobile right action pads preserve >=12px clear gap even at max 1.25x scale (min_gap=%.1fpx)" % min_pad_gap)
 		UserSettings.graphics_quality = "smooth"
 		UserSettings.settings_changed.emit()
-		_assert(absf(get_viewport().scaling_3d_scale - 0.82) < 0.01 and (not mc.sun_light.shadow_enabled) and (not mc.world_env.environment.glow_enabled), "Mid-match Graphics Smooth re-applies 0.82 scale and disables shadows/glow on Mobile")
+		_assert(absf(get_viewport().scaling_3d_scale - 0.92) < 0.01 and (not mc.sun_light.shadow_enabled) and (not mc.world_env.environment.glow_enabled), "Mid-match Graphics Smooth re-applies 0.92 scale and disables shadows/glow on Mobile")
 
 		# Verify Mobile Skill Ready toast contains NO '[Q]' AND reveals TUYỆT KỸ pad cleanly!
 		mc._skill_charge[0] = 95.0
@@ -321,18 +390,24 @@ func _run_suite() -> void:
 	else:
 		_assert(mc._pc_provider != null and mc._mobile_provider == null, "Desktop MatchController instantiates PCInputProvider ONLY")
 		_assert(absf(get_viewport().scaling_3d_scale - 1.0) < 0.001, "Desktop MatchController keeps 1.0 full 3D resolution")
+		_assert(absf(mc.shuttle._visual.scale.x - 1.12) < 0.01, "Desktop Shuttle stays 100%% untouched (1.12x scale)")
 		_assert(mc.sun_light.shadow_enabled and mc.world_env.environment.glow_enabled and mc.court._crowd._count > 160, "Desktop PC preserves full real-time shadows, HDR glow, and full stadium crowd (%d fans)" % mc.court._crowd._count)
 		mc._skill_charge[0] = 95.0
 		mc._add_skill_charge(0, 10.0)
 		_assert(mc.hud._toast_lbl.visible and mc.hud._toast_lbl.text.contains("[Q]"), "Desktop Skill-Ready toast preserves [Q]")
 
-	# Verify Instant Replay Touch Skip on BOTH platforms!
+	# Verify Instant Replay hides Mobile Touch Container & skips cleanly on ScreenTouch on BOTH platforms!
 	mc._replay_playing = true
+	mc.hud.set_replay_overlay(true, 380)
+	if is_mob:
+		_assert(not mc.hud._touch_container.visible, "Mobile HUD hides touch container during Instant Replay so left-side taps skip cleanly")
 	var skip_t := InputEventScreenTouch.new()
 	skip_t.pressed = true
-	skip_t.position = Vector2(500.0, 300.0)
+	skip_t.position = Vector2(200.0, 420.0)
 	mc._unhandled_input(skip_t)
 	_assert(not mc._replay_playing, "Live MatchController skips Instant Replay cleanly on ScreenTouch")
+	if is_mob:
+		_assert(mc.hud._touch_container.visible, "Mobile HUD restores touch container immediately after Instant Replay ends")
 
 	# Verify Practice Mode Hero Switcher (Touch buttons on Mobile)
 	mc.start_match(&"1v1", true)
@@ -424,6 +499,43 @@ func _run_suite() -> void:
 			prev_z = bh_arc._arc_pivot.rotation.z
 	_assert(arc_ok, "Backhand Smash SwingVFX arc rotates smoothly with positive determinant & zero 180-deg flip oscillation")
 	vfx_host.queue_free()
+	await get_tree().process_frame
+
+	# 10. Custom Chibi Startup Intro & Godot Boot Splash Removal Verification
+	_assert(not bool(ProjectSettings.get_setting("application/boot_splash/show_image", true)),
+		"project.godot disables default Godot boot splash logo so custom Chibi Intro owns game startup")
+	var splash := (load("res://src/ui/screens/splash_intro.tscn") as PackedScene).instantiate() as SplashIntro
+	add_child(splash)
+	await get_tree().process_frame
+	_assert(splash._bg_tex != null and splash._bg_tex.texture != null and splash._hero_tex != null and splash._hero_tex.texture != null and splash._shuttle_tex != null and splash._shuttle_tex.texture != null,
+		"Chibi SplashIntro loads all 3 custom Nano Banana textures (sunny arena bg, chibi hero & smiling shuttlecock)")
+	var splash_done := [false]
+	splash.finished.connect(func() -> void: splash_done[0] = true)
+	for _sf: int in range(180): # 3.0s playback -> hero hop, shuttlecock arc, confetti burst, title pop
+		splash._process(1.0 / 60.0)
+	_assert((not splash_done[0]) and splash._burst_spawned and splash._hero_tex.modulate.a > 0.9 and splash._shuttle_tex.modulate.a > 0.9 and splash._word_badminton.modulate.a > 0.9,
+		"Chibi SplashIntro paces unhurriedly (~5.35s) and reveals hero hop, shuttlecock arc, burst particles & title cleanly")
+	for _sf2: int in range(160): # Finish naturally around 5.35s
+		if splash_done[0]:
+			break
+		splash._process(1.0 / 60.0)
+	_assert(splash_done[0], "Chibi SplashIntro emits finished signal cleanly at end of ~5.35s animation")
+	await get_tree().process_frame
+
+	# Verify early tap/click skip works cleanly after 0.35s
+	var splash_skip := (load("res://src/ui/screens/splash_intro.tscn") as PackedScene).instantiate() as SplashIntro
+	add_child(splash_skip)
+	await get_tree().process_frame
+	var skip_done := [false]
+	splash_skip.finished.connect(func() -> void: skip_done[0] = true)
+	for _sk1: int in range(28): # 0.46s
+		splash_skip._process(1.0 / 60.0)
+	splash_skip.request_skip()
+	for _sk2: int in range(24): # 0.40s fast fade
+		if skip_done[0]:
+			break
+		splash_skip._process(1.0 / 60.0)
+	_assert(skip_done[0], "Chibi SplashIntro skips smoothly on tap/key after 0.35s")
 	await get_tree().process_frame
 
 	# Restore original UserSettings without dirtying user's local cfg
