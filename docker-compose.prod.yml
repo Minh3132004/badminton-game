@@ -11,6 +11,7 @@ services:
       BADMINTON_DATA_DIR: /app/data
       BADMINTON_WEB_DIST: /app/dist/web
       BADMINTON_RELEASES_DIR: /app/releases
+      BADMINTON_RELEASES_BASE_URL: ${BADMINTON_RELEASES_BASE_URL:-https://github.com/Minh3132004/badminton-game/releases/latest/download}
       BADMINTON_AUTH_SECRET: ${BADMINTON_AUTH_SECRET:-}
       BADMINTON_ADMIN_KEY: ${BADMINTON_ADMIN_KEY:-}
       BADMINTON_ADMIN_USERNAME: ${BADMINTON_ADMIN_USERNAME:-}
