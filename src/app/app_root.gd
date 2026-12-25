@@ -38,6 +38,7 @@ func _ready() -> void:
 	GameBus.request_return_to_title.connect(_on_return_to_title)
 	_swap_scene(TITLE_SCENE.instantiate(), false)
 	_play_startup_chibi_intro()
+	GameBus.mark_ota_boot_success()
 	add_child(AUTO_UPDATER_SCRIPT.new())
 
 

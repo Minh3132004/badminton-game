@@ -1,5 +1,6 @@
 param(
-    [switch]$LaunchScrcpy = $false
+    [switch]$LaunchScrcpy = $false,
+    [string]$Version = "1.0.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,13 +25,25 @@ $apkDir = Join-Path $PSScriptRoot "dist\android"
 New-Item -ItemType Directory -Force -Path $apkDir | Out-Null
 $apkPath = Join-Path $apkDir "BadmintonMobile.apk"
 
-# 3. Export Android Debug APK
-Write-Host "[1/3] Dang export APK bang Godot 4.8..." -ForegroundColor Cyan
-& $godotExe --headless --path $PSScriptRoot --export-debug "Android" $apkPath
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path $apkPath)) {
-    Write-Error "Export APK that bai (exit=$LASTEXITCODE)."
-    exit 1
+# 3. Stamp build_version.txt so exported APK enables Android OTA AutoUpdater, then export Debug APK
+$verFile = Join-Path $PSScriptRoot "data\build_version.txt"
+$origVer = if (Test-Path $verFile) { (Get-Content $verFile -Raw).Trim() } else { "dev" }
+try {
+    Set-Content -Path $verFile -Value $Version -NoNewline -Encoding UTF8
+    Write-Host "[1/3] Dang export APK v$Version bang Godot 4.8..." -ForegroundColor Cyan
+    & $godotExe --headless --path $PSScriptRoot --export-debug "Android" $apkPath
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $apkPath)) {
+        Write-Error "Export APK that bai (exit=$LASTEXITCODE)."
+        exit 1
+    }
+} finally {
+    Set-Content -Path $verFile -Value $origVer -NoNewline -Encoding UTF8
 }
+
+# Sync APK into releases/ so the Web Download Portal (/download) serves the latest Android APK immediately!
+$releasesDir = Join-Path $PSScriptRoot "releases"
+New-Item -ItemType Directory -Force -Path $releasesDir | Out-Null
+Copy-Item -Path $apkPath -Destination (Join-Path $releasesDir "BadmintonPro-Android.apk") -Force
 
 # 4. Install onto connected Android device via ADB
 Write-Host "[2/3] Dang cai APK len dien thoai qua ADB..." -ForegroundColor Cyan

@@ -1,16 +1,20 @@
 class_name AutoUpdater
 extends CanvasLayer
 
-# Automatic Self-Updater for Standalone Windows PC Builds (BadmintonPro.exe):
-# 1. Silently checks GET <server>/v1/version against embedded res://data/build_version.txt
-# 2. If a newer build is available, displays a sleek progress overlay, streams the compressed
-#    update package (BadmintonPro-Windows-PC.zip ~44 MB) to disk, verifies SHA-256 integrity,
-#    extracts BadmintonPro.exe via ZIPReader, and launches a hidden PowerShell swapper script
-#    that waits for this process to exit, atomically replaces the EXE, and relaunches!
+# Automatic Self-Updater for Standalone Windows PC (.exe) AND Android (.pck OTA Hot-Update!):
+# - Windows PC: checks GET <server>/v1/version, streams BadmintonPro-Windows-PC.zip, verifies SHA-256,
+#   extracts BadmintonPro.exe, and atomically swaps + relaunches via PowerShell.
+# - Android: checks GET <server>/v1/version, streams BadmintonPro-Android.pck to user://ota_patch.pck,
+#   verifies SHA-256, calls ProjectSettings.load_resource_pack(..., true), and hot-reloads the game
+#   with ZERO APK reinstall required (just like PUBG Mobile / Arena of Valor)!
 
 const VERSION_FILE_RES := "res://data/build_version.txt"
-const USER_AGENT := "BadmintonPro-Updater/1.0"
+const OTA_PCK_PATH := "user://ota_patch.pck"
+const OTA_PCK_TMP := "user://ota_patch.pck.tmp"
+const OTA_META_PATH := "user://ota_meta.json"
+const USER_AGENT := "BadmintonPro-Updater/1.1"
 
+var _is_android: bool = false
 var _base_url: String = ""
 var _local_ver: String = ""
 var _remote_ver: String = ""
@@ -53,11 +57,15 @@ func _ready() -> void:
 		queue_free()
 		return
 
-	_exe_path = OS.get_executable_path()
-	_exe_dir = _exe_path.get_base_dir()
-	_zip_tmp_path = _exe_dir.path_join("_badminton_update.zip")
-	_new_exe_path = _exe_path + ".new"
-	_ps1_path = _exe_dir.path_join("_badminton_updater.ps1")
+	_is_android = OS.get_name() == "Android"
+	if _is_android:
+		_zip_tmp_path = OTA_PCK_TMP
+	else:
+		_exe_path = OS.get_executable_path()
+		_exe_dir = _exe_path.get_base_dir()
+		_zip_tmp_path = _exe_dir.path_join("_badminton_update.zip")
+		_new_exe_path = _exe_path + ".new"
+		_ps1_path = _exe_dir.path_join("_badminton_updater.ps1")
 	_cleanup_temp_files()
 
 	_local_ver = _read_local_version()
@@ -95,7 +103,7 @@ func _exit_tree() -> void:
 func _should_run_updater() -> bool:
 	if DisplayServer.get_name() == "headless":
 		return false
-	if OS.get_name() != "Windows":
+	if OS.get_name() != "Windows" and OS.get_name() != "Android":
 		return false
 	# Godot 4 exported builds carry "template" (and not "editor"); Godot 3's "standalone" tag does not exist in Godot 4!
 	if OS.has_feature("editor") or not OS.has_feature("template"):
@@ -104,6 +112,12 @@ func _should_run_updater() -> bool:
 
 
 func _read_local_version() -> String:
+	if _is_android:
+		var bus := get_node_or_null("/root/GameBus")
+		if bus != null:
+			var ota_v := str(bus.get("ota_mounted_version")).strip_edges()
+			if ota_v != "":
+				return ota_v
 	if not FileAccess.file_exists(VERSION_FILE_RES):
 		return ""
 	var f := FileAccess.open(VERSION_FILE_RES, FileAccess.READ)
@@ -113,6 +127,10 @@ func _read_local_version() -> String:
 
 
 func _cleanup_temp_files() -> void:
+	if _is_android:
+		if FileAccess.file_exists(OTA_PCK_TMP):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(OTA_PCK_TMP))
+		return
 	for p: String in [_zip_tmp_path, _new_exe_path, _ps1_path, _exe_dir.path_join("_upd_probe.tmp")]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(p)
@@ -145,6 +163,31 @@ func _on_version_checked(result: int, response_code: int, _headers: PackedString
 	var d := parsed as Dictionary
 	if not bool(d.get("available", false)):
 		queue_free()
+		return
+
+	if _is_android:
+		_remote_ver = str(d.get("android_pck_version", d.get("version", ""))).strip_edges()
+		if _remote_ver == "" or _remote_ver == _local_ver:
+			print("[AutoUpdater] Android up to date (ver=%s)" % _local_ver)
+			queue_free()
+			return
+		var pck_path_url := str(d.get("android_pck_url", "")).strip_edges()
+		if pck_path_url == "":
+			# No Android OTA patch published yet
+			queue_free()
+			return
+		_expected_zip_sha = str(d.get("android_pck_sha256", "")).strip_edges().to_lower()
+		_expected_zip_size = int(d.get("android_pck_size", 0))
+		var min_eng := str(d.get("android_min_engine", "")).strip_edges()
+		var cur_eng := "%d.%d" % [int(Engine.get_version_info().get("major", 4)), int(Engine.get_version_info().get("minor", 8))]
+		print("[AutoUpdater] Android OTA available: %s -> %s" % [_local_ver, _remote_ver])
+		_build_overlay()
+		if min_eng != "" and min_eng != cur_eng:
+			_show_manual_fallback("Bản cập nhật v%s yêu cầu cài lại APK mới hơn.\nBấm nút bên dưới để tải file .APK mới!" % _remote_ver)
+			return
+		var dl_pck_url := pck_path_url if pck_path_url.begins_with("http") else (_base_url + pck_path_url)
+		dl_pck_url += ("&v=" if dl_pck_url.contains("?") else "?v=") + _remote_ver
+		_start_download(dl_pck_url)
 		return
 
 	_remote_ver = str(d.get("version", "")).strip_edges()
@@ -271,6 +314,37 @@ func _worker_verify_and_extract() -> void:
 	var ok := false
 	var err_msg := ""
 
+	if _is_android:
+		if _expected_zip_sha != "":
+			_set_worker_status("Đang kiểm tra toàn vẹn bản cập nhật (SHA-256)...")
+			var actual_pck_sha := _compute_sha256(_zip_tmp_path)
+			if actual_pck_sha != _expected_zip_sha:
+				_finish_worker(false, "Gói cập nhật Android không khớp mã kiểm tra SHA-256.")
+				return
+		_set_worker_status("Đang cài đặt bản cập nhật vào máy...")
+		var src_abs := ProjectSettings.globalize_path(_zip_tmp_path)
+		var dst_abs := ProjectSettings.globalize_path(OTA_PCK_PATH)
+		if FileAccess.file_exists(OTA_PCK_PATH):
+			DirAccess.remove_absolute(dst_abs)
+		var mv_err := DirAccess.rename_absolute(src_abs, dst_abs)
+		if mv_err != OK:
+			_finish_worker(false, "Không thể lưu gói cập nhật OTA (mã lỗi %d)." % mv_err)
+			return
+		var bus := get_node_or_null("/root/GameBus")
+		var apk_base := str(bus.get("base_apk_version")) if bus != null else ""
+		var meta := {
+			"pck_version": _remote_ver,
+			"apk_build_version": apk_base,
+			"engine_version": str(Engine.get_version_info().get("string", "")),
+			"boot_attempts": 0,
+		}
+		var mf := FileAccess.open(OTA_META_PATH, FileAccess.WRITE)
+		if mf != null:
+			mf.store_string(JSON.stringify(meta))
+			mf.close()
+		_finish_worker(true, "")
+		return
+
 	if _expected_zip_sha != "":
 		_set_worker_status("Đang kiểm tra toàn vẹn gói ZIP (SHA-256)...")
 		var actual_zip_sha := _compute_sha256(_zip_tmp_path)
@@ -333,6 +407,22 @@ func _on_worker_finished(ok: bool, err_msg: String) -> void:
 	if not ok:
 		_cleanup_temp_files()
 		_show_manual_fallback(err_msg if err_msg != "" else "Cập nhật thất bại.")
+		return
+	if _is_android:
+		print("[AutoUpdater] Android OTA verified -> mounting patch v%s & reloading game!" % _remote_ver)
+		if _status_lbl != null:
+			_status_lbl.text = "✓ Đã cập nhật v%s! Đang nạp lại game..." % _remote_ver
+		var bus := get_node_or_null("/root/GameBus")
+		if bus != null:
+			bus.set("ota_mounted_version", _remote_ver)
+		var mounted := ProjectSettings.load_resource_pack(OTA_PCK_PATH, true)
+		await get_tree().process_frame
+		if mounted:
+			var fresh_root := ResourceLoader.load("res://src/app/app_root.tscn", "", ResourceLoader.CACHE_MODE_REPLACE) as PackedScene
+			if fresh_root != null:
+				get_tree().change_scene_to_packed(fresh_root)
+				return
+		_show_manual_fallback("Đã tải xong bản mới! Hãy đóng và mở lại ứng dụng để áp dụng.")
 		return
 	print("[AutoUpdater] Verified & extracted OK -> launching swapper to restart into %s" % _remote_ver)
 	await get_tree().process_frame
@@ -479,7 +569,7 @@ func _build_overlay() -> void:
 	btn_row.add_theme_constant_override("separation", 10)
 	v.add_child(btn_row)
 
-	_open_web_btn = UIPalette.make_button("TẢI THỦ CÔNG (.EXE)", &"glass", Vector2(180.0, 38.0), 12)
+	_open_web_btn = UIPalette.make_button("TẢI APK MỚI" if _is_android else "TẢI THỦ CÔNG (.EXE)", &"glass", Vector2(180.0, 38.0), 12)
 	_open_web_btn.visible = false
 	_open_web_btn.pressed.connect(func() -> void:
 		OS.shell_open(_base_url + "/download")
