@@ -221,7 +221,7 @@ func _build_layout() -> void:
 	p_pad.add_child(p_row)
 
 	var av_frame := UIPalette.make_sticker_avatar(null, 30.0, UIPalette.ACCENT_PINK, 10)
-	_avatar_tex = av_frame.get_node("AvatarTex") as TextureRect
+	_avatar_tex = UIPalette.get_sticker_avatar_tex(av_frame)
 	p_row.add_child(av_frame)
 
 	_rank_icon = TextureRect.new()
@@ -403,7 +403,7 @@ func _build_layout() -> void:
 	hb_row.add_child(prev_h)
 
 	var hp_frame := UIPalette.make_sticker_avatar(null, 44.0, UIPalette.ACCENT_PINK, 12)
-	_hero_portrait = hp_frame.get_node("AvatarTex") as TextureRect
+	_hero_portrait = UIPalette.get_sticker_avatar_tex(hp_frame)
 	hb_row.add_child(hp_frame)
 
 	var h_info := VBoxContainer.new()

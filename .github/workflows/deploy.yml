@@ -140,6 +140,44 @@ jobs:
           progressive_web_app/display=1
           progressive_web_app/orientation=1
           progressive_web_app/background_color=Color(0.0235, 0.051, 0.102, 1)
+
+          [preset.2]
+
+          name="Android"
+          platform="Android"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features="mobile"
+          export_filter="all_resources"
+          include_filter="data/online_server_default.txt, data/build_version.txt, data/game_bootstrap_seed.json"
+          exclude_filter="dist/*, releases/*, backend/*, infra/*, tools/*, docs/*, web/*, src/tests/*, *.bat, *.ps1, *.md, docker-compose*.yml, fly.toml, render.yaml"
+          export_path="dist/android/BadmintonPro-Android.apk"
+          patches=PackedStringArray()
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          seed=0
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.2.options]
+
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          screen/immersive_mode=true
+          screen/edge_to_edge=true
+          screen/support_small=true
+          screen/support_normal=true
+          screen/support_large=true
+          screen/support_xlarge=true
+          package/unique_name="vn.adora.badmintonpro"
+          package/name="Badminton Pro"
+          permissions/internet=true
+          permissions/vibrate=true
+          permissions/access_network_state=true
           CFG
 
           ~/.local/bin/godot --headless --path . --import || true
@@ -152,12 +190,13 @@ jobs:
           ~/.local/bin/godot --headless --path . res://src/tests/live_mobile_ui_test.tscn -- --platform=pc
           ~/.local/bin/godot --headless --path . res://src/tests/live_mobile_ui_test.tscn -- --platform=mobile
 
-      - name: Build Web HTML5 & Windows EXE
+      - name: Build Web HTML5, Windows EXE & Android OTA (.pck)
         run: |
           set -euo pipefail
           mkdir -p stage_web stage_win stage_release
           ~/.local/bin/godot --headless --path . --export-release "Web (All Browsers - PC & Mobile)" stage_web/index.html
           ~/.local/bin/godot --headless --path . --export-release "Windows Desktop" stage_win/BadmintonPro.exe
+          ~/.local/bin/godot --headless --path . --export-pack "Android" stage_release/BadmintonPro-Android.pck
           cp data/online_server_default.txt stage_win/online_server.txt
           (cd stage_win && zip -q -r ../stage_release/BadmintonPro-Windows-PC.zip .)
           python3 - <<'PY'
@@ -172,16 +211,24 @@ jobs:
               return h.hexdigest()
           exe_p = "stage_win/BadmintonPro.exe"
           zip_p = "stage_release/BadmintonPro-Windows-PC.zip"
+          pck_p = "stage_release/BadmintonPro-Android.pck"
+          now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
           manifest = {
               "version": short_sha,
               "commit": full_sha,
-              "built_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "built_at": now_iso,
+              "updated_at": now_iso,
               "exe_url": "/download/BadmintonPro.exe",
               "zip_url": "/download/BadmintonPro-Windows-PC.zip",
               "exe_size": os.path.getsize(exe_p),
               "zip_size": os.path.getsize(zip_p),
               "exe_sha256": sha256(exe_p),
               "zip_sha256": sha256(zip_p),
+              "android_pck_version": short_sha,
+              "android_pck_url": "/download/BadmintonPro-Android.pck",
+              "android_pck_sha256": sha256(pck_p),
+              "android_pck_size": os.path.getsize(pck_p),
+              "android_min_engine": "4.8",
           }
           with open("stage_release/version.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, indent=2)
@@ -300,11 +347,12 @@ jobs:
           mv dist/web.new dist/web
           rm -rf dist/web.old
 
-          # Atomically publish Windows ZIP + extracted standalone BadmintonPro.exe + version.json (preserves any existing APK!)
+          # Atomically publish Windows ZIP + standalone EXE + Android OTA .pck + version.json (preserves any existing APK!)
           PY_BIN=$(command -v python3)
           "$PY_BIN" -c "import zipfile; z=zipfile.ZipFile('releases.stage/BadmintonPro-Windows-PC.zip'); open('releases.stage/BadmintonPro.exe','wb').write(z.read('BadmintonPro.exe')); z.close()"
           mv -f releases.stage/BadmintonPro-Windows-PC.zip releases/BadmintonPro-Windows-PC.zip
           mv -f releases.stage/BadmintonPro.exe releases/BadmintonPro.exe
+          mv -f releases.stage/BadmintonPro-Android.pck releases/BadmintonPro-Android.pck
           mv -f releases.stage/version.json releases/version.json
           rm -rf releases.stage
           mkdir -p backend/online_server/data
@@ -377,10 +425,11 @@ jobs:
             front=$(curl -s -A "BadmintonPro-CI/1.0" -o /dev/null -m 10 -w '%{http_code}' "$SITE_URL/" || true)
             ver=$(curl -fsS -A "BadmintonPro-CI/1.0" -m 10 "$SITE_URL/v1/version" || true)
             exe_code=$(curl -sI -A "BadmintonPro-CI/1.0" -o /dev/null -m 10 -w '%{http_code}' "$SITE_URL/download/BadmintonPro.exe" || true)
-            if echo "$health" | grep -q '"status":"ok"' && [ "$front" = "200" ] && echo "$ver" | grep -q "\"$EXPECTED_VER\"" && [ "$exe_code" = "200" ]; then
+            pck_code=$(curl -sI -A "BadmintonPro-CI/1.0" -o /dev/null -m 10 -w '%{http_code}' "$SITE_URL/download/BadmintonPro-Android.pck" || true)
+            if echo "$health" | grep -q '"status":"ok"' && [ "$front" = "200" ] && echo "$ver" | grep -q "\"$EXPECTED_VER\"" && [ "$exe_code" = "200" ] && [ "$pck_code" = "200" ]; then
               echo "Verified: $health"
               echo "Version: $ver"
-              echo "Frontend HTTP $front | BadmintonPro.exe HTTP $exe_code"
+              echo "Frontend HTTP $front | BadmintonPro.exe HTTP $exe_code | Android OTA .pck HTTP $pck_code"
               exit 0
             fi
             sleep 5

@@ -532,7 +532,7 @@ func _build_ui() -> void:
 
 	var av_px := 28.0 if is_mob_top else 34.0
 	_score_home_av_frame = UIPalette.make_sticker_avatar(null, av_px, UIPalette.ACCENT_MINT, 10)
-	_score_home_av = _score_home_av_frame.get_node("AvatarTex") as TextureRect
+	_score_home_av = UIPalette.get_sticker_avatar_tex(_score_home_av_frame)
 	_score_home_av_frame.visible = false
 	sr.add_child(_score_home_av_frame)
 
@@ -544,7 +544,7 @@ func _build_ui() -> void:
 	sr.add_child(_score_away_lbl)
 
 	_score_away_av_frame = UIPalette.make_sticker_avatar(null, av_px, UIPalette.ACCENT_CORAL, 10)
-	_score_away_av = _score_away_av_frame.get_node("AvatarTex") as TextureRect
+	_score_away_av = UIPalette.get_sticker_avatar_tex(_score_away_av_frame)
 	_score_away_av_frame.visible = false
 	sr.add_child(_score_away_av_frame)
 
@@ -956,7 +956,7 @@ func _build_cutin_banner(root: Control) -> void:
 	pad.add_child(row)
 
 	var ci_av := UIPalette.make_sticker_avatar(null, 114.0, UIPalette.ACCENT_AMBER, 18)
-	_cutin_portrait = ci_av.get_node("AvatarTex") as TextureRect
+	_cutin_portrait = UIPalette.get_sticker_avatar_tex(ci_av)
 	row.add_child(ci_av)
 
 	var col := VBoxContainer.new()
@@ -2232,7 +2232,7 @@ func _build_broadcast_overlays(root: Control) -> void:
 
 	# Left Fighter (with cute Chibi Sticker Polaroid Frame!)
 	var l_av := UIPalette.make_sticker_avatar(null, 92.0, UIPalette.ACCENT_MINT, 18)
-	_vs_left_portrait = l_av.get_node("AvatarTex") as TextureRect
+	_vs_left_portrait = UIPalette.get_sticker_avatar_tex(l_av)
 	vs_row.add_child(l_av)
 
 	var lv := VBoxContainer.new()
@@ -2287,7 +2287,7 @@ func _build_broadcast_overlays(root: Control) -> void:
 	rv2.add_child(r_sk_row)
 
 	var r_av := UIPalette.make_sticker_avatar(null, 92.0, UIPalette.ACCENT_CORAL, 18)
-	_vs_right_portrait = r_av.get_node("AvatarTex") as TextureRect
+	_vs_right_portrait = UIPalette.get_sticker_avatar_tex(r_av)
 	vs_row.add_child(r_av)
 
 	# 6. Official BWF Umpire Callout Pill (Left-side above net/referee view!)

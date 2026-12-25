@@ -186,7 +186,7 @@ func _build_layout() -> void:
 	sp_row.add_child(_spotlight_mascot)
 
 	var sp_av := UIPalette.make_sticker_avatar(null, 60.0, UIPalette.ACCENT_AMBER, 16)
-	_spotlight_portrait = sp_av.get_node("AvatarTex") as TextureRect
+	_spotlight_portrait = UIPalette.get_sticker_avatar_tex(sp_av)
 	sp_row.add_child(sp_av)
 
 	var sp_info := VBoxContainer.new()

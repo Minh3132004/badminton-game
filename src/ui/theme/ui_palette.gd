@@ -212,31 +212,58 @@ static func make_soft_subcard(tint_bg: Color = BG_SOFT_SKY, border_col: Color = 
 
 static func make_sticker_avatar(tex: Texture2D, px_size: float = 48.0, ring_col: Color = ACCENT_PINK, radius: int = 14) -> PanelContainer:
 	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(px_size + 8.0, px_size + 8.0)
+	frame.custom_minimum_size = Vector2(px_size + 8.0, px_size + 10.0)
+	frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var st := StyleBoxFlat.new()
-	st.bg_color = Color(1.0, 1.0, 1.0, 1.0)
+	st.bg_color = Color(1.0, 0.996, 0.985, 1.0)
 	st.set_corner_radius_all(radius)
 	st.set_border_width_all(2)
 	st.border_width_bottom = 4
 	st.border_color = INK_OUTLINE.lerp(ring_col, 0.35)
-	st.content_margin_left = 3
-	st.content_margin_right = 3
-	st.content_margin_top = 3
-	st.content_margin_bottom = 3
+	# StyleBoxFlat content_margin includes border width -> 2px border + 2px crisp white sticker rim!
+	st.content_margin_left = 4
+	st.content_margin_right = 4
+	st.content_margin_top = 4
+	st.content_margin_bottom = 6
 	st.shadow_color = Color(0.18, 0.14, 0.27, 0.16)
 	st.shadow_size = 5
 	st.shadow_offset = Vector2(0.0, 2.0)
 	frame.add_theme_stylebox_override("panel", st)
 
+	# Rounded inner clip mask so square portrait JPEGs never poke past the rounded chibi frame!
+	var clip_mask := PanelContainer.new()
+	clip_mask.name = "ClipMask"
+	clip_mask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	clip_mask.custom_minimum_size = Vector2(px_size, px_size)
+	clip_mask.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clip_mask.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var clip_st := StyleBoxFlat.new()
+	clip_st.bg_color = Color.WHITE
+	clip_st.set_corner_radius_all(maxi(4, radius - 4))
+	clip_st.set_content_margin_all(0)
+	clip_mask.add_theme_stylebox_override("panel", clip_st)
+	frame.add_child(clip_mask)
+
 	var tr := TextureRect.new()
 	tr.name = "AvatarTex"
 	tr.custom_minimum_size = Vector2(px_size, px_size)
+	tr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tr.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	tr.texture = tex
-	frame.add_child(tr)
+	clip_mask.add_child(tr)
 	return frame
+
+
+static func get_sticker_avatar_tex(frame: PanelContainer) -> TextureRect:
+	if frame == null:
+		return null
+	var tr := frame.get_node_or_null("ClipMask/AvatarTex") as TextureRect
+	if tr != null:
+		return tr
+	return frame.get_node_or_null("AvatarTex") as TextureRect
 
 
 static func make_ribbon_badge(text: String, bg_col: Color = ACCENT_PINK, text_col: Color = TEXT_LIGHT, font_size: int = 12) -> PanelContainer:

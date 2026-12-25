@@ -440,27 +440,37 @@ func _build_card(item_id: String, item: Dictionary, is_equipped: bool) -> Contro
 	vbox.add_theme_constant_override("separation", 5)
 	pad.add_child(vbox)
 
-	var preview_frame := PanelContainer.new()
-	var pf_st := StyleBoxFlat.new()
-	pf_st.bg_color = Color(1.0, 1.0, 1.0, 0.92)
-	pf_st.set_corner_radius_all(16)
-	pf_st.set_border_width_all(2)
-	pf_st.border_color = Color(0.84, 0.80, 0.90, 0.95)
-	pf_st.content_margin_left = 4
-	pf_st.content_margin_right = 4
-	pf_st.content_margin_top = 4
-	pf_st.content_margin_bottom = 4
-	preview_frame.add_theme_stylebox_override("panel", pf_st)
-	UIPalette.make_scroll_card_pass(preview_frame)
-	vbox.add_child(preview_frame)
-
-	var preview := TextureRect.new()
-	preview.custom_minimum_size = Vector2(0.0, 112.0)
-	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var tp := str(item.get("preview_texture", ""))
-	preview.texture = _load_preview_tex(tp)
-	preview_frame.add_child(preview)
+	var ptex := _load_preview_tex(tp)
+	if _active_tab == "outfits":
+		var av_center := CenterContainer.new()
+		UIPalette.make_scroll_card_pass(av_center)
+		vbox.add_child(av_center)
+		var sk_ring := HeroSkillDB.get_skill_for_outfit(item_id).get("primary_color", UIPalette.ACCENT_PINK) as Color
+		var av_card := UIPalette.make_sticker_avatar(ptex, 110.0, sk_ring, 20)
+		UIPalette.make_scroll_card_pass(av_card)
+		av_center.add_child(av_card)
+	else:
+		var preview_frame := PanelContainer.new()
+		var pf_st := StyleBoxFlat.new()
+		pf_st.bg_color = Color(1.0, 1.0, 1.0, 0.92)
+		pf_st.set_corner_radius_all(16)
+		pf_st.set_border_width_all(2)
+		pf_st.border_color = Color(0.84, 0.80, 0.90, 0.95)
+		pf_st.content_margin_left = 5
+		pf_st.content_margin_right = 5
+		pf_st.content_margin_top = 5
+		pf_st.content_margin_bottom = 5
+		preview_frame.add_theme_stylebox_override("panel", pf_st)
+		UIPalette.make_scroll_card_pass(preview_frame)
+		vbox.add_child(preview_frame)
+
+		var preview := TextureRect.new()
+		preview.custom_minimum_size = Vector2(0.0, 112.0)
+		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		preview.texture = ptex
+		preview_frame.add_child(preview)
 
 	var rarity_col := UIPalette.ACCENT_GOLD if rarity == "LEGENDARY" else (UIPalette.ACCENT_PINK if rarity == "EPIC" else (UIPalette.ACCENT_CYAN if rarity == "RARE" else UIPalette.TEXT_MUTED))
 	var name_lbl := UIPalette.make_label(str(item.get("display_name", item_id)), 15, UIPalette.TEXT_PRIMARY, &"extrabold")
