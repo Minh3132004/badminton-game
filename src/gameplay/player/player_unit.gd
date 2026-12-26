@@ -18,12 +18,21 @@ const CHAR_MODELS: Dictionary = {
 	"res://assets/models/characters/athlete_kai.glb": preload("res://assets/models/characters/athlete_kai.glb"),
 	"res://assets/models/characters/athlete_hana.glb": preload("res://assets/models/characters/athlete_hana.glb"),
 	"res://assets/models/characters/athlete_ren.glb": preload("res://assets/models/characters/athlete_ren.glb"),
+	"res://assets/models/characters/athlete_yuki.glb": preload("res://assets/models/characters/athlete_yuki.glb"),
+	"res://assets/models/characters/athlete_raiden.glb": preload("res://assets/models/characters/athlete_raiden.glb"),
+	"res://assets/models/characters/athlete_mei.glb": preload("res://assets/models/characters/athlete_mei.glb"),
+	"res://assets/models/characters/athlete_jin.glb": preload("res://assets/models/characters/athlete_jin.glb"),
+	"res://assets/models/characters/athlete_sora.glb": preload("res://assets/models/characters/athlete_sora.glb"),
+	"res://assets/models/characters/athlete_kuro.glb": preload("res://assets/models/characters/athlete_kuro.glb"),
 }
 static var _tex_cache: Dictionary = {}
 const RACKET_MODEL: PackedScene = preload("res://assets/models/rackets/racket_pro.glb")
 const RACKET_STRINGS_TEX: Texture2D = preload("res://assets/textures/racket_strings.png")
 const CHIBI_TOON_SHADER: Shader = preload("res://assets/shaders/chibi_toon.gdshader")
 const INK_OUTLINE_SHADER: Shader = preload("res://assets/shaders/ink_outline.gdshader")
+const CHIBI_SPRITE_SHADER: Shader = preload("res://assets/shaders/chibi_sprite_25d.gdshader")
+const SAIYAN_AURA_SHADER: Shader = preload("res://assets/shaders/saiyan_aura.gdshader")
+const USE_25D_SPRITE: bool = false
 
 const CHARACTER_SCALE: float = 1.06
 const DOUBLES_CHAR_SCALE_MULT: float = 0.86
@@ -151,12 +160,50 @@ var _r_hand: Node3D
 var _l_leg: Node3D
 var _r_leg: Node3D
 var _racket_mount: Node3D
+var _skeleton: Skeleton3D
+var _b_pelvis: int = -1
+var _b_chest: int = -1
+var _b_head: int = -1
+var _b_lu_arm: int = -1
+var _b_l_fore: int = -1
+var _b_l_hand: int = -1
+var _b_ru_arm: int = -1
+var _b_r_fore: int = -1
+var _b_r_hand: int = -1
+var _b_l_thigh: int = -1
+var _b_l_shin: int = -1
+var _b_r_thigh: int = -1
+var _b_r_shin: int = -1
+var _pelvis_rest_pos: Vector3 = Vector3(0.0, 0.36, 0.0)
+var _face_overlay_mesh: MeshInstance3D
+var _face_overlay_mat: StandardMaterial3D
+var _mood_icon_sprite: Sprite3D
+var _blink_timer: float = 2.6
+var _blink_remain: float = 0.0
+var _cur_expr_key: String = ""
+var _cur_mood_key: String = ""
+var _anim_player: AnimationPlayer
+var _cur_anim_clip: String = ""
+var _saiyan_aura_root: Node3D
+var _saiyan_outer_mat: ShaderMaterial
+var _saiyan_inner_mat: ShaderMaterial
+var _saiyan_sparks: Array[MeshInstance3D] = []
+var _saiyan_bolts: Array[MeshInstance3D] = []
+var _saiyan_level: float = 0.0
 
 var _toon_mats: Array[ShaderMaterial] = []
+var _pbr_mats: Array[StandardMaterial3D] = []
 var _face_mat: ShaderMaterial
 var _face_tex_normal: Texture2D
 var _face_tex_action: Texture2D
 var _showing_action_face: bool = false
+var _use_25d_chibi: bool = false
+var _sprite_pivot: Node3D
+var _sprite_mesh: MeshInstance3D
+var _sprite_mat: ShaderMaterial
+var _sprite_tex_front: Texture2D
+var _sprite_tex_back: Texture2D
+var _showing_back_sprite: bool = false
 var _anim_time: float = 0.0
 var _in_match_sim: bool = false
 var _aura_strength: float = 0.0
@@ -248,6 +295,11 @@ func set_aura_state(strength: float, color: Color) -> void:
 		if m != null:
 			m.set_shader_parameter("aura_strength", strength)
 			m.set_shader_parameter("aura_color", color)
+	for pm: StandardMaterial3D in _pbr_mats:
+		if pm != null:
+			pm.emission_enabled = strength > 0.01
+			pm.emission = color
+			pm.emission_energy_multiplier = strength * 0.65
 
 
 func set_point_emote(won: bool) -> void:
@@ -378,53 +430,183 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 	if _visual_root != null:
 		_visual_root.queue_free()
 	_toon_mats.clear()
+	_pbr_mats.clear()
 
 	_visual_root = Node3D.new()
 	_visual_root.name = "CharacterRigRoot"
 	add_child(_visual_root)
 
-	var model_path := str(outfit_cfg.get("model_path", "res://assets/models/characters/athlete_yuna.glb"))
-	var model_scene: PackedScene = CHAR_MODELS.get(model_path, null) as PackedScene
-	if model_scene == null:
-		model_scene = load(model_path) as PackedScene if ResourceLoader.exists(model_path) else DEFAULT_CHARACTER_MODEL
-	_chibi_rig = model_scene.instantiate() as Node3D
-	_chibi_rig.name = "ChibiAthlete"
-	_chibi_rig.scale = Vector3.ONE * _eff_char_scale()
-	_visual_root.add_child(_chibi_rig)
-
-	_head_pivot = _find_node(_chibi_rig, "HeadPivot") as Node3D
-	_torso_pivot = _find_node(_chibi_rig, "TorsoPivot") as Node3D
-	_l_hand = _find_node(_chibi_rig, "LeftHandPivot") as Node3D
-	_r_hand = _find_node(_chibi_rig, "RightHandPivot") as Node3D
-	_l_leg = _find_node(_chibi_rig, "LeftLegPivot") as Node3D
-	_r_leg = _find_node(_chibi_rig, "RightLegPivot") as Node3D
-
 	var hk := _hero_key()
-	var face_n := "res://assets/textures/face_%s.png" % hk
-	var face_a := "res://assets/textures/face_%s_action.png" % hk
-	var jersey_p := "res://assets/textures/jersey_%s.png" % hk
-	_face_tex_normal = _load_tex_cached(face_n)
-	_face_tex_action = _load_tex_cached(face_a)
-	if _face_tex_action == null:
-		_face_tex_action = _face_tex_normal
-	var jersey_tex: Texture2D = _load_tex_cached(jersey_p)
-
 	var sk := get_hero_skill_cfg()
 	_aura_color = sk["primary_color"] as Color
 
-	_apply_chibi_materials(_chibi_rig, jersey_tex, sk["rim_color"] as Color, sk)
-	_attach_hero_accessory(sk)
+	var spr_front_path := "res://assets/textures/sprites/chibi_%s_front.png" % hk
+	var spr_back_path := "res://assets/textures/sprites/chibi_%s_back.png" % hk
+	_sprite_tex_front = _load_tex_cached(spr_front_path) if (USE_25D_SPRITE and ResourceLoader.exists(spr_front_path)) else null
+	_sprite_tex_back = _load_tex_cached(spr_back_path) if (USE_25D_SPRITE and ResourceLoader.exists(spr_back_path)) else _sprite_tex_front
+	_use_25d_chibi = USE_25D_SPRITE and _sprite_tex_front != null
+	_sprite_pivot = null
+	_sprite_mesh = null
+	_sprite_mat = null
+	_showing_back_sprite = false
+
+	if _use_25d_chibi:
+		_chibi_rig = Node3D.new()
+		_chibi_rig.name = "ChibiAthlete25D"
+		_chibi_rig.scale = Vector3.ONE * _eff_char_scale()
+		_visual_root.add_child(_chibi_rig)
+
+		_sprite_pivot = Node3D.new()
+		_sprite_pivot.name = "ChibiSpritePivot"
+		_chibi_rig.add_child(_sprite_pivot)
+
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1.56, 1.56)
+		_sprite_mat = ShaderMaterial.new()
+		_sprite_mat.shader = CHIBI_SPRITE_SHADER
+		_sprite_mat.set_shader_parameter("sprite_tex", _sprite_tex_front)
+		_sprite_mat.set_shader_parameter("tint_color", Color(1.0, 1.0, 1.0, 1.0))
+		_sprite_mat.set_shader_parameter("aura_color", _aura_color)
+		_sprite_mat.set_shader_parameter("aura_strength", 0.0)
+		_toon_mats.append(_sprite_mat)
+
+		_sprite_mesh = MeshInstance3D.new()
+		_sprite_mesh.name = "ChibiSpriteQuad"
+		_sprite_mesh.mesh = qm
+		_sprite_mesh.material_override = _sprite_mat
+		_sprite_mesh.position = Vector3(0.0, 0.78, 0.0)
+		_sprite_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_sprite_pivot.add_child(_sprite_mesh)
+
+		_head_pivot = null
+		_torso_pivot = null
+		_l_hand = null
+		_l_leg = null
+		_r_leg = null
+		_r_hand = Node3D.new()
+		_r_hand.name = "RightHandPivot"
+		_r_hand.position = Vector3(0.38, 0.58, -0.06)
+		_chibi_rig.add_child(_r_hand)
+	else:
+		var preferred_path := "res://assets/models/characters/athlete_%s.glb" % hk
+		var model_path := preferred_path if (CHAR_MODELS.has(preferred_path) or ResourceLoader.exists(preferred_path)) else str(outfit_cfg.get("model_path", "res://assets/models/characters/athlete_yuna.glb"))
+		var model_scene: PackedScene = CHAR_MODELS.get(model_path, null) as PackedScene
+		if model_scene == null:
+			model_scene = load(model_path) as PackedScene if ResourceLoader.exists(model_path) else DEFAULT_CHARACTER_MODEL
+		_chibi_rig = model_scene.instantiate() as Node3D
+		_chibi_rig.name = "ChibiAthlete"
+		_chibi_rig.scale = Vector3.ONE * _eff_char_scale()
+		_visual_root.add_child(_chibi_rig)
+
+		_skeleton = _find_skeleton(_chibi_rig)
+		_anim_player = _find_anim_player(_chibi_rig)
+		_cur_anim_clip = ""
+		if _anim_player != null:
+			# Hunter-Saga Blender GLBs export facing -Z (Godot forward) natively!
+			_chibi_rig.rotation.y = 0.0
+			# Ensure looping clips loop seamlessly in Godot!
+			for loop_name: String in ["Idle", "Run", "Jump", "Victory", "Defeat"]:
+				if _anim_player.has_animation(loop_name):
+					var anim_res := _anim_player.get_animation(loop_name)
+					if anim_res != null:
+						anim_res.loop_mode = Animation.LOOP_LINEAR
+		_b_pelvis = _skeleton.find_bone("Pelvis") if _skeleton != null else -1
+		_b_chest = _skeleton.find_bone("Chest") if _skeleton != null else -1
+		_b_head = _skeleton.find_bone("Head") if _skeleton != null else -1
+		_b_lu_arm = _skeleton.find_bone("LeftUpperArm") if _skeleton != null else -1
+		_b_l_fore = _skeleton.find_bone("LeftForearm") if _skeleton != null else -1
+		_b_l_hand = _skeleton.find_bone("LeftHand") if _skeleton != null else -1
+		_b_ru_arm = _skeleton.find_bone("RightUpperArm") if _skeleton != null else -1
+		_b_r_fore = _skeleton.find_bone("RightForearm") if _skeleton != null else -1
+		_b_r_hand = _skeleton.find_bone("RightHand") if _skeleton != null else -1
+		_b_l_thigh = _skeleton.find_bone("LeftThigh") if _skeleton != null else -1
+		_b_l_shin = _skeleton.find_bone("LeftShin") if _skeleton != null else -1
+		_b_r_thigh = _skeleton.find_bone("RightThigh") if _skeleton != null else -1
+		_b_r_shin = _skeleton.find_bone("RightShin") if _skeleton != null else -1
+		if _skeleton != null and _b_pelvis >= 0:
+			_pelvis_rest_pos = _skeleton.get_bone_rest(_b_pelvis).origin
+
+		_head_pivot = _find_node(_chibi_rig, "HeadPivot") as Node3D
+		_torso_pivot = _find_node(_chibi_rig, "TorsoPivot") as Node3D
+		_l_hand = _find_node(_chibi_rig, "LeftHandPivot") as Node3D
+		_r_hand = _find_node(_chibi_rig, "RightHandPivot") as Node3D
+		_l_leg = _find_node(_chibi_rig, "LeftLegPivot") as Node3D
+		_r_leg = _find_node(_chibi_rig, "RightLegPivot") as Node3D
+		_face_overlay_mesh = null
+		_face_overlay_mat = null
+		_mood_icon_sprite = null
+		_cur_expr_key = ""
+		_cur_mood_key = ""
+
+		if _skeleton != null and _b_r_hand >= 0 and _r_hand == null:
+			# Palm-anchored 3D racket socket directly inside the character's clenched Right Fist!
+			var ba := BoneAttachment3D.new()
+			ba.name = "RightHandAttachment"
+			ba.bone_name = "RightHand"
+			_skeleton.add_child(ba)
+			_r_hand = Node3D.new()
+			_r_hand.name = "RightPalmSocket"
+			_r_hand.position = Vector3(0.0, 0.042, 0.0)
+			ba.add_child(_r_hand)
+
+		if _skeleton != null and _b_head >= 0:
+			# Live Anime Auto-Blink / Expression Overlay + Floating Mood Icon attached to Head bone!
+			var hba := BoneAttachment3D.new()
+			hba.name = "HeadExpressionAttachment"
+			hba.bone_name = "Head"
+			_skeleton.add_child(hba)
+
+			var fq := QuadMesh.new()
+			fq.size = Vector2(0.46, 0.34)
+			_face_overlay_mat = StandardMaterial3D.new()
+			_face_overlay_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_face_overlay_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_face_overlay_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_face_overlay_mat.render_priority = 3
+			_face_overlay_mesh = MeshInstance3D.new()
+			_face_overlay_mesh.name = "FaceExpressionOverlay"
+			_face_overlay_mesh.mesh = fq
+			_face_overlay_mesh.material_override = _face_overlay_mat
+			_face_overlay_mesh.position = Vector3(0.0, 0.25, -0.265)
+			_face_overlay_mesh.rotation = Vector3(0.0, PI, 0.0)
+			_face_overlay_mesh.visible = false
+			_face_overlay_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			hba.add_child(_face_overlay_mesh)
+
+			_mood_icon_sprite = Sprite3D.new()
+			_mood_icon_sprite.name = "AnimeMoodIcon"
+			_mood_icon_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			_mood_icon_sprite.shaded = false
+			_mood_icon_sprite.pixel_size = 0.0014
+			_mood_icon_sprite.render_priority = 5
+			_mood_icon_sprite.position = Vector3(0.32, 0.48, -0.04)
+			_mood_icon_sprite.visible = false
+			hba.add_child(_mood_icon_sprite)
+
+		var face_n := "res://assets/textures/face_%s.png" % hk
+		var face_a := "res://assets/textures/face_%s_action.png" % hk
+		var jersey_p := "res://assets/textures/jersey_%s.png" % hk
+		_face_tex_normal = _load_tex_cached(face_n)
+		_face_tex_action = _load_tex_cached(face_a)
+		if _face_tex_action == null:
+			_face_tex_action = _face_tex_normal
+		var jersey_tex: Texture2D = _load_tex_cached(jersey_p)
+
+		_apply_chibi_materials(_chibi_rig, jersey_tex, sk["rim_color"] as Color, sk)
+		_attach_hero_accessory(sk)
 
 	if _r_hand != null:
 		_racket_mount = Node3D.new()
 		_racket_mount.name = "RacketMount"
-		_racket_mount.position = Vector3(0.02, 0.03, -0.04)
+		_racket_mount.position = Vector3(0.01, -0.02, -0.04) if _skeleton != null else Vector3(0.02, 0.03, -0.04)
 		_r_hand.add_child(_racket_mount)
 
 		var racket := RACKET_MODEL.instantiate() as Node3D
 		racket.scale = Vector3.ONE * 0.98
 		_racket_mount.add_child(racket)
 		_apply_racket_materials(racket, racket_cfg)
+
+	_build_saiyan_aura(sk)
 
 	_animate_chibi(1.0, Vector2.ZERO, true)
 
@@ -659,10 +841,38 @@ func _find_node(root: Node, target: String) -> Node:
 	return null
 
 
-func _make_chibi_mat(col: Color, tex: Texture2D = null, outline_w: float = 0.018, rim_col: Color = Color(0.95, 0.98, 1.0)) -> ShaderMaterial:
+func _find_skeleton(root: Node) -> Skeleton3D:
+	if root is Skeleton3D:
+		return root as Skeleton3D
+	for c in root.get_children():
+		var f := _find_skeleton(c)
+		if f != null:
+			return f
+	return null
+
+
+func _find_anim_player(root: Node) -> AnimationPlayer:
+	if root is AnimationPlayer:
+		return root as AnimationPlayer
+	for c in root.get_children():
+		var f := _find_anim_player(c)
+		if f != null:
+			return f
+	return null
+
+
+func _make_chibi_mat(
+	col: Color,
+	tex: Texture2D = null,
+	outline_w: float = 0.014,
+	rim_col: Color = Color(0.95, 0.98, 1.0),
+	shadow_tint: Color = Color(0.78, 0.74, 0.88, 1.0),
+	hair_gloss: float = 0.0,
+	cel_smooth: float = 0.045
+) -> ShaderMaterial:
 	var outline := ShaderMaterial.new()
 	outline.shader = INK_OUTLINE_SHADER
-	outline.set_shader_parameter("outline_color", Color(0.075, 0.082, 0.115, 1.0))
+	outline.set_shader_parameter("outline_color", Color(0.165, 0.115, 0.175, 1.0))
 	outline.set_shader_parameter("outline_width", outline_w)
 
 	var mat := ShaderMaterial.new()
@@ -673,9 +883,11 @@ func _make_chibi_mat(col: Color, tex: Texture2D = null, outline_w: float = 0.018
 		mat.set_shader_parameter("use_texture", true)
 	else:
 		mat.set_shader_parameter("use_texture", false)
-	mat.set_shader_parameter("shadow_tint", Color(0.75, 0.72, 0.86, 1.0))
+	mat.set_shader_parameter("shadow_tint", shadow_tint)
+	mat.set_shader_parameter("cel_smoothness", cel_smooth)
+	mat.set_shader_parameter("hair_gloss", hair_gloss)
 	mat.set_shader_parameter("rim_color", rim_col)
-	mat.set_shader_parameter("rim_strength", 0.30)
+	mat.set_shader_parameter("rim_strength", 0.28)
 	mat.set_shader_parameter("aura_color", _aura_color)
 	mat.set_shader_parameter("aura_strength", 0.0)
 	mat.next_pass = outline
@@ -684,32 +896,44 @@ func _make_chibi_mat(col: Color, tex: Texture2D = null, outline_w: float = 0.018
 
 
 func _apply_chibi_materials(node: Node, jersey_tex: Texture2D, rim_col: Color, hero_cfg: Dictionary = {}) -> void:
+	var skin_shadow := Color(0.92, 0.76, 0.76, 1.0)
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
 			for s: int in range(mi.mesh.get_surface_count()):
 				var orig := mi.mesh.surface_get_material(s)
 				var mname := orig.resource_name if orig != null else ""
+				# Sculpted 3D Anime Chibi GLB (TRELLIS): crisp anime cel-shading, NO inverted-hull next_pass (prevents black crease poke-through on belly/skirt/fingers!)
+				if orig is StandardMaterial3D and (orig as StandardMaterial3D).albedo_texture != null and not mname.begins_with("Chibi"):
+					var tex := (orig as StandardMaterial3D).albedo_texture
+					var chibi_mat := _make_chibi_mat(Color(0.98, 0.97, 0.98, 1.0), tex, 0.0, Color(1.0, 1.0, 1.0, 1.0), Color(0.84, 0.78, 0.86, 1.0), 0.0, 0.055)
+					chibi_mat.next_pass = null
+					chibi_mat.set_shader_parameter("rim_strength", 0.0)
+					chibi_mat.set_shader_parameter("cel_threshold", -0.04)
+					mi.set_surface_override_material(s, chibi_mat)
+					continue
 				var col := Color(1.0, 1.0, 1.0)
 				if orig is StandardMaterial3D:
 					col = (orig as StandardMaterial3D).albedo_color
 				if mname == "ChibiFace":
-					_face_mat = _make_chibi_mat(Color(1.0, 1.0, 1.0), _face_tex_normal, 0.020, rim_col)
+					_face_mat = _make_chibi_mat(Color(1.0, 1.0, 1.0), _face_tex_normal, 0.013, rim_col, skin_shadow, 0.0, 0.085)
 					mi.set_surface_override_material(s, _face_mat)
+				elif mname == "ChibiSkin":
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.013, rim_col, skin_shadow, 0.0, 0.075))
 				elif mname == "ChibiJersey":
-					mi.set_surface_override_material(s, _make_chibi_mat(Color(1.0, 1.0, 1.0), jersey_tex, 0.019, rim_col))
-				elif mname == "ChibiHair" and hero_cfg.has("hair_color"):
-					mi.set_surface_override_material(s, _make_chibi_mat(hero_cfg["hair_color"] as Color, null, 0.019, rim_col))
-				elif mname == "ChibiAccent" and hero_cfg.has("hair_accent_color"):
-					mi.set_surface_override_material(s, _make_chibi_mat(hero_cfg["hair_accent_color"] as Color, null, 0.016, rim_col))
-				elif mname == "ChibiShorts" and hero_cfg.has("shorts_color"):
-					mi.set_surface_override_material(s, _make_chibi_mat(hero_cfg["shorts_color"] as Color, null, 0.018, rim_col))
-				elif mname == "ChibiShoe" and hero_cfg.has("shoe_color"):
-					mi.set_surface_override_material(s, _make_chibi_mat(hero_cfg["shoe_color"] as Color, null, 0.016, rim_col))
+					mi.set_surface_override_material(s, _make_chibi_mat(Color(1.0, 1.0, 1.0), jersey_tex, 0.015, rim_col))
+				elif mname == "ChibiHair":
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.013, rim_col, Color(0.76, 0.72, 0.86, 1.0), 0.85, 0.055))
+				elif mname == "ChibiAccent":
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.011, rim_col, Color(0.84, 0.80, 0.90, 1.0), 0.45, 0.05))
+				elif mname == "ChibiShorts":
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.014, rim_col))
+				elif mname == "ChibiShoe":
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.013, rim_col))
 				elif mname == "ChibiKneePad":
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.012, rim_col))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.010, rim_col))
 				else:
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.018, rim_col))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.014, rim_col))
 	for c in node.get_children():
 		_apply_chibi_materials(c, jersey_tex, rim_col, hero_cfg)
 
@@ -863,24 +1087,24 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		l_leg_rot = Vector3(0.06, 0.0, -0.05)
 		r_leg_rot = Vector3(-0.06, 0.0, 0.05)
 	elif _swing_state == SwingState.SKILL_CHARGE:
-		# HEROIC ANIME ULTIMATE CUT-IN POSE — dramatic coiled mid-air power arch!
-		var pulse := sin(t * 20.0) * 0.035
+		# HEROIC ANIME ULTIMATE CUT-IN POSE — uniform scale (ZERO face warping!), proud Super Saiyan charge!
+		var pulse := sin(t * 18.0) * 0.018
 		want_action = true
-		rig_scale = Vector3(0.86 - pulse, 1.22 + pulse, 0.86 - pulse) * base_sc
-		torso_rot = Vector3(0.58, -0.72, -0.15)
-		head_rot = Vector3(-0.16, 0.44, 0.08)
+		rig_scale = Vector3.ONE * ((1.02 + pulse) * base_sc) if _skeleton != null else Vector3(0.86 - pulse, 1.22 + pulse, 0.86 - pulse) * base_sc
+		torso_rot = Vector3(0.22, -0.32, -0.06) if _skeleton != null else Vector3(0.58, -0.72, -0.15)
+		head_rot = Vector3(-0.08, 0.20, 0.05) if _skeleton != null else Vector3(-0.16, 0.44, 0.08)
 		r_hand_pos = Vector3(0.48, 1.44, 0.36)
 		racket_rot = Vector3(1.72, 0.24, -0.28)
 		l_hand_pos = Vector3(-0.44, 1.20, -0.38)
 		l_leg_rot = Vector3(-0.95, 0.0, -0.18)
 		r_leg_rot = Vector3(0.46, 0.0, 0.16)
 	elif _swing_state == SwingState.SKILL_WINDUP:
-		# Dramatic slow-motion overhead whip plunging down right into contact!
+		# Dramatic slow-motion overhead whip plunging down right into contact (uniform scale on sculpted 3D!)
 		var wp := clampf(_skill_windup_prog, 0.0, 1.0)
 		want_action = true
-		rig_scale = Vector3(lerpf(0.86, 1.12, wp), lerpf(1.20, 0.90, wp), lerpf(0.86, 1.12, wp)) * base_sc
-		torso_rot = Vector3(lerpf(0.58, -0.36, wp), lerpf(-0.72, 0.42, wp), lerpf(-0.14, 0.10, wp))
-		head_rot = Vector3(lerpf(-0.16, 0.06, wp), lerpf(0.44, -0.10, wp), 0.0)
+		rig_scale = Vector3.ONE * base_sc if _skeleton != null else Vector3(lerpf(0.86, 1.12, wp), lerpf(1.20, 0.90, wp), lerpf(0.86, 1.12, wp)) * base_sc
+		torso_rot = Vector3(lerpf(0.22, -0.24, wp), lerpf(-0.32, 0.30, wp), lerpf(-0.06, 0.06, wp)) if _skeleton != null else Vector3(lerpf(0.58, -0.36, wp), lerpf(-0.72, 0.42, wp), lerpf(-0.14, 0.10, wp))
+		head_rot = Vector3(lerpf(-0.08, 0.04, wp), lerpf(0.20, -0.08, wp), 0.0) if _skeleton != null else Vector3(lerpf(-0.16, 0.06, wp), lerpf(0.44, -0.10, wp), 0.0)
 		r_hand_pos = Vector3(lerpf(0.48, 0.14, wp), lerpf(1.44, 1.12, wp), lerpf(0.36, -0.46, wp))
 		racket_rot = Vector3(lerpf(1.72, -1.65, wp), 0.20, -0.34)
 		l_hand_pos = Vector3(-0.44, lerpf(1.20, 0.56, wp), lerpf(-0.38, 0.18, wp))
@@ -1109,6 +1333,33 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 	_set_expression(want_action)
 	_chibi_rig.scale = _chibi_rig.scale.lerp(rig_scale, k)
 	_chibi_rig.position.y = lerpf(_chibi_rig.position.y, rig_y_off, k)
+	if _use_25d_chibi and _sprite_pivot != null and _sprite_mat != null:
+		# Face camera smoothly around Y while tilting playfully on Z for runs, swings & celebrations!
+		var show_back := false
+		var target_yaw := 0.0
+		if not showcase_pose and is_inside_tree():
+			var cam := get_viewport().get_camera_3d()
+			if cam != null:
+				var to_cam := cam.global_position - global_position
+				var to_cam_xz := Vector2(to_cam.x, to_cam.z)
+				if to_cam_xz.length_squared() > 0.001:
+					var fwd_3d := -global_transform.basis.z
+					var fwd_xz := Vector2(fwd_3d.x, fwd_3d.z).normalized()
+					show_back = fwd_xz.dot(to_cam_xz.normalized()) < -0.15
+					var world_yaw := atan2(to_cam.x, to_cam.z)
+					target_yaw = wrapf(world_yaw - _visual_root.global_rotation.y, -PI, PI)
+		if show_back != _showing_back_sprite:
+			_showing_back_sprite = show_back
+			_sprite_mat.set_shader_parameter("sprite_tex", _sprite_tex_back if show_back else _sprite_tex_front)
+		var tilt_z := clampf(torso_rot.z * 0.95 + torso_rot.y * 0.16, -0.28, 0.28)
+		var tilt_x := clampf(torso_rot.x * 0.25, -0.14, 0.14)
+		_sprite_pivot.rotation.y = target_yaw
+		_sprite_pivot.rotation.z = lerpf(_sprite_pivot.rotation.z, tilt_z, k)
+		_sprite_pivot.rotation.x = lerpf(_sprite_pivot.rotation.x, tilt_x, k)
+	if _anim_player != null and _anim_player.has_animation("Idle"):
+		_animate_blender_clips(dt, local_vel_xz, showcase_pose, want_action)
+	elif _skeleton != null:
+		_animate_14bone_hunter_saga(dt, k, t, local_vel_xz, showcase_pose, torso_rot, head_rot, l_hand_pos, r_hand_pos, l_leg_rot, r_leg_rot, want_action)
 	if _head_pivot != null:
 		_head_pivot.position = _head_pivot.position.lerp(head_pos, k)
 		_head_pivot.rotation = _head_pivot.rotation.lerp(head_rot, k)
@@ -1116,14 +1367,582 @@ func _animate_chibi(dt: float, local_vel_xz: Vector2, showcase_pose: bool = fals
 		_torso_pivot.rotation = _torso_pivot.rotation.lerp(torso_rot, k)
 	if _l_hand != null:
 		_l_hand.position = _l_hand.position.lerp(l_hand_pos, k)
-	if _r_hand != null:
+	if _r_hand != null and _skeleton == null:
 		_r_hand.position = _r_hand.position.lerp(r_hand_pos, k)
 	if _racket_mount != null:
-		_racket_mount.rotation = _racket_mount.rotation.lerp(racket_rot, k)
+		if _anim_player != null and _anim_player.has_animation("Idle"):
+			# Racket handle seated squarely in the character's true right palm, head angled UP & FORWARD!
+			var grip_rot := Vector3(-0.35, 0.18, 0.88)
+			if _swing_state == SwingState.WINDUP or _swing_state == SwingState.SKILL_CHARGE:
+				grip_rot = Vector3(0.45, 0.16, 0.72)
+			elif _swing_state == SwingState.ACTIVE_SWEEP or _swing_state == SwingState.SKILL_WINDUP:
+				grip_rot = Vector3(-0.92, 0.14, 0.65)
+			elif _swing_state == SwingState.FOLLOW:
+				grip_rot = Vector3(-1.18, 0.10, 0.58)
+			_racket_mount.rotation = _racket_mount.rotation.lerp(grip_rot, k)
+		elif _skeleton != null:
+			# Continuous real-life wrist pronation & whip synced to exact swing phase!
+			var grip_rot := Vector3(0.42, 0.12, 0.16)
+			if _swing_state == SwingState.SERVE_TOSS:
+				var sp := clampf(_swing_elapsed / SERVE_TOSS_DURATION, 0.0, 1.0)
+				grip_rot = Vector3(lerpf(1.15, -0.35, sp), 0.14, 0.14)
+			elif _swing_state == SwingState.SKILL_CHARGE:
+				grip_rot = Vector3(1.15, 0.18, 0.08)
+			elif _swing_state == SwingState.WINDUP:
+				var wp := clampf(_swing_elapsed / maxf(0.01, _swing_windup_dur), 0.0, 1.0)
+				if _swing_backhand:
+					grip_rot = Vector3(lerpf(0.35, 0.78, wp), -0.45, 0.35)
+				elif _swing_is_lunge or _swing_is_low:
+					grip_rot = Vector3(lerpf(0.55, 1.05, wp), 0.16, 0.12)
+				else:
+					grip_rot = Vector3(lerpf(0.45, 1.25, wp), 0.18, 0.10)
+			elif _swing_state == SwingState.ACTIVE_SWEEP or _swing_state == SwingState.SKILL_WINDUP:
+				var ap := clampf(_skill_windup_prog if _swing_state == SwingState.SKILL_WINDUP else (_swing_elapsed / maxf(0.01, _swing_active_dur)), 0.0, 1.0)
+				if _swing_backhand:
+					grip_rot = Vector3(lerpf(0.78, -0.55, ap), lerpf(-0.45, 0.32, ap), 0.25)
+				else:
+					grip_rot = Vector3(lerpf(1.25, -0.62, ap), 0.16, 0.14)
+			elif _swing_state == SwingState.FOLLOW:
+				var fp := clampf(_swing_elapsed / SWING_FOLLOW_DURATION, 0.0, 1.0)
+				var efp := 1.0 - pow(1.0 - fp, 2.0)
+				grip_rot = Vector3(lerpf(-0.78, 0.42, efp), 0.12, lerpf(0.06, 0.16, efp))
+			_racket_mount.rotation = _racket_mount.rotation.lerp(grip_rot, k)
+		else:
+			_racket_mount.rotation = _racket_mount.rotation.lerp(racket_rot, k)
 	if _l_leg != null:
 		_l_leg.rotation = _l_leg.rotation.lerp(l_leg_rot, k)
 	if _r_leg != null:
 		_r_leg.rotation = _r_leg.rotation.lerp(r_leg_rot, k)
+	_step_saiyan_aura(dt)
+
+
+func _build_saiyan_aura(hero_cfg: Dictionary) -> void:
+	_saiyan_sparks.clear()
+	_saiyan_bolts.clear()
+	_saiyan_level = 0.0
+	var prim: Color = hero_cfg.get("primary_color", Color(1.0, 0.55, 0.14)) as Color
+	var acc: Color = hero_cfg.get("accent_color", Color(1.0, 0.94, 0.45)) as Color
+
+	_saiyan_aura_root = Node3D.new()
+	_saiyan_aura_root.name = "SuperSaiyanAura3D"
+	_saiyan_aura_root.visible = false
+	_visual_root.add_child(_saiyan_aura_root)
+
+	# Layer 1A: Outer roaring Ki flame shell
+	var outer_cyl := CylinderMesh.new()
+	outer_cyl.top_radius = 0.36
+	outer_cyl.bottom_radius = 0.62
+	outer_cyl.height = 2.05
+	outer_cyl.radial_segments = 28
+	outer_cyl.rings = 10
+	outer_cyl.cap_top = false
+	outer_cyl.cap_bottom = false
+	_saiyan_outer_mat = ShaderMaterial.new()
+	_saiyan_outer_mat.shader = SAIYAN_AURA_SHADER
+	_saiyan_outer_mat.set_shader_parameter("primary_color", prim)
+	_saiyan_outer_mat.set_shader_parameter("core_color", acc)
+	_saiyan_outer_mat.set_shader_parameter("intensity", 0.0)
+	_saiyan_outer_mat.set_shader_parameter("scroll_speed", 3.1)
+	_saiyan_outer_mat.set_shader_parameter("flame_scale", 7.5)
+	var outer_m := MeshInstance3D.new()
+	outer_m.mesh = outer_cyl
+	outer_m.material_override = _saiyan_outer_mat
+	outer_m.position = Vector3(0.0, 0.96, 0.0)
+	outer_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_saiyan_aura_root.add_child(outer_m)
+
+	# Layer 1B: Inner bright incandescent Ki core shell
+	var inner_cyl := CylinderMesh.new()
+	inner_cyl.top_radius = 0.24
+	inner_cyl.bottom_radius = 0.44
+	inner_cyl.height = 1.72
+	inner_cyl.radial_segments = 22
+	inner_cyl.rings = 8
+	inner_cyl.cap_top = false
+	inner_cyl.cap_bottom = false
+	_saiyan_inner_mat = ShaderMaterial.new()
+	_saiyan_inner_mat.shader = SAIYAN_AURA_SHADER
+	_saiyan_inner_mat.set_shader_parameter("primary_color", acc)
+	_saiyan_inner_mat.set_shader_parameter("core_color", Color(1.0, 1.0, 0.96, 1.0))
+	_saiyan_inner_mat.set_shader_parameter("intensity", 0.0)
+	_saiyan_inner_mat.set_shader_parameter("scroll_speed", 4.2)
+	_saiyan_inner_mat.set_shader_parameter("flame_scale", 5.5)
+	var inner_m := MeshInstance3D.new()
+	inner_m.mesh = inner_cyl
+	inner_m.material_override = _saiyan_inner_mat
+	inner_m.position = Vector3(0.0, 0.82, 0.0)
+	inner_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_saiyan_aura_root.add_child(inner_m)
+
+	# Layer 2: Super Saiyan 2 Thin Electric Ki Lightning Arcs (only during Full Power Ulti/Overdrive!)
+	var bolt_mat := StandardMaterial3D.new()
+	bolt_mat.albedo_color = Color(acc.r * 1.9, acc.g * 1.9, acc.b * 1.9, 0.90)
+	bolt_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bolt_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bolt_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var bolt_box := BoxMesh.new()
+	bolt_box.size = Vector3(0.011, 0.26, 0.011)
+	for i: int in range(6):
+		var bm := MeshInstance3D.new()
+		bm.mesh = bolt_box
+		bm.material_override = bolt_mat
+		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bm.visible = false
+		_saiyan_aura_root.add_child(bm)
+		_saiyan_bolts.append(bm)
+
+	# Layer 3: Sleek Tiny Rising Ki Embers
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.albedo_color = Color(prim.r * 1.6 + 0.25, prim.g * 1.6 + 0.25, prim.b * 1.6 + 0.25, 0.88)
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var spark_sph := SphereMesh.new()
+	spark_sph.radius = 0.016
+	spark_sph.height = 0.065
+	for i: int in range(10):
+		var sm := MeshInstance3D.new()
+		sm.mesh = spark_sph
+		sm.material_override = spark_mat
+		sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_saiyan_aura_root.add_child(sm)
+		_saiyan_sparks.append(sm)
+
+
+func _step_saiyan_aura(dt: float) -> void:
+	if _saiyan_aura_root == null:
+		return
+	var target_lvl := 0.0
+	if _swing_state == SwingState.SKILL_CHARGE or _swing_state == SwingState.SKILL_WINDUP or _overdrive_timer > 0.0 or _aura_strength > 0.15:
+		target_lvl = 1.25
+	elif skill_ready or focus_boost_active:
+		target_lvl = 0.55
+
+	var k := 1.0 if dt >= 0.5 else (1.0 - exp(-12.0 * dt))
+	_saiyan_level = lerpf(_saiyan_level, target_lvl, k)
+
+	if _saiyan_level < 0.03:
+		_saiyan_aura_root.visible = false
+		return
+
+	_saiyan_aura_root.visible = true
+	var sc := _eff_char_scale() * (0.94 + _saiyan_level * 0.14)
+	_saiyan_aura_root.scale = Vector3(sc, sc * (0.92 + _saiyan_level * 0.22), sc)
+
+	if _saiyan_outer_mat != null:
+		_saiyan_outer_mat.set_shader_parameter("intensity", _saiyan_level)
+	if _saiyan_inner_mat != null:
+		_saiyan_inner_mat.set_shader_parameter("intensity", _saiyan_level * 0.85)
+
+	# Rising Ki Sparks orbiting & shooting skyward!
+	var t := _anim_time
+	for i: int in range(_saiyan_sparks.size()):
+		var sp := _saiyan_sparks[i]
+		var fi := float(i)
+		var cycle := fmod(t * (1.35 + fmod(fi * 0.27, 0.7)) + fi * 0.19, 1.0)
+		var ang := fi * 0.628 + t * (2.6 + _saiyan_level * 1.4)
+		var rad := lerpf(0.56, 0.28, cycle)
+		sp.position = Vector3(cos(ang) * rad, 0.08 + cycle * 1.95, sin(ang) * rad)
+		var s_sc := sin(cycle * PI) * (0.65 + _saiyan_level * 0.55)
+		sp.scale = Vector3(s_sc, s_sc * 1.5, s_sc)
+
+	# Super Saiyan 2 Electric Ki Lightning flashes (ONLY during Full Power Ulti / Overdrive!)
+	var show_bolts := _saiyan_level > 0.92
+	for i: int in range(_saiyan_bolts.size()):
+		var bm := _saiyan_bolts[i]
+		if not show_bolts:
+			bm.visible = false
+			continue
+		var tick := int(floor(t * 20.0)) + i * 7
+		var flash := (tick % 3) == 0 or (_saiyan_level > 0.95 and (tick % 2) == 0)
+		bm.visible = flash
+		if flash:
+			var a := float((tick * 53) % 360) * PI / 180.0
+			var r := 0.44 + float((tick * 19) % 10) * 0.02
+			var h := 0.35 + float((tick * 31) % 100) * 0.013
+			bm.position = Vector3(cos(a) * r, h, sin(a) * r)
+			bm.rotation = Vector3(sin(float(tick)) * 0.75, a, cos(float(tick) * 1.3) * 0.75)
+
+
+func _set_bone_slerp(bone_idx: int, target_euler: Vector3, k: float) -> void:
+	if bone_idx < 0 or _skeleton == null:
+		return
+	var q := Quaternion.from_euler(target_euler)
+	_skeleton.set_bone_pose_rotation(bone_idx, _skeleton.get_bone_pose_rotation(bone_idx).slerp(q, k))
+
+
+func _animate_blender_clips(dt: float, local_vel_xz: Vector2, showcase_pose: bool, want_action: bool) -> void:
+	var speed_abs := local_vel_xz.length()
+	var want_clip := "Idle"
+	var speed_scale := 1.0
+	var blend := 0.12
+
+	if showcase_pose:
+		want_clip = "Idle"
+		speed_scale = 0.92
+	elif _swing_state == SwingState.SERVE_TOSS:
+		want_clip = "Serve"
+		speed_scale = 1.6
+		blend = 0.06
+	elif _swing_state == SwingState.SKILL_CHARGE:
+		want_clip = "Jump"
+		speed_scale = 0.65
+		blend = 0.08
+	elif _swing_state == SwingState.WINDUP or _swing_state == SwingState.ACTIVE_SWEEP or _swing_state == SwingState.SKILL_WINDUP or _swing_state == SwingState.FOLLOW:
+		if _swing_is_lunge or _swing_is_low:
+			want_clip = "Lunge"
+			speed_scale = 1.45
+		elif _swing_kind == &"smash" or _swing_state == SwingState.SKILL_WINDUP:
+			want_clip = "Smash"
+			speed_scale = 1.65
+		else:
+			want_clip = "Clear"
+			speed_scale = 1.55
+		blend = 0.05
+	elif _emote_state > 0:
+		want_clip = "Victory"
+		speed_scale = 1.15
+	elif _emote_state < 0:
+		want_clip = "Defeat"
+		speed_scale = 0.95
+	elif not is_grounded:
+		want_clip = "Jump"
+		speed_scale = 1.0
+		blend = 0.08
+	elif speed_abs > 0.28:
+		want_clip = "Run"
+		speed_scale = clampf(speed_abs / 3.8, 0.75, 1.85)
+		blend = 0.10
+	else:
+		want_clip = "Idle"
+		speed_scale = 1.0
+
+	if not _anim_player.has_animation(want_clip):
+		want_clip = "Idle"
+	if want_clip != _cur_anim_clip:
+		_cur_anim_clip = want_clip
+		_anim_player.play(want_clip, blend, speed_scale)
+	else:
+		_anim_player.speed_scale = speed_scale
+
+	_step_live_expressions(dt, want_action)
+
+
+func _animate_14bone_hunter_saga(
+	dt: float,
+	k: float,
+	t: float,
+	local_vel_xz: Vector2,
+	showcase_pose: bool,
+	torso_rot: Vector3,
+	head_rot: Vector3,
+	l_hand_pos: Vector3,
+	r_hand_pos: Vector3,
+	l_leg_rot: Vector3,
+	r_leg_rot: Vector3,
+	want_action: bool
+) -> void:
+	# Real-life badminton biomechanics across ALL states:
+	# NOTE: Godot right-handed coords (-Z = forward, -Y = hanging limb):
+	#   Arms: NEGATIVE X lifts arm FORWARD/UP toward -Z; POSITIVE X swings arm BACK toward +Z.
+	#   Thighs: POSITIVE X lifts thigh FORWARD; Shins: NEGATIVE X bends knee BACKWARD.
+	var speed_abs := local_vel_xz.length()
+	var fwd_spd := -local_vel_xz.y
+	var lat_spd := local_vel_xz.x
+	var side_s := -1.0 if _swing_backhand else 1.0
+
+	var pelv_y := 0.0
+	var pelv_rot := Vector3(torso_rot.x * 0.35, torso_rot.y * 0.42, torso_rot.z * 0.48)
+	var chest_rot := Vector3(torso_rot.x * 0.65, torso_rot.y * 0.72, torso_rot.z * 0.52)
+	var h_rot := head_rot * 0.88
+
+	# Ready stance defaults
+	var lu_rot := Vector3(-0.34, 0.16, 0.18)
+	var ru_rot := Vector3(-0.52, -0.20, -0.14)
+	var lt_rot := Vector3(0.16, 0.0, -0.06)
+	var ls_rot := Vector3(-0.28, 0.0, 0.0)
+	var rt_rot := Vector3(0.12, 0.0, 0.06)
+	var rs_rot := Vector3(-0.24, 0.0, 0.0)
+
+	if showcase_pose:
+		# Lively charismatic lobby idle: rhythmic knee bounce, head sway, confident racket tap!
+		var b := sin(t * 3.2)
+		var b2 := sin(t * 1.6)
+		pelv_y = absf(b) * 0.026 - 0.014
+		pelv_rot = Vector3(0.03 * b, 0.12 * b2, 0.04 * b2)
+		chest_rot = Vector3(-0.04 + 0.04 * b, 0.14 * b2, -0.04 * b2)
+		h_rot = Vector3(0.05 * sin(t * 2.1), 0.15 * sin(t * 1.4), 0.08 * sin(t * 2.3))
+		ru_rot = Vector3(-0.56 - 0.12 * b, -0.22, -0.16)
+		lu_rot = Vector3(-0.28 + 0.08 * b, 0.14, 0.18)
+		lt_rot = Vector3(0.14 + 0.06 * absf(b), 0.0, -0.05)
+		ls_rot = Vector3(-0.24 - 0.10 * absf(b), 0.0, 0.0)
+		rt_rot = Vector3(0.10 + 0.06 * absf(b), 0.0, 0.05)
+		rs_rot = Vector3(-0.20 - 0.10 * absf(b), 0.0, 0.0)
+	elif _swing_state == SwingState.SERVE_TOSS:
+		# Authentic badminton underhand serve: left arm holds shuttle forward, right arm coils back then sweeps forward!
+		var sp := clampf(_swing_elapsed / SERVE_TOSS_DURATION, 0.0, 1.0)
+		pelv_y = -0.04
+		pelv_rot = Vector3(-0.10, lerpf(-0.24, 0.18, sp), 0.0)
+		chest_rot = Vector3(-0.14, lerpf(-0.34, 0.28, sp), 0.0)
+		lu_rot = Vector3(lerpf(-0.82, -1.18, sp), 0.24, 0.14)
+		ru_rot = Vector3(lerpf(0.68, -0.95, sp), -0.14, -0.16)
+		lt_rot = Vector3(0.32, 0.0, -0.06)
+		ls_rot = Vector3(-0.48, 0.0, 0.0)
+		rt_rot = Vector3(-0.24, 0.0, 0.06)
+		rs_rot = Vector3(-0.34, 0.0, 0.0)
+	elif _swing_state == SwingState.SKILL_CHARGE:
+		# Heroic anime Super Saiyan power-up pose: proud lifted chest, arms charging Ki, fierce gaze!
+		pelv_y = -0.02
+		pelv_rot = Vector3(0.08, -0.14, -0.04)
+		chest_rot = Vector3(0.14, -0.22, -0.05)
+		h_rot = Vector3(-0.08, 0.18, 0.05)
+		ru_rot = Vector3(-1.48, -0.22, -0.32)
+		lu_rot = Vector3(-1.12, 0.20, 0.26)
+		lt_rot = Vector3(0.42, 0.0, -0.08)
+		ls_rot = Vector3(-0.74, 0.0, 0.0)
+		rt_rot = Vector3(-0.22, 0.0, 0.08)
+		rs_rot = Vector3(-0.54, 0.0, 0.0)
+	elif _swing_state == SwingState.WINDUP:
+		# Continuous anticipation windup for ALL shots (Smash, Clear, Drop, Backhand, Lunge)!
+		var wp := clampf(_swing_elapsed / maxf(0.01, _swing_windup_dur), 0.0, 1.0)
+		if _swing_backhand:
+			pelv_rot = Vector3(-0.10, lerpf(0.0, 0.36, wp), 0.06)
+			chest_rot = Vector3(-0.14, lerpf(0.0, 0.56, wp), 0.08)
+			ru_rot = Vector3(lerpf(-0.52, -1.05, wp), lerpf(-0.18, 0.78, wp), lerpf(-0.14, 0.32, wp))
+			lu_rot = Vector3(lerpf(-0.30, 0.32, wp), 0.18, 0.26)
+		elif _swing_is_lunge or _swing_is_low:
+			pelv_y = lerpf(-0.03, -0.18, wp)
+			pelv_rot = Vector3(-0.26 * wp, -0.22 * wp, -0.08 * wp)
+			chest_rot = Vector3(-0.34 * wp, -0.32 * wp, -0.10 * wp)
+			ru_rot = Vector3(lerpf(-0.45, 0.58, wp), -0.16, -0.22)
+			lu_rot = Vector3(lerpf(-0.30, 0.65, wp), 0.20, 0.32)
+			lt_rot = Vector3(lerpf(0.16, 0.92, wp), 0.0, -0.08)
+			ls_rot = Vector3(lerpf(-0.28, -1.05, wp), 0.0, 0.0)
+			rt_rot = Vector3(lerpf(0.12, -0.78, wp), 0.0, 0.08)
+			rs_rot = Vector3(lerpf(-0.24, -0.55, wp), 0.0, 0.0)
+		elif _swing_kind == &"smash":
+			pelv_y = -0.04
+			pelv_rot = Vector3(0.12 * wp, -0.32 * wp, -0.06 * wp)
+			chest_rot = Vector3(0.24 * wp, -0.58 * wp, -0.10 * wp)
+			ru_rot = Vector3(lerpf(-0.55, -2.15, wp), -0.24, -0.38)
+			lu_rot = Vector3(lerpf(-0.35, -1.42, wp), 0.24, 0.28)
+			lt_rot = Vector3(0.64 * wp, 0.0, -0.10)
+			ls_rot = Vector3(-1.08 * wp, 0.0, 0.0)
+			rt_rot = Vector3(-0.34 * wp, 0.0, 0.10)
+			rs_rot = Vector3(-0.74 * wp, 0.0, 0.0)
+		else:
+			# Overhead Clear / Drop coil!
+			pelv_rot = Vector3(0.08 * wp, -0.24 * wp, 0.0)
+			chest_rot = Vector3(0.16 * wp, -0.44 * wp, -0.06 * wp)
+			ru_rot = Vector3(lerpf(-0.52, -1.78, wp), -0.22, -0.30)
+			lu_rot = Vector3(lerpf(-0.34, -1.05, wp), 0.22, 0.24)
+	elif _swing_state == SwingState.ACTIVE_SWEEP or _swing_state == SwingState.SKILL_WINDUP:
+		# Continuous lightning whip through shuttlecock contact!
+		var ap := clampf(_skill_windup_prog if _swing_state == SwingState.SKILL_WINDUP else (_swing_elapsed / maxf(0.01, _swing_active_dur)), 0.0, 1.0)
+		pelv_rot = Vector3(lerpf(0.10, -0.12, ap), lerpf(-0.28 * side_s, 0.28 * side_s, ap), 0.06 * side_s)
+		chest_rot = Vector3(lerpf(0.20, -0.28, ap), lerpf(-0.52 * side_s, 0.56 * side_s, ap), 0.10 * side_s)
+		if _swing_backhand:
+			ru_rot = Vector3(lerpf(-1.05, -1.42, ap), lerpf(0.78, -0.48, ap), lerpf(0.32, -0.36, ap))
+			lu_rot = Vector3(0.38, 0.22, 0.32)
+		elif _swing_is_lunge or _swing_is_low:
+			pelv_y = -0.18
+			ru_rot = Vector3(lerpf(0.58, -1.35, ap), -0.12, -0.14)
+			lu_rot = Vector3(0.72, 0.20, 0.34)
+			lt_rot = Vector3(0.92, 0.0, -0.08)
+			ls_rot = Vector3(-1.05, 0.0, 0.0)
+			rt_rot = Vector3(-0.78, 0.0, 0.08)
+			rs_rot = Vector3(-0.55, 0.0, 0.0)
+		else:
+			ru_rot = Vector3(lerpf(-2.10, -0.38, ap), lerpf(-0.22, 0.45, ap), lerpf(-0.34, 0.24, ap))
+			lu_rot = Vector3(lerpf(-1.25, 0.42, ap), 0.20, 0.32)
+			if not is_grounded:
+				# Real mid-air scissor-kick leg swap!
+				lt_rot = Vector3(lerpf(0.64, -0.48, ap), 0.0, -0.08)
+				ls_rot = Vector3(lerpf(-1.08, -0.42, ap), 0.0, 0.0)
+				rt_rot = Vector3(lerpf(-0.34, 0.68, ap), 0.0, 0.08)
+				rs_rot = Vector3(lerpf(-0.74, -0.95, ap), 0.0, 0.0)
+	elif _swing_state == SwingState.FOLLOW:
+		# Smooth cross-body athletic follow-through recovering back into ready stance!
+		var fp := clampf(_swing_elapsed / SWING_FOLLOW_DURATION, 0.0, 1.0)
+		var efp := 1.0 - pow(1.0 - fp, 2.2)
+		pelv_y = lerpf(-0.14 if (_swing_is_lunge or _swing_is_low) else -0.04, 0.0, efp)
+		pelv_rot = Vector3(lerpf(-0.14, 0.0, efp), lerpf(0.32 * side_s, 0.0, efp), 0.0)
+		chest_rot = Vector3(lerpf(-0.34, -0.06, efp), lerpf(0.62 * side_s, 0.0, efp), 0.0)
+		ru_rot = Vector3(lerpf(0.32, -0.52, efp), lerpf(0.58 * side_s, -0.20, efp), lerpf(0.28 * side_s, -0.14, efp))
+		lu_rot = Vector3(lerpf(0.45, -0.34, efp), 0.16, lerpf(0.34, 0.18, efp))
+		if _swing_is_lunge or _swing_is_low:
+			lt_rot = Vector3(lerpf(0.88, 0.16, efp), 0.0, -0.06)
+			ls_rot = Vector3(lerpf(-1.00, -0.28, efp), 0.0, 0.0)
+			rt_rot = Vector3(lerpf(-0.72, 0.12, efp), 0.0, 0.06)
+			rs_rot = Vector3(lerpf(-0.50, -0.24, efp), 0.0, 0.0)
+	elif not is_grounded:
+		# Athletic airborne V-tuck jump stance!
+		pelv_rot = Vector3(0.14, -0.24, 0.0)
+		chest_rot = Vector3(0.24, -0.36, -0.05)
+		ru_rot = Vector3(-1.82, -0.24, -0.34)
+		lu_rot = Vector3(-1.22, 0.22, 0.26)
+		lt_rot = Vector3(0.76, 0.0, -0.10)
+		ls_rot = Vector3(-1.24, 0.0, 0.0)
+		rt_rot = Vector3(0.38, 0.0, 0.10)
+		rs_rot = Vector3(-0.96, 0.0, 0.0)
+	elif _jump_charging:
+		# Deep coiled crouch with real knee bend before explosive jump!
+		var cf := clampf(_jump_charge_time / JUMP_CHARGE_MAX, 0.0, 1.0)
+		pelv_y = -0.05 - cf * 0.16
+		pelv_rot = Vector3(-0.20 - cf * 0.20, -0.16 * cf, 0.0)
+		chest_rot = Vector3(-0.16 - cf * 0.22, -0.24 * cf, 0.0)
+		ru_rot = Vector3(-0.48 - cf * 0.85, -0.22, -0.24)
+		lu_rot = Vector3(-0.26 + cf * 0.52, 0.16, 0.22)
+		lt_rot = Vector3(0.45 + cf * 0.62, 0.0, -0.08)
+		ls_rot = Vector3(-0.82 - cf * 0.85, 0.0, 0.0)
+		rt_rot = Vector3(0.38 + cf * 0.56, 0.0, 0.08)
+		rs_rot = Vector3(-0.76 - cf * 0.80, 0.0, 0.0)
+	elif _emote_state != 0 and _swing_state == SwingState.NONE:
+		if _emote_state > 0:
+			var hop := absf(sin(_emote_time * 8.5))
+			pelv_y = hop * 0.09
+			chest_rot = Vector3(0.12, sin(_emote_time * 6.0) * 0.26, sin(_emote_time * 6.0) * 0.08)
+			h_rot = Vector3(0.14, 0.0, sin(_emote_time * 6.0) * 0.14)
+			ru_rot = Vector3(-1.75, -0.18, -0.38)
+			lu_rot = Vector3(-1.62, 0.18, 0.38)
+			lt_rot = Vector3(hop * 0.52, 0.0, -0.08)
+			ls_rot = Vector3(-hop * 0.95, 0.0, 0.0)
+			rt_rot = Vector3(hop * 0.42, 0.0, 0.08)
+			rs_rot = Vector3(-hop * 0.85, 0.0, 0.0)
+		else:
+			pelv_y = -0.06
+			chest_rot = Vector3(-0.32, 0.0, 0.0)
+			h_rot = Vector3(-0.28, sin(_emote_time * 7.5) * 0.18, 0.0)
+			ru_rot = Vector3(-0.10, 0.0, -0.06)
+			lu_rot = Vector3(-0.10, 0.0, 0.06)
+	elif speed_abs > 0.22:
+		# Authentic 8-Way Badminton Footwork: forward sprint, backpedal, chasse side-shuffle, and dash lean!
+		var stride_amp := clampf(speed_abs / 4.8, 0.48, 1.15)
+		var cadence := clampf(9.5 + speed_abs * 1.45, 9.5, 17.5)
+		var ph := t * cadence
+		var s := sin(ph)
+		var c := cos(ph)
+		var is_dash := _dash_timer > 0.0
+		var is_strafe := absf(lat_spd) > absf(fwd_spd) * 1.15
+
+		pelv_y = absf(s) * 0.052 * stride_amp - (0.09 if is_dash else 0.03)
+		var lean_x := clampf(-fwd_spd * 0.042, -0.34, 0.22) - (0.20 if is_dash else 0.0)
+		var bank_z := clampf(-lat_spd * 0.045, -0.28, 0.28)
+		pelv_rot = Vector3(lean_x * 0.45, -s * 0.16 * stride_amp, bank_z * 0.55)
+		chest_rot = Vector3(lean_x * 0.65, s * 0.22 * stride_amp + clampf(lat_spd * 0.038, -0.28, 0.28), bank_z * 0.55)
+
+		if is_strafe:
+			# Crisp lateral chasse badminton side-shuffle!
+			var sp_s := absf(s) * 0.55 * stride_amp
+			lt_rot = Vector3(0.24 + s * 0.30 * stride_amp, 0.0, -0.10 - sp_s)
+			ls_rot = Vector3(-0.42 - sp_s * 0.85, 0.0, 0.0)
+			rt_rot = Vector3(0.24 - s * 0.30 * stride_amp, 0.0, 0.10 + sp_s)
+			rs_rot = Vector3(-0.42 - sp_s * 0.85, 0.0, 0.0)
+		else:
+			var sdir := 1.0 if fwd_spd >= -0.25 else -0.82
+			lt_rot = Vector3(s * 0.92 * stride_amp * sdir, 0.0, -0.05)
+			ls_rot = Vector3(-maxf(0.0, -c * sdir) * 1.28 * stride_amp - 0.18, 0.0, 0.0)
+			rt_rot = Vector3(-s * 0.92 * stride_amp * sdir, 0.0, 0.05)
+			rs_rot = Vector3(-maxf(0.0, c * sdir) * 1.28 * stride_amp - 0.18, 0.0, 0.0)
+
+		# Athletic pumping arms while running (right arm keeps racket ready up-front!)
+		lu_rot = Vector3(-0.28 + s * 0.72 * stride_amp, 0.16, 0.22)
+		ru_rot = Vector3(-0.56 - s * 0.32 * stride_amp, -0.20, -0.16)
+	else:
+		# Active split-step badminton ready bounce!
+		var sb := absf(sin(t * 4.4))
+		pelv_y = -0.025 - sb * 0.024
+		lt_rot = Vector3(0.20 + sb * 0.08, 0.0, -0.06)
+		ls_rot = Vector3(-0.36 - sb * 0.14, 0.0, 0.0)
+		rt_rot = Vector3(0.18 + sb * 0.08, 0.0, 0.06)
+		rs_rot = Vector3(-0.34 - sb * 0.14, 0.0, 0.0)
+
+	if _b_pelvis >= 0:
+		var target_p := _pelvis_rest_pos + Vector3(0.0, pelv_y, 0.0)
+		_skeleton.set_bone_pose_position(_b_pelvis, _skeleton.get_bone_pose_position(_b_pelvis).lerp(target_p, k))
+	# Keep Forearm/Hand neutral (0) so thin chibi wrists/fingers stay 100% plump & un-deformed!
+	_set_bone_slerp(_b_pelvis, pelv_rot, k)
+	_set_bone_slerp(_b_chest, chest_rot, k)
+	_set_bone_slerp(_b_head, h_rot, k)
+	_set_bone_slerp(_b_lu_arm, lu_rot, k)
+	_set_bone_slerp(_b_l_fore, Vector3.ZERO, k)
+	_set_bone_slerp(_b_l_hand, Vector3.ZERO, k)
+	_set_bone_slerp(_b_ru_arm, ru_rot, k)
+	_set_bone_slerp(_b_r_fore, Vector3.ZERO, k)
+	_set_bone_slerp(_b_r_hand, Vector3.ZERO, k)
+	_set_bone_slerp(_b_l_thigh, lt_rot, k)
+	_set_bone_slerp(_b_l_shin, ls_rot, k)
+	_set_bone_slerp(_b_r_thigh, rt_rot, k)
+	_set_bone_slerp(_b_r_shin, rs_rot, k)
+
+	_step_live_expressions(dt, want_action)
+
+
+func _step_live_expressions(dt: float, want_action: bool) -> void:
+	if _face_overlay_mesh == null and _mood_icon_sprite == null:
+		return
+	var safe_dt := minf(dt, 0.05)
+	_blink_timer -= safe_dt
+	if _blink_remain > 0.0:
+		_blink_remain -= safe_dt
+	elif _blink_timer <= 0.0:
+		_blink_remain = 0.13
+		_blink_timer = 2.6 + fmod(absf(sin(_anim_time * 13.7 + float(player_id))), 1.0) * 2.1
+
+	# Priority: Win Joy > Loss/Exhausted Dizzy > Smash/Skill Action > Auto-Blink > Natural Open TRELLIS Face
+	var expr_key := ""
+	var mood_key := ""
+	if _emote_state > 0:
+		expr_key = "happy"
+		mood_key = "joy"
+	elif _emote_state < 0 or stamina_exhausted:
+		expr_key = "dizzy"
+		mood_key = "sweat"
+	elif want_action or _swing_state == SwingState.SKILL_CHARGE or _swing_state == SwingState.SKILL_WINDUP:
+		expr_key = "action"
+		if skill_ready or _swing_state == SwingState.SKILL_CHARGE:
+			mood_key = "sparkle"
+	else:
+		if _blink_remain > 0.0:
+			expr_key = "blink"
+		if skill_ready:
+			mood_key = "sparkle"
+		elif stamina < 32.0:
+			mood_key = "sweat"
+
+	if _face_overlay_mesh != null and _face_overlay_mat != null:
+		if _face_mat != null:
+			_face_overlay_mesh.visible = false
+		elif expr_key != _cur_expr_key:
+			_cur_expr_key = expr_key
+			if expr_key == "":
+				_face_overlay_mesh.visible = false
+			else:
+				var p := "res://assets/textures/expressions/expr_%s.png" % expr_key
+				var tex := _load_tex_cached(p)
+				if tex != null:
+					_face_overlay_mat.albedo_texture = tex
+					_face_overlay_mesh.visible = true
+				else:
+					_face_overlay_mesh.visible = false
+
+	if _mood_icon_sprite != null:
+		if mood_key != _cur_mood_key:
+			_cur_mood_key = mood_key
+			if mood_key == "":
+				_mood_icon_sprite.visible = false
+			else:
+				var mp := "res://assets/textures/expressions/mood_%s.png" % mood_key
+				var mtex := _load_tex_cached(mp)
+				if mtex != null:
+					_mood_icon_sprite.texture = mtex
+					_mood_icon_sprite.visible = true
+				else:
+					_mood_icon_sprite.visible = false
+		if _mood_icon_sprite.visible:
+			_mood_icon_sprite.position.y = 0.48 + sin(_anim_time * 6.4) * 0.035
+			var sc := 0.92 + sin(_anim_time * 8.2) * 0.08
+			_mood_icon_sprite.scale = Vector3.ONE * sc
 
 
 func reset_to(pos: Vector3) -> void:

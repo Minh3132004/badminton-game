@@ -165,7 +165,7 @@ func _get_or_build_hero(outfit_id: String, racket_id: String) -> PlayerUnit:
 	add_child(h)
 	h.setup(0, 0, 0, false, CatalogDB.physics, outfit_cfg, racket_cfg)
 	var sk := h.get_hero_skill_cfg()
-	h.set_aura_state(0.32, sk["primary_color"] as Color)
+	h.set_aura_state(0.0, sk["primary_color"] as Color)
 	# Cap cache to 16 hero variants to keep menu RAM lean if player cycles every racket x hero combo
 	if _hero_cache.size() >= 16:
 		for old_k: String in _hero_cache.keys():
