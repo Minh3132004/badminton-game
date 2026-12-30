@@ -104,6 +104,7 @@ func _apply_bootstrap_payload(payload: Dictionary) -> void:
 	var cat: Dictionary = payload.get("catalog", {}) as Dictionary if payload.get("catalog") is Dictionary else payload
 	_ingest_list(cat.get("outfits", []) as Array if cat.get("outfits") is Array else [], outfits, outfit_order)
 	_ingest_list(cat.get("rackets", []) as Array if cat.get("rackets") is Array else [], rackets, racket_order)
+	_merge_local_seed_rackets()
 	_ingest_list(cat.get("courts", []) as Array if cat.get("courts") is Array else [], courts, court_order)
 	_ingest_list(cat.get("modes", []) as Array if cat.get("modes") is Array else [], modes, mode_order)
 
@@ -115,6 +116,10 @@ func _apply_bootstrap_payload(payload: Dictionary) -> void:
 			"rackets": (du.get("rackets", []) as Array).duplicate(),
 			"courts": (du.get("courts", []) as Array).duplicate(),
 		}
+		for iid: String in racket_order:
+			var rit: Dictionary = rackets[iid]
+			if bool(rit.get("is_default_unlocked", false)) and not (default_unlocked["rackets"] as Array).has(iid):
+				(default_unlocked["rackets"] as Array).append(iid)
 	else:
 		default_unlocked = {"outfits": [], "rackets": [], "courts": []}
 		for pair in [["outfits", outfits, outfit_order], ["rackets", rackets, racket_order], ["courts", courts, court_order]]:
@@ -175,6 +180,40 @@ func _apply_physics(p: Dictionary) -> void:
 	]:
 		if p.has(k):
 			physics.set(k, float(p[k]))
+
+
+func _merge_local_seed_rackets() -> void:
+	# Ensure newly added local 3D racket skins & model_paths in res://data/game_bootstrap_seed.json
+	# are preserved even when hydrated from an older user:// cache or remote SQLite bootstrap.
+	var f := FileAccess.open(SEED_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not (parsed is Dictionary):
+		return
+	var seed_cat: Variant = (parsed as Dictionary).get("catalog", {})
+	if not (seed_cat is Dictionary):
+		return
+	var seed_rackets: Variant = (seed_cat as Dictionary).get("rackets", [])
+	if not (seed_rackets is Array):
+		return
+	for entry_v in (seed_rackets as Array):
+		if not (entry_v is Dictionary):
+			continue
+		var item := (entry_v as Dictionary).duplicate(true)
+		var id := str(item.get("id", ""))
+		if id == "" or not bool(item.get("enabled", true)):
+			continue
+		if rackets.has(id):
+			var cur: Dictionary = (rackets[id] as Dictionary).duplicate(true)
+			for k: String in ["model_path", "preview_texture", "rainbow_glow", "frame_color", "accent_color", "trail_color", "is_default_unlocked"]:
+				if item.has(k):
+					cur[k] = item[k]
+			rackets[id] = cur
+		else:
+			rackets[id] = item
+			racket_order.append(id)
 
 
 func _ingest_list(items: Array, out_map: Dictionary, out_order: Array[String]) -> void:
