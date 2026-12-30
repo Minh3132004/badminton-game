@@ -1132,6 +1132,7 @@ def draw_anime_face(
     eye_glow: RGB,
     brow_col: RGB,
     action: bool = False,
+    blink: bool = False,
     female: bool = False,
     mouth_style: str = "happy",
     sharp_brows: bool = False,
@@ -1139,146 +1140,125 @@ def draw_anime_face(
     bandaid: bool = False,
     sweat_drop: bool = False,
 ) -> None:
-    """Draw 1024x1024 high-craft anime chibi face (supersampled at 2048 -> Lanczos 1024)."""
+    """Draw 1024x1024 Petit-Planet / Heartopia cozy chibi face (2048 -> Lanczos 1024):
+    - Big jewel-gradient eyes positioned LOW on the mochi face
+    - Thick warm-brown curved upper lashes + inner star/crescent glow + large crisp catchlights
+    - Tiny cute mouth close between eyes, airbrush rosy blush + cute cheek star/heart sticker
+    """
     S = 2048
-    img = Image.new("RGBA", (S, S), (*skin, 255))
-    d = ImageDraw.Draw(img)
-    ink = (42, 28, 36, 255)  # Warm dark plum-brown anime lineart (never harsh pure black)
+    # Luminous milky-peach skin base
+    base_skin = (min(255, skin[0] + 2), min(255, skin[1] + 8), min(255, skin[2] + 10))
+    img = Image.new("RGBA", (S, S), (*base_skin, 255))
+    ink = (56, 36, 46, 255)  # Warm cozy plum-brown lineart (never harsh pure black)
 
-    # Soft radial rosy cheek blush layer (transparent pink RGB so GaussianBlur never halos gray!)
-    blush_col = (255, 134, 152) if female else (246, 146, 156)
+    # Soft airbrush rosy cheek blush placed low under the big eyes
+    blush_col = (255, 138, 162) if female else (252, 148, 164)
     blush_layer = Image.new("RGBA", (S, S), (*blush_col, 0))
     bd = ImageDraw.Draw(blush_layer)
     for side in (-1, 1):
-        bx = 1024 + side * 490
-        by = 1235
-        bd.ellipse([bx - 160, by - 88, bx + 160, by + 88], fill=(*blush_col, 145))
-    blush_layer = blush_layer.filter(ImageFilter.GaussianBlur(radius=42))
+        bx = 1024 + side * 530
+        by = 1385
+        bd.ellipse([bx - 190, by - 88, bx + 190, by + 88], fill=(*blush_col, 145))
+    blush_layer = blush_layer.filter(ImageFilter.GaussianBlur(radius=54))
     img.alpha_composite(blush_layer)
     d = ImageDraw.Draw(img)
 
-    # Delicate anime blush hatch lines
-    hatch_col = (242, 118, 138, 170)
+    # Big glossy Petit-Planet eyes (ref #2: wide, expressive, occupying ~65% of lower face!)
     for side in (-1, 1):
-        bx = 1024 + side * 485
-        by = 1232
-        for k in (-1, 0, 1):
-            hx = bx + k * 42
-            d.line([(hx - 14, by + 22), (hx + 16, by - 22)], fill=hatch_col, width=10)
+        cx = 1024 + side * 380
+        cy = 1155
+        rx = 232 if female else 222
+        ry = 244 if female else 226
 
-    # Big glossy anime eyes
-    for side in (-1, 1):
-        cx = 1024 + side * 345
-        cy = 1045
-        rx = 158 if female else 150
-        ry = 172 if female else 154
-
-        # White sclera
-        d.ellipse([cx - rx, cy - ry + 14, cx + rx, cy + ry - 8], fill=(254, 253, 255, 255))
-        # Subtle cool-lavender top sclera shadow
-        d.pieslice([cx - rx, cy - ry + 14, cx + rx, cy + ry - 8], 195, 345, fill=(228, 224, 240, 255))
-
-        # Clip iris cleanly inside sclera
-        iris_rx = int(rx * 0.78)
-        iris_ry = int(ry * 0.84)
-        icx = cx - side * 8
-        icy = cy + 8
-
-        # Outer dark iris border
-        d.ellipse([icx - iris_rx - 8, icy - iris_ry - 6, icx + iris_rx + 8, icy + iris_ry + 8], fill=ink)
-        # Mid iris base
-        d.ellipse([icx - iris_rx, icy - iris_ry, icx + iris_rx, icy + iris_ry], fill=(*eye_mid, 255))
-        # Dark upper iris gradient band
-        d.chord([icx - iris_rx, icy - iris_ry, icx + iris_rx, icy + iris_ry], 185, 355, fill=(*eye_top, 255))
-        # Glowing lower crescent (classic cute anime eye luminosity!)
-        d.chord([icx - iris_rx + 18, icy - iris_ry + 44, icx + iris_rx - 18, icy + iris_ry - 14], 15, 165, fill=(*eye_glow, 255))
-        # Deep pupil center
-        prx, pry = int(iris_rx * 0.44), int(iris_ry * 0.46)
-        d.ellipse([icx - prx, icy - pry + 8, icx + prx, icy + pry + 8], fill=(*eye_top, 255))
-
-        # Glossy anime specular highlights
-        # Large upper-left highlight
-        d.ellipse([icx - 76, icy - 88, icx - 10, icy - 20], fill=(255, 255, 255, 255))
-        # Smaller lower-right highlight
-        d.ellipse([icx + 28, icy + 36, icx + 64, icy + 72], fill=(255, 255, 255, 240))
-        if star_eye:
-            _draw_star4(d, icx + 56, icy - 48, 28, 9, (255, 255, 255, 245))
-
-        # Thick curved upper eyelash + cute outer wing
-        lash_w = 34 if female else 28
-        d.arc([cx - rx - 14, cy - ry - 4, cx + rx + 14, cy + ry - 18], 195, 345, fill=ink, width=lash_w)
-        # Outer lash wing
-        wing_x = cx + side * (rx + 4)
-        wing_y = cy - 44
-        if female:
-            d.polygon([
-                (wing_x - side * 18, wing_y - 16),
-                (wing_x + side * 52, wing_y - 44),
-                (wing_x + side * 14, wing_y + 18),
-            ], fill=ink)
+        if blink:
+            # Cute cozy curved closed-eye smile/blink!
+            d.arc([cx - rx + 12, cy - 55, cx + rx - 12, cy + 120], 195, 345, fill=ink, width=32)
+            # Soft outer lash flick
+            wx = cx + side * (rx - 14)
+            d.line([(wx - side * 12, cy + 10), (wx + side * 26, cy - 12)], fill=ink, width=20)
         else:
-            d.line([(wing_x - side * 12, wing_y - 6), (wing_x + side * 24, wing_y - 22)], fill=ink, width=18)
+            # Pure white sclera with soft lavender top shading
+            d.ellipse([cx - rx, cy - ry + 16, cx + rx, cy + ry - 8], fill=(255, 254, 255, 255))
+            d.pieslice([cx - rx, cy - ry + 16, cx + rx, cy + ry - 8], 192, 348, fill=(230, 226, 244, 255))
 
-        # Delicate lower lash line
-        d.arc([cx - rx + 24, cy - ry + 26, cx + rx - 24, cy + ry - 4], 25, 155, fill=(72, 52, 62, 180), width=10)
-        # Subtle eyelid crease line
-        d.arc([cx - rx + 18, cy - ry - 42, cx + rx - 18, cy + ry - 70], 210, 330, fill=(138, 96, 84, 150), width=8)
+            iris_rx = int(rx * 0.80)
+            iris_ry = int(ry * 0.86)
+            icx = cx - side * 8
+            icy = cy + 10
 
-        # Eyebrows
-        by = cy - ry - 66
+            # Outer jewel iris border
+            d.ellipse([icx - iris_rx - 10, icy - iris_ry - 8, icx + iris_rx + 10, icy + iris_ry + 10], fill=ink)
+            # Mid vibrant iris
+            d.ellipse([icx - iris_rx, icy - iris_ry, icx + iris_rx, icy + iris_ry], fill=(*eye_mid, 255))
+            # Deep upper gradient band
+            d.chord([icx - iris_rx, icy - iris_ry, icx + iris_rx, icy + iris_ry], 184, 356, fill=(*eye_top, 255))
+            # Luminous lower crescent glow (signature Petit-Planet jewel eye!)
+            d.chord([icx - iris_rx + 16, icy - iris_ry + 52, icx + iris_rx - 16, icy + iris_ry - 14], 12, 168, fill=(*eye_glow, 255))
+            # Soft pupil
+            prx, pry = int(iris_rx * 0.42), int(iris_ry * 0.44)
+            d.ellipse([icx - prx, icy - pry + 6, icx + prx, icy + pry + 6], fill=(*eye_top, 255))
+
+            # Crisp glossy highlights + star sparkle
+            d.ellipse([icx - 92, icy - 102, icx - 10, icy - 20], fill=(255, 255, 255, 255))
+            d.ellipse([icx + 34, icy + 42, icx + 76, icy + 84], fill=(255, 255, 255, 245))
+            if star_eye:
+                _draw_star4(d, icx + 64, icy - 52, 36, 12, (255, 255, 255, 250))
+
+            # Thick warm upper eyelash + cute outer flick
+            lash_w = 40 if female else 34
+            d.arc([cx - rx - 16, cy - ry - 4, cx + rx + 16, cy + ry - 20], 192, 348, fill=ink, width=lash_w)
+            wing_x = cx + side * (rx + 4)
+            wing_y = cy - 42
+            if female:
+                d.polygon([
+                    (wing_x - side * 20, wing_y - 16),
+                    (wing_x + side * 56, wing_y - 46),
+                    (wing_x + side * 16, wing_y + 20),
+                ], fill=ink)
+            else:
+                d.line([(wing_x - side * 14, wing_y - 6), (wing_x + side * 28, wing_y - 24)], fill=ink, width=22)
+            # Soft lower rim
+            d.arc([cx - rx + 28, cy - ry + 28, cx + rx - 28, cy + ry - 4], 24, 156, fill=(84, 58, 70, 175), width=11)
+
+        # Expressive Eyebrows
+        by = cy - ry - 52
         if action:
-            # Fierce angled smash brows
-            d.line([(cx - side * 102, by + 44), (cx + side * 98, by - 34)], fill=(*brow_col, 255), width=28)
-            d.ellipse([cx - side * 102 - 12, by + 44 - 12, cx - side * 102 + 12, by + 44 + 12], fill=(*brow_col, 255))
+            d.line([(cx - side * 112, by + 46), (cx + side * 104, by - 32)], fill=(*brow_col, 255), width=28)
         elif sharp_brows:
-            d.line([(cx - side * 100, by + 22), (cx + side * 98, by - 16)], fill=(*brow_col, 255), width=24)
+            d.line([(cx - side * 108, by + 18), (cx + side * 104, by - 14)], fill=(*brow_col, 255), width=24)
         else:
-            d.arc([cx - 108, by - 24, cx + 108, by + 84], 205, 335, fill=(*brow_col, 255), width=22)
+            d.arc([cx - 112, by - 22, cx + 112, by + 84], 205, 335, fill=(*brow_col, 255), width=22)
 
-    # Cute tiny anime nose
-    nose_col = _blend(skin, (130, 82, 68), 0.45)
-    d.arc([1006, 1185, 1042, 1226], 30, 150, fill=(*nose_col, 220), width=10)
-
-    # Expressive Mouth
+    # Petit-Planet tiny cute mouth tucked neatly between lower eyes!
     if action:
-        # Dynamic open anime shout!
-        d.chord([864, 1280, 1184, 1510], 0, 180, fill=(214, 72, 92, 255), outline=ink, width=16)
-        d.chord([910, 1412, 1138, 1508], 180, 360, fill=(248, 126, 142, 255))
-        d.rectangle([896, 1388, 1152, 1424], fill=(255, 255, 255, 255))
-        d.line([(864, 1395), (1184, 1395)], fill=ink, width=16)
+        d.chord([905, 1350, 1143, 1530], 0, 180, fill=(224, 78, 102, 255), outline=ink, width=16)
+        d.chord([940, 1452, 1108, 1526], 180, 360, fill=(255, 138, 156, 255))
+        d.line([(905, 1440), (1143, 1440)], fill=ink, width=16)
     elif mouth_style == "happy":
-        # Cheerful open chibi smile (Yuna, Yuki, Mei, Raiden)
-        d.chord([884, 1295, 1164, 1495], 0, 180, fill=(218, 86, 106, 255), outline=ink, width=15)
-        d.chord([926, 1408, 1122, 1492], 180, 360, fill=(252, 142, 156, 255))
-        d.line([(884, 1395), (1164, 1395)], fill=ink, width=15)
+        d.chord([932, 1365, 1116, 1505], 0, 180, fill=(228, 92, 114, 255), outline=ink, width=15)
+        d.chord([964, 1446, 1084, 1502], 180, 360, fill=(255, 154, 168, 255))
+        d.line([(932, 1434), (1116, 1434)], fill=ink, width=15)
     elif mouth_style == "grin":
-        # Energetic toothy grin (Kai)
-        d.chord([870, 1295, 1178, 1485], 0, 180, fill=(255, 255, 255, 255), outline=ink, width=16)
-        d.line([(870, 1390), (1178, 1390)], fill=ink, width=16)
+        d.chord([922, 1368, 1126, 1495], 0, 180, fill=(255, 255, 255, 255), outline=ink, width=16)
+        d.line([(922, 1430), (1126, 1430)], fill=ink, width=16)
     elif mouth_style == "smirk":
-        # Cool confident anime smirk (Hana, Jin, Kuro)
-        d.arc([900, 1295, 1152, 1435], 18, 150, fill=ink, width=16)
+        d.arc([944, 1372, 1108, 1468], 18, 152, fill=ink, width=16)
     else:
-        # Gentle warm smile (Ren, Sora)
-        d.arc([920, 1315, 1128, 1430], 22, 158, fill=ink, width=15)
+        d.arc([956, 1382, 1092, 1464], 22, 158, fill=ink, width=15)
 
-    # Signature character face details!
+    # Cute Petit-Planet cheek sticker (star on right cheek for star_eye heroes!)
     if bandaid:
-        # Phantom Hana's cute beige cheek band-aid on viewer-right cheek
         ba = Image.new("RGBA", (S, S), (0, 0, 0, 0))
         bad = ImageDraw.Draw(ba)
-        bad.rounded_rectangle([1400, 1210, 1600, 1292], radius=24, fill=(238, 204, 164, 255), outline=ink, width=10)
-        bad.rectangle([1466, 1216, 1534, 1286], fill=(224, 186, 146, 255))
-        for px in (1432, 1568):
-            for py in (1236, 1266):
-                bad.ellipse([px - 5, py - 5, px + 5, py + 5], fill=(168, 132, 98, 220))
-        ba = ba.rotate(14, center=(1500, 1250), resample=Image.Resampling.BICUBIC)
+        bad.rounded_rectangle([1400, 1295, 1595, 1375], radius=24, fill=(242, 210, 174, 255), outline=ink, width=10)
+        bad.rectangle([1466, 1301, 1530, 1369], fill=(228, 192, 154, 255))
+        ba = ba.rotate(14, center=(1498, 1335), resample=Image.Resampling.BICUBIC)
         img.alpha_composite(ba)
-
-    if sweat_drop:
-        # Viper Jin's subtle anime cheek sweat drop
-        d.polygon([(1496, 1210), (1468, 1282), (1524, 1282)], fill=(230, 248, 255, 235))
-        d.ellipse([1468, 1258, 1524, 1316], fill=(230, 248, 255, 235), outline=(142, 188, 212, 220), width=6)
+    elif star_eye:
+        _draw_star4(d, 1510, 1345, 42, 18, (255, 224, 106, 235))
+    elif sweat_drop:
+        d.polygon([(1500, 1290), (1474, 1356), (1526, 1356)], fill=(230, 248, 255, 235))
+        d.ellipse([1474, 1334, 1526, 1388], fill=(230, 248, 255, 235), outline=(142, 188, 212, 220), width=6)
 
     out = img.resize((1024, 1024), Image.Resampling.LANCZOS)
     out.save(path, "PNG", optimize=True)
@@ -1513,32 +1493,23 @@ HEROES = [
 
 
 def main() -> None:
-    print(f"[ChibiGen] Generating 10 portrait-accurate Chibi GLBs + 1024x1024 anime textures...")
+    import sys
+    tex_only = "--textures-only" in sys.argv
+    print(f"[ChibiGen] Generating 10 Petit-Planet 1024x1024 face (normal/action/blink) & jersey textures...")
     for h in HEROES:
         key = h["key"]
-        hair_mesh, accent_mesh = h["hair_fn"]()
-        glb_path = os.path.join(CHAR_DIR, f"athlete_{key}.glb")
-        write_character_glb(glb_path, hair_mesh, accent_mesh, h["female"], h["colors"])
+        if not tex_only:
+            hair_mesh, accent_mesh = h["hair_fn"]()
+            glb_path = os.path.join(CHAR_DIR, f"athlete_{key}.glb")
+            write_character_glb(glb_path, hair_mesh, accent_mesh, h["female"], h["colors"])
 
         face_cfg = h["face"]
-        draw_anime_face(
-            os.path.join(TEX_DIR, f"face_{key}.png"),
-            skin=h["colors"]["skin"],
-            female=h["female"],
-            action=False,
-            **face_cfg,
-        )
-        draw_anime_face(
-            os.path.join(TEX_DIR, f"face_{key}_action.png"),
-            skin=h["colors"]["skin"],
-            female=h["female"],
-            action=True,
-            **face_cfg,
-        )
+        draw_anime_face(os.path.join(TEX_DIR, f"face_{key}.png"), skin=h["colors"]["skin"], female=h["female"], action=False, blink=False, **face_cfg)
+        draw_anime_face(os.path.join(TEX_DIR, f"face_{key}_action.png"), skin=h["colors"]["skin"], female=h["female"], action=True, blink=False, **face_cfg)
+        draw_anime_face(os.path.join(TEX_DIR, f"face_{key}_blink.png"), skin=h["colors"]["skin"], female=h["female"], action=False, blink=True, **face_cfg)
         draw_anime_jersey(os.path.join(TEX_DIR, f"jersey_{key}.png"), **h["jersey"])
-        kb = os.path.getsize(glb_path) // 1024
-        print(f"  [OK] athlete_{key}.glb ({kb} KB) + face/action/jersey 1024px")
-    print("[ChibiGen] All 10 heroes generated successfully!")
+        print(f"  [OK] {key} face/action/blink/jersey 1024px")
+    print("[ChibiGen] All 10 heroes textures generated!")
 
 
 if __name__ == "__main__":

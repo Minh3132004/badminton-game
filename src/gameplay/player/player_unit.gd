@@ -26,12 +26,14 @@ const CHAR_MODELS: Dictionary = {
 	"res://assets/models/characters/athlete_kuro.glb": preload("res://assets/models/characters/athlete_kuro.glb"),
 }
 static var _tex_cache: Dictionary = {}
+static var _racket_scene_cache: Dictionary = {}
 const RACKET_MODEL: PackedScene = preload("res://assets/models/rackets/racket_pro.glb")
 const RACKET_STRINGS_TEX: Texture2D = preload("res://assets/textures/racket_strings.png")
 const CHIBI_TOON_SHADER: Shader = preload("res://assets/shaders/chibi_toon.gdshader")
 const INK_OUTLINE_SHADER: Shader = preload("res://assets/shaders/ink_outline.gdshader")
 const CHIBI_SPRITE_SHADER: Shader = preload("res://assets/shaders/chibi_sprite_25d.gdshader")
 const SAIYAN_AURA_SHADER: Shader = preload("res://assets/shaders/saiyan_aura.gdshader")
+const RACKET_GLOW_SHADER: Shader = preload("res://assets/shaders/racket_glow.gdshader")
 const USE_25D_SPRITE: bool = false
 
 const CHARACTER_SCALE: float = 1.06
@@ -196,7 +198,8 @@ var _pbr_mats: Array[StandardMaterial3D] = []
 var _face_mat: ShaderMaterial
 var _face_tex_normal: Texture2D
 var _face_tex_action: Texture2D
-var _showing_action_face: bool = false
+var _face_tex_blink: Texture2D
+var _showing_face_mode: int = 0 # 0=normal, 1=action, 2=blink
 var _use_25d_chibi: bool = false
 var _sprite_pivot: Node3D
 var _sprite_mesh: MeshInstance3D
@@ -585,11 +588,15 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 
 		var face_n := "res://assets/textures/face_%s.png" % hk
 		var face_a := "res://assets/textures/face_%s_action.png" % hk
+		var face_b := "res://assets/textures/face_%s_blink.png" % hk
 		var jersey_p := "res://assets/textures/jersey_%s.png" % hk
 		_face_tex_normal = _load_tex_cached(face_n)
 		_face_tex_action = _load_tex_cached(face_a)
+		_face_tex_blink = _load_tex_cached(face_b)
 		if _face_tex_action == null:
 			_face_tex_action = _face_tex_normal
+		if _face_tex_blink == null:
+			_face_tex_blink = _face_tex_normal
 		var jersey_tex: Texture2D = _load_tex_cached(jersey_p)
 
 		_apply_chibi_materials(_chibi_rig, jersey_tex, sk["rim_color"] as Color, sk)
@@ -601,7 +608,14 @@ func _build_visuals(outfit_cfg: Dictionary, racket_cfg: Dictionary) -> void:
 		_racket_mount.position = Vector3(0.01, -0.02, -0.04) if _skeleton != null else Vector3(0.02, 0.03, -0.04)
 		_r_hand.add_child(_racket_mount)
 
-		var racket := RACKET_MODEL.instantiate() as Node3D
+		var r_path := str(racket_cfg.get("model_path", "res://assets/models/rackets/racket_pro.glb"))
+		var r_scene: PackedScene = _racket_scene_cache.get(r_path, null) as PackedScene
+		if r_scene == null:
+			r_scene = load(r_path) as PackedScene if ResourceLoader.exists(r_path) else RACKET_MODEL
+			if r_scene == null:
+				r_scene = RACKET_MODEL
+			_racket_scene_cache[r_path] = r_scene
+		var racket := r_scene.instantiate() as Node3D
 		racket.scale = Vector3.ONE * 0.98
 		_racket_mount.add_child(racket)
 		_apply_racket_materials(racket, racket_cfg)
@@ -864,15 +878,15 @@ func _find_anim_player(root: Node) -> AnimationPlayer:
 func _make_chibi_mat(
 	col: Color,
 	tex: Texture2D = null,
-	outline_w: float = 0.014,
-	rim_col: Color = Color(0.95, 0.98, 1.0),
-	shadow_tint: Color = Color(0.78, 0.74, 0.88, 1.0),
+	outline_w: float = 0.0085,
+	rim_col: Color = Color(0.96, 0.98, 1.0),
+	shadow_tint: Color = Color(0.86, 0.80, 0.92, 1.0),
 	hair_gloss: float = 0.0,
-	cel_smooth: float = 0.045
+	cel_smooth: float = 0.14
 ) -> ShaderMaterial:
 	var outline := ShaderMaterial.new()
 	outline.shader = INK_OUTLINE_SHADER
-	outline.set_shader_parameter("outline_color", Color(0.165, 0.115, 0.175, 1.0))
+	outline.set_shader_parameter("outline_color", Color(0.24, 0.16, 0.22, 1.0))
 	outline.set_shader_parameter("outline_width", outline_w)
 
 	var mat := ShaderMaterial.new()
@@ -887,53 +901,52 @@ func _make_chibi_mat(
 	mat.set_shader_parameter("cel_smoothness", cel_smooth)
 	mat.set_shader_parameter("hair_gloss", hair_gloss)
 	mat.set_shader_parameter("rim_color", rim_col)
-	mat.set_shader_parameter("rim_strength", 0.28)
+	mat.set_shader_parameter("rim_strength", 0.36)
 	mat.set_shader_parameter("aura_color", _aura_color)
 	mat.set_shader_parameter("aura_strength", 0.0)
-	mat.next_pass = outline
+	if outline_w > 0.0005:
+		mat.next_pass = outline
 	_toon_mats.append(mat)
 	return mat
 
 
 func _apply_chibi_materials(node: Node, jersey_tex: Texture2D, rim_col: Color, hero_cfg: Dictionary = {}) -> void:
-	var skin_shadow := Color(0.92, 0.76, 0.76, 1.0)
+	var skin_shadow := Color(0.96, 0.82, 0.85, 1.0)
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
 			for s: int in range(mi.mesh.get_surface_count()):
 				var orig := mi.mesh.surface_get_material(s)
 				var mname := orig.resource_name if orig != null else ""
-				# Sculpted 3D Anime Chibi GLB (TRELLIS): crisp anime cel-shading, NO inverted-hull next_pass (prevents black crease poke-through on belly/skirt/fingers!)
 				if orig is StandardMaterial3D and (orig as StandardMaterial3D).albedo_texture != null and not mname.begins_with("Chibi"):
 					var tex := (orig as StandardMaterial3D).albedo_texture
-					var chibi_mat := _make_chibi_mat(Color(0.98, 0.97, 0.98, 1.0), tex, 0.0, Color(1.0, 1.0, 1.0, 1.0), Color(0.84, 0.78, 0.86, 1.0), 0.0, 0.055)
+					var chibi_mat := _make_chibi_mat(Color(0.98, 0.97, 0.98, 1.0), tex, 0.0, Color(1.0, 1.0, 1.0, 1.0), Color(0.86, 0.80, 0.90, 1.0), 0.0, 0.14)
 					chibi_mat.next_pass = null
 					chibi_mat.set_shader_parameter("rim_strength", 0.0)
-					chibi_mat.set_shader_parameter("cel_threshold", -0.04)
 					mi.set_surface_override_material(s, chibi_mat)
 					continue
 				var col := Color(1.0, 1.0, 1.0)
 				if orig is StandardMaterial3D:
 					col = (orig as StandardMaterial3D).albedo_color
 				if mname == "ChibiFace":
-					_face_mat = _make_chibi_mat(Color(1.0, 1.0, 1.0), _face_tex_normal, 0.013, rim_col, skin_shadow, 0.0, 0.085)
+					_face_mat = _make_chibi_mat(Color(1.0, 1.0, 1.0), _face_tex_normal, 0.0045, rim_col, skin_shadow, 0.0, 0.18)
 					mi.set_surface_override_material(s, _face_mat)
 				elif mname == "ChibiSkin":
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.013, rim_col, skin_shadow, 0.0, 0.075))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.0045, rim_col, skin_shadow, 0.0, 0.16))
 				elif mname == "ChibiJersey":
-					mi.set_surface_override_material(s, _make_chibi_mat(Color(1.0, 1.0, 1.0), jersey_tex, 0.015, rim_col))
+					mi.set_surface_override_material(s, _make_chibi_mat(Color(1.0, 1.0, 1.0), jersey_tex, 0.006, rim_col))
 				elif mname == "ChibiHair":
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.013, rim_col, Color(0.76, 0.72, 0.86, 1.0), 0.85, 0.055))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.006, rim_col, Color(0.82, 0.78, 0.92, 1.0), 0.92, 0.13))
 				elif mname == "ChibiAccent":
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.011, rim_col, Color(0.84, 0.80, 0.90, 1.0), 0.45, 0.05))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.005, rim_col, Color(0.88, 0.84, 0.94, 1.0), 0.50, 0.12))
 				elif mname == "ChibiShorts":
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.014, rim_col))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.006, rim_col))
 				elif mname == "ChibiShoe":
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.013, rim_col))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.006, rim_col))
 				elif mname == "ChibiKneePad":
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.010, rim_col))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.005, rim_col))
 				else:
-					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.014, rim_col))
+					mi.set_surface_override_material(s, _make_chibi_mat(col, null, 0.006, rim_col))
 	for c in node.get_children():
 		_apply_chibi_materials(c, jersey_tex, rim_col, hero_cfg)
 
@@ -1024,6 +1037,7 @@ func _attach_hero_accessory(hero_cfg: Dictionary) -> void:
 func _apply_racket_materials(node: Node, racket_cfg: Dictionary) -> void:
 	var frame_c := Color.html(str(racket_cfg.get("frame_color", "#f24a3a")))
 	var accent_c := Color.html(str(racket_cfg.get("accent_color", "#ffd638")))
+	var is_rainbow := bool(racket_cfg.get("rainbow_glow", false))
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh != null:
@@ -1034,21 +1048,32 @@ func _apply_racket_materials(node: Node, racket_cfg: Dictionary) -> void:
 					var sm := _make_chibi_mat(Color(1.0, 1.0, 1.0), RACKET_STRINGS_TEX, 0.0)
 					sm.next_pass = null
 					mi.set_surface_override_material(s, sm)
+				elif mname == "RacketGlow":
+					var gm := ShaderMaterial.new()
+					gm.shader = RACKET_GLOW_SHADER
+					gm.set_shader_parameter("glow_color", accent_c)
+					gm.set_shader_parameter("glow_energy", 2.05 if is_rainbow else 1.55)
+					gm.set_shader_parameter("rainbow_mode", is_rainbow)
+					gm.set_shader_parameter("rainbow_speed", 1.8)
+					mi.set_surface_override_material(s, gm)
 				elif mname == "RacketFrame":
-					mi.set_surface_override_material(s, _make_chibi_mat(frame_c, null, 0.012))
+					mi.set_surface_override_material(s, _make_chibi_mat(frame_c, null, 0.008))
 				elif mname == "RacketShaft":
-					mi.set_surface_override_material(s, _make_chibi_mat(accent_c, null, 0.010))
+					mi.set_surface_override_material(s, _make_chibi_mat(accent_c, null, 0.007))
 				else:
-					mi.set_surface_override_material(s, _make_chibi_mat(Color(0.14, 0.16, 0.22), null, 0.010))
+					mi.set_surface_override_material(s, _make_chibi_mat(Color(0.14, 0.16, 0.22), null, 0.007))
 	for c in node.get_children():
 		_apply_racket_materials(c, racket_cfg)
 
 
 func _set_expression(action_face: bool) -> void:
-	if _face_mat == null or _showing_action_face == action_face:
+	if _face_mat == null:
 		return
-	_showing_action_face = action_face
-	var tex := _face_tex_action if action_face else _face_tex_normal
+	var target_mode := 1 if action_face else (2 if _blink_remain > 0.0 else 0)
+	if _showing_face_mode == target_mode:
+		return
+	_showing_face_mode = target_mode
+	var tex: Texture2D = _face_tex_action if target_mode == 1 else (_face_tex_blink if target_mode == 2 else _face_tex_normal)
 	if tex != null:
 		_face_mat.set_shader_parameter("albedo_texture", tex)
 

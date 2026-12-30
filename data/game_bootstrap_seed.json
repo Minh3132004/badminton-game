@@ -1,39 +1,253 @@
 {
   "catalog": {
     "outfits": [
-      {"id": "blaze_red", "display_name": "Sunny Yuna", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_yuna.glb", "preview_texture": "res://assets/textures/portrait_sunny_yuna.jpg"},
-      {"id": "striker_blue", "display_name": "Striker Kai", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_kai.glb", "preview_texture": "res://assets/textures/portrait_striker_kai.jpg"},
-      {"id": "phantom_black", "display_name": "Phantom Hana", "rarity": "rare", "price_coins": 250, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_hana.glb", "preview_texture": "res://assets/textures/portrait_phantom_hana.jpg"},
-      {"id": "sakura_white", "display_name": "Iron Ren", "rarity": "rare", "price_coins": 300, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_ren.glb", "preview_texture": "res://assets/textures/portrait_iron_ren.jpg"},
-      {"id": "frost_yuki", "display_name": "Frost Yuki", "rarity": "rare", "price_coins": 350, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_yuki.glb", "preview_texture": "res://assets/textures/portrait_frost_yuki.jpg"},
-      {"id": "volt_raiden", "display_name": "Volt Raiden", "rarity": "epic", "price_coins": 400, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_raiden.glb", "preview_texture": "res://assets/textures/portrait_volt_raiden.jpg"},
-      {"id": "sakura_mei", "display_name": "Sakura Mei", "rarity": "epic", "price_coins": 400, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_mei.glb", "preview_texture": "res://assets/textures/portrait_sakura_mei.jpg"},
-      {"id": "viper_jin", "display_name": "Viper Jin", "rarity": "epic", "price_coins": 450, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_jin.glb", "preview_texture": "res://assets/textures/portrait_viper_jin.jpg"},
-      {"id": "nova_sora", "display_name": "Nova Sora", "rarity": "legendary", "price_coins": 550, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_sora.glb", "preview_texture": "res://assets/textures/portrait_nova_sora.jpg"},
-      {"id": "emperor_kuro", "display_name": "Emperor Kuro", "rarity": "legendary", "price_coins": 650, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/characters/athlete_kuro.glb", "preview_texture": "res://assets/textures/portrait_emperor_kuro.jpg"}
+      {
+        "id": "blaze_red",
+        "display_name": "Sunny Yuna",
+        "rarity": "starter",
+        "price_coins": 0,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_yuna.glb",
+        "preview_texture": "res://assets/textures/portrait_sunny_yuna.jpg"
+      },
+      {
+        "id": "striker_blue",
+        "display_name": "Striker Kai",
+        "rarity": "starter",
+        "price_coins": 0,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_kai.glb",
+        "preview_texture": "res://assets/textures/portrait_striker_kai.jpg"
+      },
+      {
+        "id": "phantom_black",
+        "display_name": "Phantom Hana",
+        "rarity": "rare",
+        "price_coins": 250,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_hana.glb",
+        "preview_texture": "res://assets/textures/portrait_phantom_hana.jpg"
+      },
+      {
+        "id": "sakura_white",
+        "display_name": "Iron Ren",
+        "rarity": "rare",
+        "price_coins": 300,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_ren.glb",
+        "preview_texture": "res://assets/textures/portrait_iron_ren.jpg"
+      },
+      {
+        "id": "frost_yuki",
+        "display_name": "Frost Yuki",
+        "rarity": "rare",
+        "price_coins": 350,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_yuki.glb",
+        "preview_texture": "res://assets/textures/portrait_frost_yuki.jpg"
+      },
+      {
+        "id": "volt_raiden",
+        "display_name": "Volt Raiden",
+        "rarity": "epic",
+        "price_coins": 400,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_raiden.glb",
+        "preview_texture": "res://assets/textures/portrait_volt_raiden.jpg"
+      },
+      {
+        "id": "sakura_mei",
+        "display_name": "Sakura Mei",
+        "rarity": "epic",
+        "price_coins": 400,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_mei.glb",
+        "preview_texture": "res://assets/textures/portrait_sakura_mei.jpg"
+      },
+      {
+        "id": "viper_jin",
+        "display_name": "Viper Jin",
+        "rarity": "epic",
+        "price_coins": 450,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_jin.glb",
+        "preview_texture": "res://assets/textures/portrait_viper_jin.jpg"
+      },
+      {
+        "id": "nova_sora",
+        "display_name": "Nova Sora",
+        "rarity": "legendary",
+        "price_coins": 550,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_sora.glb",
+        "preview_texture": "res://assets/textures/portrait_nova_sora.jpg"
+      },
+      {
+        "id": "emperor_kuro",
+        "display_name": "Emperor Kuro",
+        "rarity": "legendary",
+        "price_coins": 650,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "model_path": "res://assets/models/characters/athlete_kuro.glb",
+        "preview_texture": "res://assets/textures/portrait_emperor_kuro.jpg"
+      }
     ],
     "rackets": [
-      {"id": "solar_flame", "display_name": "Solar Flame Pro", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_solar.png", "frame_color": "#f24a3a", "accent_color": "#ffd638", "trail_color": "#ff7828"},
-      {"id": "aero_swift", "display_name": "Aero Swift 100", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_aero.png", "frame_color": "#18aefc", "accent_color": "#f8fcff", "trail_color": "#28dcff"},
-      {"id": "phantom_carbon", "display_name": "Phantom Carbon X", "rarity": "rare", "price_coins": 200, "is_default_unlocked": false, "enabled": true, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_phantom.png", "frame_color": "#202836", "accent_color": "#18ecc0", "trail_color": "#1ceec4"},
-      {"id": "dragon_gold", "display_name": "Dragon Gold 99", "rarity": "epic", "price_coins": 400, "is_default_unlocked": false, "enabled": true, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_gold.png", "frame_color": "#f6bc22", "accent_color": "#fff4c0", "trail_color": "#ffd842"},
-      {"id": "glacier_edge", "display_name": "Glacier Edge Zero", "rarity": "rare", "price_coins": 250, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_glacier.png", "frame_color": "#52e0ff", "accent_color": "#f0fcff", "trail_color": "#64e8ff"},
-      {"id": "plasma_volt", "display_name": "Plasma Volt X", "rarity": "epic", "price_coins": 350, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_plasma.png", "frame_color": "#ffdc2c", "accent_color": "#42eaff", "trail_color": "#ffe238"},
-      {"id": "sakura_bloom", "display_name": "Sakura Bloom Pro", "rarity": "epic", "price_coins": 350, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_sakura.png", "frame_color": "#f872a8", "accent_color": "#fff0f6", "trail_color": "#ff74b8"},
-      {"id": "imperial_phoenix", "display_name": "Imperial Phoenix", "rarity": "legendary", "price_coins": 600, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_pro.glb", "preview_texture": "res://assets/textures/preview_racket_phoenix.png", "frame_color": "#fcc222", "accent_color": "#ff5824", "trail_color": "#ff4a20"}
+      {"id": "solar_flame", "display_name": "Solar Flame Pro", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_solar.glb", "preview_texture": "res://assets/textures/preview_racket_solar.png", "frame_color": "#f24a3a", "accent_color": "#ffd638", "trail_color": "#ff7828"},
+      {"id": "aero_swift", "display_name": "Aero Swift 100", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_aero.glb", "preview_texture": "res://assets/textures/preview_racket_aero.png", "frame_color": "#18aefc", "accent_color": "#f8fcff", "trail_color": "#28dcff"},
+      {"id": "phantom_carbon", "display_name": "Phantom Moon X", "rarity": "rare", "price_coins": 200, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_phantom.glb", "preview_texture": "res://assets/textures/preview_racket_phantom.png", "frame_color": "#7e64d8", "accent_color": "#ffd858", "trail_color": "#8c72ff"},
+      {"id": "dragon_gold", "display_name": "Dragon Crown 99", "rarity": "epic", "price_coins": 400, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_dragon.glb", "preview_texture": "res://assets/textures/preview_racket_gold.png", "frame_color": "#f6bc22", "accent_color": "#fff2a8", "trail_color": "#ffd842"},
+      {"id": "glacier_edge", "display_name": "Glacier Crystal", "rarity": "rare", "price_coins": 250, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_glacier.glb", "preview_texture": "res://assets/textures/preview_racket_glacier.png", "frame_color": "#52e0ff", "accent_color": "#ebfcff", "trail_color": "#64e8ff"},
+      {"id": "plasma_volt", "display_name": "Plasma Bolt X", "rarity": "epic", "price_coins": 350, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_plasma.glb", "preview_texture": "res://assets/textures/preview_racket_plasma.png", "frame_color": "#2c68f0", "accent_color": "#ffe234", "trail_color": "#ffe238"},
+      {"id": "sakura_bloom", "display_name": "Sakura Bloom Pro", "rarity": "epic", "price_coins": 350, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_sakura.glb", "preview_texture": "res://assets/textures/preview_racket_sakura.png", "frame_color": "#f872a8", "accent_color": "#fff0f6", "trail_color": "#ff74b8"},
+      {"id": "imperial_phoenix", "display_name": "Imperial Phoenix", "rarity": "legendary", "price_coins": 600, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_phoenix.glb", "preview_texture": "res://assets/textures/preview_racket_phoenix.png", "frame_color": "#ff6224", "accent_color": "#ffd638", "trail_color": "#ff4a20"},
+      {"id": "rainbow_inferno", "display_name": "Rainbow Inferno", "rarity": "legendary", "price_coins": 800, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_rainbow.glb", "preview_texture": "res://assets/textures/preview_racket_rainbow.png", "frame_color": "#181a24", "accent_color": "#ff5238", "trail_color": "#ff48b8", "rainbow_glow": true},
+      {"id": "cyber_scythe", "display_name": "Cyber Neon Blade", "rarity": "legendary", "price_coins": 650, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_cyber.glb", "preview_texture": "res://assets/textures/preview_racket_cyber.png", "frame_color": "#1a2234", "accent_color": "#2ef2ff", "trail_color": "#2ef2ff"},
+      {"id": "starlight_wand", "display_name": "Starlight Wand", "rarity": "epic", "price_coins": 500, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_starwand.glb", "preview_texture": "res://assets/textures/preview_racket_starwand.png", "frame_color": "#8b6eff", "accent_color": "#ffe668", "trail_color": "#b494ff"},
+      {"id": "neko_paw", "display_name": "Neko Paw Pro", "rarity": "epic", "price_coins": 400, "is_default_unlocked": true, "enabled": true, "model_path": "res://assets/models/rackets/racket_neko.glb", "preview_texture": "res://assets/textures/preview_racket_neko.png", "frame_color": "#ff8ab8", "accent_color": "#fff4f8", "trail_color": "#ffa4cc"}
     ],
     "courts": [
-      {"id": "christmas_concert", "display_name": "Christmas Concert Dome", "rarity": "legendary", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "floor_material": "res://assets/materials/mat_court_christmas.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_christmas.png", "surround_color": "#0b162c", "line_color": "#fff5dc", "ambient_energy": 0.42, "sun_energy": 0.86},
-      {"id": "indoor_maple", "display_name": "BWF Maple Arena", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "floor_material": "res://assets/materials/mat_court_badminton.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_maple.png", "surround_color": "#d4a46a", "line_color": "#ffffff", "ambient_energy": 0.44, "sun_energy": 0.88},
-      {"id": "sunset_beach", "display_name": "Sunset Beach Open", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "floor_material": "res://assets/materials/mat_court_beach.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_beach.png", "surround_color": "#c4944e", "line_color": "#ffffff", "ambient_energy": 0.42, "sun_energy": 0.82},
-      {"id": "tokyo_night", "display_name": "Tokyo Neon Hall", "rarity": "rare", "price_coins": 300, "is_default_unlocked": true, "enabled": true, "floor_material": "res://assets/materials/mat_court_night.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_tokyo.png", "surround_color": "#13223b", "line_color": "#42f0ff", "ambient_energy": 0.36, "sun_energy": 0.74},
-      {"id": "kyoto_sakura", "display_name": "Kyoto Sakura Shrine", "rarity": "epic", "price_coins": 400, "is_default_unlocked": true, "enabled": true, "floor_material": "res://assets/materials/mat_court_sakura.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_kyoto.png", "surround_color": "#8c5947", "line_color": "#fff5f7", "ambient_energy": 0.48, "sun_energy": 0.92},
-      {"id": "cyber_dome", "display_name": "Cyber Sky Dome", "rarity": "legendary", "price_coins": 550, "is_default_unlocked": true, "enabled": true, "floor_material": "res://assets/materials/mat_court_cyber.tres", "net_material": "res://assets/materials/mat_net_mesh.tres", "preview_texture": "res://assets/textures/preview_court_cyber.png", "surround_color": "#091428", "line_color": "#52f6ff", "ambient_energy": 0.38, "sun_energy": 0.78}
+      {
+        "id": "christmas_concert",
+        "display_name": "Christmas Concert Dome",
+        "rarity": "legendary",
+        "price_coins": 0,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "floor_material": "res://assets/materials/mat_court_christmas.tres",
+        "net_material": "res://assets/materials/mat_net_mesh.tres",
+        "preview_texture": "res://assets/textures/preview_court_christmas.png",
+        "surround_color": "#0b162c",
+        "line_color": "#fff5dc",
+        "ambient_energy": 0.42,
+        "sun_energy": 0.86
+      },
+      {
+        "id": "indoor_maple",
+        "display_name": "BWF Maple Arena",
+        "rarity": "starter",
+        "price_coins": 0,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "floor_material": "res://assets/materials/mat_court_badminton.tres",
+        "net_material": "res://assets/materials/mat_net_mesh.tres",
+        "preview_texture": "res://assets/textures/preview_court_maple.png",
+        "surround_color": "#d4a46a",
+        "line_color": "#ffffff",
+        "ambient_energy": 0.44,
+        "sun_energy": 0.88
+      },
+      {
+        "id": "sunset_beach",
+        "display_name": "Sunset Beach Open",
+        "rarity": "starter",
+        "price_coins": 0,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "floor_material": "res://assets/materials/mat_court_beach.tres",
+        "net_material": "res://assets/materials/mat_net_mesh.tres",
+        "preview_texture": "res://assets/textures/preview_court_beach.png",
+        "surround_color": "#c4944e",
+        "line_color": "#ffffff",
+        "ambient_energy": 0.42,
+        "sun_energy": 0.82
+      },
+      {
+        "id": "tokyo_night",
+        "display_name": "Tokyo Neon Hall",
+        "rarity": "rare",
+        "price_coins": 300,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "floor_material": "res://assets/materials/mat_court_night.tres",
+        "net_material": "res://assets/materials/mat_net_mesh.tres",
+        "preview_texture": "res://assets/textures/preview_court_tokyo.png",
+        "surround_color": "#13223b",
+        "line_color": "#42f0ff",
+        "ambient_energy": 0.36,
+        "sun_energy": 0.74
+      },
+      {
+        "id": "kyoto_sakura",
+        "display_name": "Kyoto Sakura Shrine",
+        "rarity": "epic",
+        "price_coins": 400,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "floor_material": "res://assets/materials/mat_court_sakura.tres",
+        "net_material": "res://assets/materials/mat_net_mesh.tres",
+        "preview_texture": "res://assets/textures/preview_court_kyoto.png",
+        "surround_color": "#8c5947",
+        "line_color": "#fff5f7",
+        "ambient_energy": 0.48,
+        "sun_energy": 0.92
+      },
+      {
+        "id": "cyber_dome",
+        "display_name": "Cyber Sky Dome",
+        "rarity": "legendary",
+        "price_coins": 550,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "floor_material": "res://assets/materials/mat_court_cyber.tres",
+        "net_material": "res://assets/materials/mat_net_mesh.tres",
+        "preview_texture": "res://assets/textures/preview_court_cyber.png",
+        "surround_color": "#091428",
+        "line_color": "#52f6ff",
+        "ambient_energy": 0.38,
+        "sun_energy": 0.78
+      }
     ],
     "modes": [
-      {"id": "1v1", "display_name": "1v1 Đơn", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "players_per_team": 1, "court_half_length": 7.2, "court_half_width": 3.35, "points_to_win": 21, "win_by_margin": 2},
-      {"id": "2v2", "display_name": "2v2 Đôi", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.85, "points_to_win": 21, "win_by_margin": 2},
-      {"id": "2v2_coop", "display_name": "2P vs 2 MÁY", "rarity": "starter", "price_coins": 0, "is_default_unlocked": true, "enabled": true, "players_per_team": 2, "court_half_length": 7.2, "court_half_width": 3.85, "points_to_win": 21, "win_by_margin": 2}
+      {
+        "id": "1v1",
+        "display_name": "1v1 Đơn",
+        "rarity": "starter",
+        "price_coins": 0,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "players_per_team": 1,
+        "court_half_length": 7.2,
+        "court_half_width": 3.35,
+        "points_to_win": 21,
+        "win_by_margin": 2
+      },
+      {
+        "id": "2v2",
+        "display_name": "2v2 Đôi",
+        "rarity": "starter",
+        "price_coins": 0,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "players_per_team": 2,
+        "court_half_length": 7.2,
+        "court_half_width": 3.85,
+        "points_to_win": 21,
+        "win_by_margin": 2
+      },
+      {
+        "id": "2v2_coop",
+        "display_name": "2P vs 2 MÁY",
+        "rarity": "starter",
+        "price_coins": 0,
+        "is_default_unlocked": true,
+        "enabled": true,
+        "players_per_team": 2,
+        "court_half_length": 7.2,
+        "court_half_width": 3.85,
+        "points_to_win": 21,
+        "win_by_margin": 2
+      }
     ]
   },
   "hero_skills": [
@@ -403,33 +617,189 @@
     }
   ],
   "quick_emotes": [
-    {"id": 0, "text": "GG!", "icon": "res://assets/textures/emotes/emote_gg.png", "tip": "GG! [F1]"},
-    {"id": 1, "text": "ĐỈNH CAO!", "icon": "res://assets/textures/emotes/emote_fire.png", "tip": "Đỉnh cao! [F2]"},
-    {"id": 2, "text": "HỤT HƠI RỒI!", "icon": "res://assets/textures/emotes/emote_sweat.png", "tip": "Hụt hơi rồi! [F3]"},
-    {"id": 3, "text": "DỄ THÔI!", "icon": "res://assets/textures/emotes/emote_smug.png", "tip": "Dễ thôi! [F4]"},
-    {"id": 4, "text": "KHÔNG THỂ TIN!", "icon": "res://assets/textures/emotes/emote_wow.png", "tip": "Không thể tin! [F5]"},
-    {"id": 5, "text": "HAY LẮM!", "icon": "res://assets/textures/emotes/emote_clap.png", "tip": "Hay lắm! [F6]"}
+    {
+      "id": 0,
+      "text": "GG!",
+      "icon": "res://assets/textures/emotes/emote_gg.png",
+      "tip": "GG! [F1]"
+    },
+    {
+      "id": 1,
+      "text": "ĐỈNH CAO!",
+      "icon": "res://assets/textures/emotes/emote_fire.png",
+      "tip": "Đỉnh cao! [F2]"
+    },
+    {
+      "id": 2,
+      "text": "HỤT HƠI RỒI!",
+      "icon": "res://assets/textures/emotes/emote_sweat.png",
+      "tip": "Hụt hơi rồi! [F3]"
+    },
+    {
+      "id": 3,
+      "text": "DỄ THÔI!",
+      "icon": "res://assets/textures/emotes/emote_smug.png",
+      "tip": "Dễ thôi! [F4]"
+    },
+    {
+      "id": 4,
+      "text": "KHÔNG THỂ TIN!",
+      "icon": "res://assets/textures/emotes/emote_wow.png",
+      "tip": "Không thể tin! [F5]"
+    },
+    {
+      "id": 5,
+      "text": "HAY LẮM!",
+      "icon": "res://assets/textures/emotes/emote_clap.png",
+      "tip": "Hay lắm! [F6]"
+    }
   ],
   "rank_tiers": [
-    {"id": "bronze", "name": "ĐỒNG", "badge": "🥉 ĐỒNG", "icon": "res://assets/textures/ranks/rank_bronze.png", "min_mmr": 0, "max_mmr": 1049, "range_text": "0 – 1049 điểm", "color_hex": "#e69457"},
-    {"id": "silver", "name": "BẠC", "badge": "🥈 BẠC", "icon": "res://assets/textures/ranks/rank_silver.png", "min_mmr": 1050, "max_mmr": 1199, "range_text": "1050 – 1199 điểm", "color_hex": "#d6e6f5"},
-    {"id": "gold", "name": "VÀNG", "badge": "🥇 VÀNG", "icon": "res://assets/textures/ranks/rank_gold.png", "min_mmr": 1200, "max_mmr": 1399, "range_text": "1200 – 1399 điểm", "color_hex": "#ffd647"},
-    {"id": "platinum", "name": "BẠCH KIM", "badge": "💎 BẠCH KIM", "icon": "res://assets/textures/ranks/rank_platinum.png", "min_mmr": 1400, "max_mmr": 1599, "range_text": "1400 – 1599 điểm", "color_hex": "#33f0fa"},
-    {"id": "diamond", "name": "KIM CƯƠNG", "badge": "💠 KIM CƯƠNG", "icon": "res://assets/textures/ranks/rank_diamond.png", "min_mmr": 1600, "max_mmr": 1799, "range_text": "1600 – 1799 điểm", "color_hex": "#8fadff"},
-    {"id": "master", "name": "CAO THỦ", "badge": "🔥 CAO THỦ", "icon": "res://assets/textures/ranks/rank_master.png", "min_mmr": 1800, "max_mmr": 1999, "range_text": "1800 – 1999 điểm", "color_hex": "#ff7a57"},
-    {"id": "grandmaster", "name": "ĐẠI CAO THỦ", "badge": "👑 ĐẠI CAO THỦ", "icon": "res://assets/textures/ranks/rank_grandmaster.png", "min_mmr": 2000, "max_mmr": 2299, "range_text": "2000 – 2299 điểm", "color_hex": "#ffc729"},
-    {"id": "challenger", "name": "THÁCH ĐẤU", "badge": "⚡ THÁCH ĐẤU", "icon": "res://assets/textures/ranks/rank_challenger.png", "min_mmr": 2300, "max_mmr": null, "range_text": "Từ 2300 điểm trở lên", "color_hex": "#d17aff"}
+    {
+      "id": "bronze",
+      "name": "ĐỒNG",
+      "badge": "🥉 ĐỒNG",
+      "icon": "res://assets/textures/ranks/rank_bronze.png",
+      "min_mmr": 0,
+      "max_mmr": 1049,
+      "range_text": "0 – 1049 điểm",
+      "color_hex": "#e69457"
+    },
+    {
+      "id": "silver",
+      "name": "BẠC",
+      "badge": "🥈 BẠC",
+      "icon": "res://assets/textures/ranks/rank_silver.png",
+      "min_mmr": 1050,
+      "max_mmr": 1199,
+      "range_text": "1050 – 1199 điểm",
+      "color_hex": "#d6e6f5"
+    },
+    {
+      "id": "gold",
+      "name": "VÀNG",
+      "badge": "🥇 VÀNG",
+      "icon": "res://assets/textures/ranks/rank_gold.png",
+      "min_mmr": 1200,
+      "max_mmr": 1399,
+      "range_text": "1200 – 1399 điểm",
+      "color_hex": "#ffd647"
+    },
+    {
+      "id": "platinum",
+      "name": "BẠCH KIM",
+      "badge": "💎 BẠCH KIM",
+      "icon": "res://assets/textures/ranks/rank_platinum.png",
+      "min_mmr": 1400,
+      "max_mmr": 1599,
+      "range_text": "1400 – 1599 điểm",
+      "color_hex": "#33f0fa"
+    },
+    {
+      "id": "diamond",
+      "name": "KIM CƯƠNG",
+      "badge": "💠 KIM CƯƠNG",
+      "icon": "res://assets/textures/ranks/rank_diamond.png",
+      "min_mmr": 1600,
+      "max_mmr": 1799,
+      "range_text": "1600 – 1799 điểm",
+      "color_hex": "#8fadff"
+    },
+    {
+      "id": "master",
+      "name": "CAO THỦ",
+      "badge": "🔥 CAO THỦ",
+      "icon": "res://assets/textures/ranks/rank_master.png",
+      "min_mmr": 1800,
+      "max_mmr": 1999,
+      "range_text": "1800 – 1999 điểm",
+      "color_hex": "#ff7a57"
+    },
+    {
+      "id": "grandmaster",
+      "name": "ĐẠI CAO THỦ",
+      "badge": "👑 ĐẠI CAO THỦ",
+      "icon": "res://assets/textures/ranks/rank_grandmaster.png",
+      "min_mmr": 2000,
+      "max_mmr": 2299,
+      "range_text": "2000 – 2299 điểm",
+      "color_hex": "#ffc729"
+    },
+    {
+      "id": "challenger",
+      "name": "THÁCH ĐẤU",
+      "badge": "⚡ THÁCH ĐẤU",
+      "icon": "res://assets/textures/ranks/rank_challenger.png",
+      "min_mmr": 2300,
+      "max_mmr": null,
+      "range_text": "Từ 2300 điểm trở lên",
+      "color_hex": "#d17aff"
+    }
   ],
   "achievement_defs": [
-    {"id": "first_win", "title": "Chiến Thắng Đầu Tiên", "desc": "Giành chiến thắng trận cầu lông đầu tiên.", "reward_coins": 150, "icon": "🏅"},
-    {"id": "smash_master", "title": "Vua Đập Cầu", "desc": "Thực hiện tổng cộng 10 cú Smash uy lực.", "reward_coins": 200, "icon": "💥"},
-    {"id": "rally_king", "title": "Bền Bỉ Vô Song", "desc": "Đạt chuỗi 10 lần chạm cầu liên tiếp trong 1 pha cầu.", "reward_coins": 200, "icon": "🔥"},
-    {"id": "skill_unleashed", "title": "Khai Phá Tuyệt Kỹ", "desc": "Tung ra 1 Tuyệt Kỹ Siêu Đẳng trong trận đấu.", "reward_coins": 150, "icon": "⚡"},
-    {"id": "clutch_hero", "title": "Phản Đòn Đỉnh Cao", "desc": "Đỡ thành công Tuyệt Kỹ đối thủ trong trận đấu.", "reward_coins": 250, "icon": "🛡️"},
-    {"id": "cup_champion", "title": "Nhà Vô Địch Grand Slam", "desc": "Đoạt Cúp Vô Địch Giải Đấu 8 Cao Thủ.", "reward_coins": 400, "icon": "🏆"},
-    {"id": "online_warrior", "title": "Chiến Binh Online PvP", "desc": "Tham gia một trận đấu PvP trực tuyến 60Hz.", "reward_coins": 250, "icon": "🌐"},
-    {"id": "speed_demon", "title": "Siêu Thanh 400 KM/H", "desc": "Thực hiện cú đập hoặc Tuyệt Kỹ đạt tốc độ từ 400 KM/H trở lên.", "reward_coins": 200, "icon": "🚀"},
-    {"id": "clash_legend", "title": "Phản Tuyệt Kỹ Huyền Thoại", "desc": "Dùng Tuyệt Kỹ đánh phản trực tiếp Tuyệt Kỹ của đối thủ!", "reward_coins": 300, "icon": "⚔️"}
+    {
+      "id": "first_win",
+      "title": "Chiến Thắng Đầu Tiên",
+      "desc": "Giành chiến thắng trận cầu lông đầu tiên.",
+      "reward_coins": 150,
+      "icon": "🏅"
+    },
+    {
+      "id": "smash_master",
+      "title": "Vua Đập Cầu",
+      "desc": "Thực hiện tổng cộng 10 cú Smash uy lực.",
+      "reward_coins": 200,
+      "icon": "💥"
+    },
+    {
+      "id": "rally_king",
+      "title": "Bền Bỉ Vô Song",
+      "desc": "Đạt chuỗi 10 lần chạm cầu liên tiếp trong 1 pha cầu.",
+      "reward_coins": 200,
+      "icon": "🔥"
+    },
+    {
+      "id": "skill_unleashed",
+      "title": "Khai Phá Tuyệt Kỹ",
+      "desc": "Tung ra 1 Tuyệt Kỹ Siêu Đẳng trong trận đấu.",
+      "reward_coins": 150,
+      "icon": "⚡"
+    },
+    {
+      "id": "clutch_hero",
+      "title": "Phản Đòn Đỉnh Cao",
+      "desc": "Đỡ thành công Tuyệt Kỹ đối thủ trong trận đấu.",
+      "reward_coins": 250,
+      "icon": "🛡️"
+    },
+    {
+      "id": "cup_champion",
+      "title": "Nhà Vô Địch Grand Slam",
+      "desc": "Đoạt Cúp Vô Địch Giải Đấu 8 Cao Thủ.",
+      "reward_coins": 400,
+      "icon": "🏆"
+    },
+    {
+      "id": "online_warrior",
+      "title": "Chiến Binh Online PvP",
+      "desc": "Tham gia một trận đấu PvP trực tuyến 60Hz.",
+      "reward_coins": 250,
+      "icon": "🌐"
+    },
+    {
+      "id": "speed_demon",
+      "title": "Siêu Thanh 400 KM/H",
+      "desc": "Thực hiện cú đập hoặc Tuyệt Kỹ đạt tốc độ từ 400 KM/H trở lên.",
+      "reward_coins": 200,
+      "icon": "🚀"
+    },
+    {
+      "id": "clash_legend",
+      "title": "Phản Tuyệt Kỹ Huyền Thoại",
+      "desc": "Dùng Tuyệt Kỹ đánh phản trực tiếp Tuyệt Kỹ của đối thủ!",
+      "reward_coins": 300,
+      "icon": "⚔️"
+    }
   ],
   "economy": {
     "guest_start_coins": 200,
@@ -448,10 +818,27 @@
     "default_court_id": "christmas_concert"
   },
   "tournament": {
-    "round_names": ["TỨ KẾT", "BÁN KẾT", "CHUNG KẾT", "VÔ ĐỊCH"],
-    "round_courts": ["indoor_maple", "kyoto_sakura", "cyber_dome"],
-    "round_diffs": ["easy", "normal", "pro"],
-    "round_points": [7, 9, 11],
+    "round_names": [
+      "TỨ KẾT",
+      "BÁN KẾT",
+      "CHUNG KẾT",
+      "VÔ ĐỊCH"
+    ],
+    "round_courts": [
+      "indoor_maple",
+      "kyoto_sakura",
+      "cyber_dome"
+    ],
+    "round_diffs": [
+      "easy",
+      "normal",
+      "pro"
+    ],
+    "round_points": [
+      7,
+      9,
+      11
+    ],
     "elim_base_coins": 40,
     "elim_per_round_coins": 35,
     "elim_base_xp": 50,
